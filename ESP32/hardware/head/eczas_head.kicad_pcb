@@ -2123,7 +2123,7 @@
 		(path "/d05664b2-fe5e-585a-b84e-be270a595de2")
 		(sheetname "/")
 		(sheetfile "eczas_head.kicad_sch")
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
 			(center 0 0)
@@ -2768,7 +2768,7 @@
 		(path "/c6da2b9c-988a-5630-967f-191d1be8d7a7")
 		(sheetname "/")
 		(sheetfile "eczas_head.kicad_sch")
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
 			(center 0 0)

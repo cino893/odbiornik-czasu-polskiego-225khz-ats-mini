@@ -2,7 +2,7 @@
 	(version "E")
 	(design
 		(source "C:\\develop\\TimeReceiver225kHz-ESP32-source\\ESP32\\hardware\\main\\eczas_main.kicad_sch")
-		(date "2026-12-01T13:17:09")
+		(date "2026-12-07T19:44:15")
 		(tool "Eeschema 10.0.8")
 		(sheet
 			(number "1")
@@ -2940,6 +2940,9 @@
 				(value "eczas_main.kicad_sch")
 			)
 			(property
+				(name "exclude_from_bom")
+			)
+			(property
 				(name "ki_keywords")
 				(value "test point tp")
 			)
@@ -2989,6 +2992,9 @@
 			(property
 				(name "Sheetfile")
 				(value "eczas_main.kicad_sch")
+			)
+			(property
+				(name "exclude_from_bom")
 			)
 			(property
 				(name "ki_keywords")
@@ -3042,6 +3048,9 @@
 				(value "eczas_main.kicad_sch")
 			)
 			(property
+				(name "exclude_from_bom")
+			)
+			(property
 				(name "ki_keywords")
 				(value "test point tp")
 			)
@@ -3091,6 +3100,9 @@
 			(property
 				(name "Sheetfile")
 				(value "eczas_main.kicad_sch")
+			)
+			(property
+				(name "exclude_from_bom")
 			)
 			(property
 				(name "ki_keywords")

@@ -1699,7 +1699,7 @@
 	(text "Pin 1 (LOUT/DFS) ma fabryczny bias ~1.3 V DC.\nUWAGA: Pin 13 to RCLK 32.768 kHz — NIE lutowac!" (at 22.00 134.00 0) (effects (font (size 1.25 1.25)) (justify left)) (uuid "407cd6b7-9a9f-57e4-a31b-9467dd356129"))
 	(text "LUTUJ TYLKO JEDEN WARIANT (A albo B)!\nPin 19 = IO11 (5. pad od lewej na dolnej\nkrawedzi modulu ESP32-S3-WROOM-1).\nSprawdz brak zwarcia z Pin 18 i Pin 20!" (at 180.00 114.00 0) (effects (font (size 1.30 1.30)) (justify left)) (uuid "0383667f-30fc-5018-ac30-bd193efd418e"))
 	(text "Pret ferrytowy 10x140 mm (~100 zw. 0.25 mm)\nRezonans 225 kHz: L1 ~ 400 uH || C2 ~ 1.2 nF" (at 180.00 158.00 0) (effects (font (size 1.30 1.30)) (justify left)) (uuid "3da5ca22-99a1-5880-8de9-abdffb4a2810"))
-	(text "Firmware: [env:ats_mini_esp32s3] (40 kS/s ADC2_CH0)\nWeb Flasher: https://cino893.github.io/TimeReceiver225kHz-ESP32-source/" (at 180.00 172.00 0) (effects (font (size 1.25 1.25)) (justify left)) (uuid "3f816804-bf03-5390-a0bd-1acbc91b9984"))
+	(text "Firmware: [env:ats_mini_esp32s3] (8 kS/s ADC2_CH0)\nWeb Flasher: https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/" (at 180.00 172.00 0) (effects (font (size 1.25 1.25)) (justify left)) (uuid "3f816804-bf03-5390-a0bd-1acbc91b9984"))
 	(wire (pts (xy 43.18 53.34) (xy 48.26 53.34)) (stroke (width 0) (type default)) (uuid "38e0831b-bd8e-5d04-880e-611bff9abf31"))
 	(wire (pts (xy 48.26 53.34) (xy 48.26 58.42)) (stroke (width 0) (type default)) (uuid "d0032b45-0e0a-5ddd-811b-84e4e5715efc"))
 	(wire (pts (xy 43.18 58.42) (xy 62.23 58.42)) (stroke (width 0) (type default)) (uuid "ba1772d3-90a7-5587-9e6b-5ac134661438"))

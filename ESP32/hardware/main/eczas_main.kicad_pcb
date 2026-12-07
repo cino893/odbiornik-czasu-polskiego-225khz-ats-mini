@@ -2890,7 +2890,7 @@
 		(path "/5c04475c-a7a2-5077-886e-f163e1cb1b89")
 		(sheetname "/")
 		(sheetfile "eczas_main.kicad_sch")
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
 			(center 0 0)
@@ -5408,6 +5408,7 @@
 		(path "/5c2759d3-4d30-50cb-997e-8e294207c5da")
 		(sheetname "/")
 		(sheetfile "eczas_main.kicad_sch")
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
 			(center 0 0)
@@ -6851,7 +6852,7 @@
 		(path "/bbfc67da-da55-591c-8a04-8a0ddee07bce")
 		(sheetname "/")
 		(sheetfile "eczas_main.kicad_sch")
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
 			(center 0 0)
@@ -7618,6 +7619,7 @@
 		(path "/94703640-15f5-58c8-8576-0604cb0e6653")
 		(sheetname "/")
 		(sheetfile "eczas_main.kicad_sch")
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
 			(center 0 0)
@@ -9260,6 +9262,7 @@
 		(path "/cb46ce48-e7e7-52c0-9821-e62f3b53007a")
 		(sheetname "/")
 		(sheetfile "eczas_main.kicad_sch")
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
 			(center 0 0)
@@ -9375,7 +9378,7 @@
 		(path "/1863010a-2d28-539e-ab44-84c17b1f25c4")
 		(sheetname "/")
 		(sheetfile "eczas_main.kicad_sch")
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
 			(center 0 0)
@@ -10111,7 +10114,7 @@
 		(path "/6961804b-8886-583f-8a75-66371070743d")
 		(sheetname "/")
 		(sheetfile "eczas_main.kicad_sch")
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
 			(center 0 0)
@@ -10524,6 +10527,7 @@
 		(path "/cc0a8d65-8bd0-5365-9229-d3680c52e4c2")
 		(sheetname "/")
 		(sheetfile "eczas_main.kicad_sch")
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
 			(center 0 0)

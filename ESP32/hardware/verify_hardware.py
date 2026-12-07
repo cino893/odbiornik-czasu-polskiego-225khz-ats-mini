@@ -337,9 +337,9 @@ def verify_board(
     if len(comps) < expected_min_comps:
         errors.append(f"[{board}] Expected >= {expected_min_comps} netlist components, got {len(comps)}")
 
-    # 1:1 component check: netlist vs BOM (excluding mechanical mounting holes) vs PCB (all)
+    # 1:1 component check: netlist vs BOM (excluding mounting holes and bare copper testpoint pads) vs PCB (all)
     net_refs = set(comps.keys())
-    mech_refs = {r for r, c in comps.items() if c["footprint"].startswith("MountingHole:")}
+    mech_refs = {r for r, c in comps.items() if c["footprint"].startswith(("MountingHole:", "TestPoint:"))}
     electrical_net_refs = net_refs - mech_refs
     bom_refs = set(bom.keys())
     pcb_refs = set(pcb_fps.keys())

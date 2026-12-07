@@ -877,7 +877,7 @@ def build_main() -> SchematicBuilder:
 
     TP1 = sch.add_sym(SymInst(
         "Connector:TestPoint", "TP1", "TP_RF", "TestPoint:TestPoint_Pad_D1.5mm",
-        96.52, 43.18,
+        96.52, 43.18, in_bom=False,
         ref_pos=(99.5, 41.5, "left"),
         val_pos=(99.5, 44.0, "left"),
     ))
@@ -952,7 +952,7 @@ def build_main() -> SchematicBuilder:
     R15 = sch.add_sym(SymInst("Device:R", "R15", "100R", "Resistor_SMD:R_0805_2012Metric", 226.06, 40.64, rot=90))
     TP2 = sch.add_sym(SymInst(
         "Connector:TestPoint", "TP2", "TP_LO", "TestPoint:TestPoint_Pad_D1.5mm",
-        215.90, 33.02,
+        215.90, 33.02, in_bom=False,
         ref_pos=(218.5, 31.5, "left"),
         val_pos=(218.5, 34.0, "left"),
     ))
@@ -1058,7 +1058,7 @@ def build_main() -> SchematicBuilder:
     # Output RC filter to ADC: TP3, R25 (1k), C16 (10n)
     TP3 = sch.add_sym(SymInst(
         "Connector:TestPoint", "TP3", "TP_AF", "TestPoint:TestPoint_Pad_D1.5mm",
-        373.38, 50.80,
+        373.38, 50.80, in_bom=False,
         ref_pos=(376.0, 49.5, "left"),
         val_pos=(376.0, 52.0, "left"),
     ))
@@ -1165,7 +1165,7 @@ def build_main() -> SchematicBuilder:
 
     TP4 = sch.add_sym(SymInst(
         "Connector:TestPoint", "TP4", "TP_GND", "TestPoint:TestPoint_Pad_D1.5mm",
-        25.40, 218.44,
+        25.40, 218.44, in_bom=False,
         ref_pos=(28.0, 217.0, "left"),
         val_pos=(28.0, 219.5, "left"),
     ))

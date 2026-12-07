@@ -695,7 +695,7 @@ def build_ats_mini_schematic() -> ModSchematic:
     sc.wire((96.52, bot_y), (96.52, 187.96))
 
     sc.text("Pret ferrytowy 10x140 mm (~100 zw. 0.25 mm)\nRezonans 225 kHz: L1 ~ 400 uH || C2 ~ 1.2 nF", 180, 158, 1.3)
-    sc.text("Firmware: [env:ats_mini_esp32s3] (40 kS/s ADC2_CH0)\nWeb Flasher: https://cino893.github.io/TimeReceiver225kHz-ESP32-source/", 180, 172, 1.25)
+    sc.text("Firmware: [env:ats_mini_esp32s3] (8 kS/s ADC2_CH0)\nWeb Flasher: https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/", 180, 172, 1.25)
 
     return sc
 
@@ -1089,7 +1089,7 @@ def build_wiring_svg() -> str:
 
   <rect x="1468" y="1400" width="856" height="40" rx="8" fill="#1e293b"/>
   <text x="1896" y="1427" text-anchor="middle" fill="#cbd5e1" font-family="Consolas, monospace" font-size="17">
-    Web Flasher (1 klik): https://cino893.github.io/TimeReceiver225kHz-ESP32-source/
+    Web Flasher (1 klik): https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/
   </text>
 </svg>
 ''')

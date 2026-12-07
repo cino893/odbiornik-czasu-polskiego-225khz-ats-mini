@@ -315,6 +315,6 @@
 
   <rect x="1468" y="1400" width="856" height="40" rx="8" fill="#1e293b"/>
   <text x="1896" y="1427" text-anchor="middle" fill="#cbd5e1" font-family="Consolas, monospace" font-size="17">
-    Web Flasher (1 klik): https://cino893.github.io/TimeReceiver225kHz-ESP32-source/
+    Web Flasher (1 klik): https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/
   </text>
 </svg>
