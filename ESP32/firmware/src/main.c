@@ -13,6 +13,7 @@
 #include "eczas_app/app.h"
 
 #include "driver/gpio.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
@@ -112,6 +113,12 @@ static uint8_t g_evq_storage[DEMOD_EVT_DEPTH * sizeof(demod_evt_t)];
 static QueueHandle_t g_evq;
 
 static TaskHandle_t g_app_task;
+static TaskHandle_t g_dsp_task;
+static int g_dsp_state; /* 0=init, 1=starting, 2=running, -1=create_fail, -2=adc_fail */
+/* dsp task writes, STATUS (app task) reads and restarts the window. */
+static uint32_t g_demod_us_max;
+static uint64_t g_demod_us_sum;
+static int64_t g_demod_win_us;
 static uint32_t g_evq_drops;
 static uint32_t g_evq_drops_logged;
 static uint32_t g_off_task_logged;
@@ -254,6 +261,47 @@ static void wait_demod_event(int ms)
     (void)xQueuePeek(g_evq, &peek, pdMS_TO_TICKS((TickType_t)ms));
 }
 
+static void emit_dsp_diag_line(void)
+{
+    int st = __atomic_load_n(&g_dsp_state, __ATOMIC_ACQUIRE);
+    const char *st_s = (st == 2) ? "running" :
+                       (st == 1) ? "starting" :
+                       (st == -1) ? "create_fail" :
+                       (st == -2) ? "adc_fail" : "init";
+    int adc_run = 0;
+    uint32_t frames = 0u, queued = 0u, ovf = 0u;
+    TaskHandle_t dt = __atomic_load_n(&g_dsp_task, __ATOMIC_ACQUIRE);
+    TaskHandle_t at = __atomic_load_n(&g_app_task, __ATOMIC_ACQUIRE);
+    unsigned long dsp_hwm = dt ? (unsigned long)uxTaskGetStackHighWaterMark(dt) : 0ul;
+    unsigned long app_hwm = at ? (unsigned long)uxTaskGetStackHighWaterMark(at) : 0ul;
+    unsigned long heap_free = (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    unsigned long heap_min = (unsigned long)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    char line[288];
+    uint32_t isr_avg = 0u, isr_max = 0u, ring_peak = 0u, ring_slots = 0u, adc_miss = 0u;
+    int64_t now = eczas_hal_read_us();
+    int64_t win = now - g_demod_win_us;
+    unsigned long busy_pm = 0ul;
+    unsigned long demod_max = (unsigned long)g_demod_us_max;
+
+    if (g_demod_win_us != 0 && win > 0)
+        busy_pm = (unsigned long)(g_demod_us_sum * 1000u / (uint64_t)win);
+    g_demod_us_max = 0u;
+    g_demod_us_sum = 0u;
+    g_demod_win_us = now;
+    eczas_hal_adc_perf(&isr_avg, &isr_max, &ring_peak, &ring_slots, &adc_miss);
+    eczas_hal_adc_diag(&adc_run, &frames, &queued, &ovf);
+    snprintf(line, sizeof line,
+             "INF DSP state=%s adc_run=%d frames=%lu queued=%lu ovf=%lu heap=%lu min_heap=%lu dsp_hwm=%lu app_hwm=%lu"
+             " isr_us=%lu.%02lu/%lu.%02lu demod_max_us=%lu demod_load=%lu.%lu%% ring=%lu/%lu adc_miss=%lu\n",
+             st_s, adc_run, (unsigned long)frames, (unsigned long)queued, (unsigned long)ovf,
+             heap_free, heap_min, dsp_hwm, app_hwm,
+             (unsigned long)(isr_avg / 100u), (unsigned long)(isr_avg % 100u),
+             (unsigned long)(isr_max / 100u), (unsigned long)(isr_max % 100u),
+             demod_max, busy_pm / 10ul, busy_pm % 10ul,
+             (unsigned long)ring_peak, (unsigned long)ring_slots, (unsigned long)adc_miss);
+    (void)eczas_hal_diag_write_line(line);
+}
+
 static void emit_cfg_line(void)
 {
     int mode = __atomic_load_n(&g_cfg_mode, __ATOMIC_ACQUIRE);
@@ -325,7 +373,8 @@ static int ats_wifi_hw(int enable, const char *ssid, const char *pass)
     int rc = 0;
 
     if (enable) {
-        (void)eczas_hal_request_adc_pause(1, 200);
+        if (eczas_hal_request_adc_pause(1, 200) != 0)
+            ESP_LOGW(TAG, "ADC2 pause request timed out");
         ats_mini_set_wifi_paused(true);
         rc = (ssid != NULL) ? wifi_server_set_credentials(ssid, pass)
                             : wifi_server_start();
@@ -338,6 +387,8 @@ static int ats_wifi_hw(int enable, const char *ssid, const char *pass)
         wifi_server_stop();
         if (eczas_hal_request_adc_pause(0, 200) == 0)
             ats_mini_set_wifi_paused(false);
+        else
+            ESP_LOGW(TAG, "ADC2 resume request timed out");
     }
     return rc;
 }
@@ -568,6 +619,7 @@ static void dispatch_cmd(const char *raw)
         break;
     case AM_CMD_STATUS:
         wifi_server_emit_status();
+        emit_dsp_diag_line();
         break;
     default:
         break;
@@ -742,7 +794,16 @@ static void drain_adc(void)
 
         eczas_hal_set_bias(hw - (passed + (int64_t)n));
         passed += n;
-        eczas_demod_process(&g_demod, buf, (size_t)n);
+        {
+            int64_t t0 = eczas_hal_read_us();
+            uint32_t dt;
+
+            eczas_demod_process(&g_demod, buf, (size_t)n);
+            dt = (uint32_t)(eczas_hal_read_us() - t0);
+            if (dt > g_demod_us_max)
+                g_demod_us_max = dt;
+            g_demod_us_sum += dt;
+        }
         eczas_hal_maybe_fs_evt();
     }
     eczas_hal_adc_housekeeping();
@@ -750,12 +811,19 @@ static void drain_adc(void)
 
 static void dsp_task(void *arg)
 {
+    TaskHandle_t self = xTaskGetCurrentTaskHandle();
+
     (void)arg;
-    eczas_hal_bind_dsp_task(xTaskGetCurrentTaskHandle());
+    __atomic_store_n(&g_dsp_task, self, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_dsp_state, 1, __ATOMIC_RELEASE);
+    eczas_hal_bind_dsp_task(self);
     if (eczas_hal_start_adc() != 0) {
+        __atomic_store_n(&g_dsp_state, -2, __ATOMIC_RELEASE);
+        ESP_LOGE(TAG, "dsp_task: eczas_hal_start_adc failed");
         for (;;)
             vTaskDelay(pdMS_TO_TICKS(1000));
     }
+    __atomic_store_n(&g_dsp_state, 2, __ATOMIC_RELEASE);
     for (;;) {
         int resumed = 0;
         int paused = eczas_hal_dsp_service_pause(&resumed);
@@ -946,12 +1014,28 @@ void app_main(void)
     if (!demod_ok)
         ESP_LOGE(TAG, "demod init failed");
 
-    if (xTaskCreatePinnedToCore(app_task, "app", 12288, NULL, 16, NULL, 0) != pdPASS) {
+#ifdef BOARD_ATS_MINI_V4
+    /* No PSRAM and ~120 KB of internal heap left after .bss: v2.2.1's 40 KB dsp
+     * stack exceeded the largest free block (38.9 KB) and xTaskCreate failed.
+     * Peak dsp use measured on hardware while decoding frames: ~20.7 KB. */
+    const uint32_t app_stack = 8192u;
+    const uint32_t dsp_stack = 28672u;
+#else
+    const uint32_t app_stack = 12288u;
+    const uint32_t dsp_stack = 40960u;
+#endif
+
+    if (xTaskCreatePinnedToCore(app_task, "app", app_stack, NULL, 16, NULL, 0) != pdPASS) {
         ESP_LOGE(TAG, "app task failed");
         return;
     }
-    if (demod_ok &&
-        xTaskCreatePinnedToCore(dsp_task, "dsp", 40960, NULL, 18, NULL, 1) != pdPASS)
-        ESP_LOGE(TAG, "dsp task failed");
-    ESP_LOGI(TAG, "tasks started");
+    if (demod_ok) {
+        if (xTaskCreatePinnedToCore(dsp_task, "dsp", dsp_stack, NULL, 18, NULL, 1) != pdPASS) {
+            __atomic_store_n(&g_dsp_state, -1, __ATOMIC_RELEASE);
+            ESP_LOGE(TAG, "dsp task failed (free internal heap=%lu)",
+                     (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        }
+    }
+    ESP_LOGI(TAG, "tasks started (free internal heap=%lu)",
+             (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
 }

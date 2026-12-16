@@ -117,7 +117,7 @@ static void tx_cmd(uint8_t cmd, const uint8_t *params, size_t len)
 
 static void init_st7789(bool high_gamma)
 {
-    static const uint8_t madctl[1] = {0x60u}; /* Landscape MX|MV, RGB */
+    static const uint8_t madctl[1] = {0xA0u}; /* Upright ATS-Mini landscape MY|MV, RGB */
     static const uint8_t colmod[1] = {0x55u}; /* 16-bit RGB565 */
     static const uint8_t porch[5]  = {0x0Cu, 0x0Cu, 0x00u, 0x33u, 0x33u};
     static const uint8_t gctrl[1]  = {0x35u};
@@ -304,10 +304,10 @@ void ats_lcd_set_rotation(bool rotate_180)
         return;
     }
     /* Flip both MY (0x80) and MX (0x40) via ^ 0xC0 for exact 180-degree rotation.
-     * ST7789 / ST7789-HG: 0° = 0x60 (MX|MV, RGB), 180° = 0xA0 (MY|MV, RGB).
+     * ST7789 / ST7789-HG: 0° = 0xA0 (MY|MV, RGB), 180° = 0x60 (MX|MV, RGB).
      * GC9307:             0° = 0x28 (MV|BGR),     180° = 0xE8 (MY|MX|MV|BGR).
      * Vertical window offset y_off=35 is symmetric: (240 - 170) / 2 == 35. */
-    uint8_t base = (s_panel == ATS_PANEL_GC9307) ? 0x28u : 0x60u;
+    uint8_t base = (s_panel == ATS_PANEL_GC9307) ? 0x28u : 0xA0u;
     uint8_t madctl[1] = { rotate_180 ? (uint8_t)(base ^ 0xC0u) : base };
     tx_cmd(0x36u, madctl, sizeof(madctl));
 }

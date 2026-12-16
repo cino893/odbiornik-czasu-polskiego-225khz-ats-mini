@@ -72,7 +72,9 @@ enum {
 };
 
 static SemaphoreHandle_t s_lock;
+#ifndef BOARD_ATS_MINI_V4
 static pcm_ringbuf_t s_audio_rb;
+#endif
 static wifi_time_update_t s_time;
 
 static int s_inited;
@@ -337,7 +339,11 @@ void wifi_server_get_status_snapshot(net_status_snapshot_t *snap)
 
 pcm_ringbuf_t *wifi_server_audio_ringbuf(void)
 {
+#ifndef BOARD_ATS_MINI_V4
     return &s_audio_rb;
+#else
+    return NULL;
+#endif
 }
 
 int wifi_server_running_flag(void)
@@ -396,7 +402,9 @@ int wifi_server_init(void)
         ESP_LOGW(TAG, "nvs_flash_init failed (%d)", (int)err);
 
     s_lock = xSemaphoreCreateMutex();
+#ifndef BOARD_ATS_MINI_V4
     pcm_ringbuf_init(&s_audio_rb);
+#endif
     memset(&s_time, 0, sizeof s_time);
     load_nvs_credentials();
     s_inited = 1;
@@ -598,9 +606,13 @@ int wifi_server_is_on(void)
 
 void wifi_server_push_audio_pcm(int16_t pcm)
 {
+#ifndef BOARD_ATS_MINI_V4
     if (!__atomic_load_n(&s_running, __ATOMIC_ACQUIRE))
         return;
     (void)pcm_ringbuf_push(&s_audio_rb, pcm);
+#else
+    (void)pcm;
+#endif
 }
 
 void wifi_server_update_time(const wifi_time_update_t *upd)

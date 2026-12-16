@@ -1380,10 +1380,14 @@ function renderClockScreen(ctx, ui, tel) {
   drawNetLine(ctx, 12, 122, 306, ui, tel);
 
   renderFooterBar(ctx);
-  if (ui.mode === MODE.ECZAS_SSB && tel.ssb_active) {
-    line = snprintf(64, 'Poziom ADC stały (58) | Głośnik: %s', ui.speaker_on ? 'WŁ' : 'WYŁ');
+  if (ui.mode === MODE.ECZAS_SSB && tel.ssb_active && !ui.speaker_on) {
+    line = snprintf(64, 'Poziom ADC stały (58) | Głośnik: WYŁ');
     drawText(ctx, 8, 152, line, 1, COL.TEXT);
     drawTextRight(ctx, 314, 152, 'Klik:Menu', 1, COL.CYAN);
+  } else if (ui.mode === MODE.ECZAS_SSB && tel.ssb_active) {
+    line = snprintf(64, 'Głośn: %2u | BFO: %+d Hz', ui.volume, ui.bfo_hz);
+    drawText(ctx, 8, 152, line, 1, COL.TEXT);
+    drawTextRight(ctx, 314, 152, 'Klik:Menu | Długi:Ekran', 1, COL.CYAN);
   } else if (ui.mode === MODE.ECZAS_SSB) {
     line = snprintf(64, 'Głośn: %2u | %u kHz AM', ui.volume, tunedFreqKhz(ui, false));
     drawText(ctx, 8, 152, line, 1, COL.TEXT);

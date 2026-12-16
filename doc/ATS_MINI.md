@@ -3,6 +3,22 @@
 > **To jest główna, najprostsza i zalecana ścieżka uruchomienia projektu PCSK-225!**
 > Nie musisz zamawiać własnych płytek PCB ani lutować 59 elementów SMD. Wystarczy gotowe kieszonkowe radio **ATS-Mini V4** (`ESP32-S3-WROOM-1` + `SI4732-A10` + ekran LCD `320×170` + enkoder obrotowy + akumulator), **1 kliknięcie w przeglądarce** oraz **1 prosty przewód** do wolnego pinu `IO11` (`Pin 19`).
 
+> [!IMPORTANT]
+> **✅ Status: przetestowane na prawdziwym ATS-Mini V4 (16 grudnia 2026).** Egzemplarz ze zdjęć poniżej zdekodował czas atomowy PCSK-225 z Solca Kujawskiego (`FRM,…,OK_RS,1,…,2026-12-16T20:20:09Z` → `EVT,STEP` → `EVT,FIX on`), pokazuje go na LCD i wystawia aktywne zdania NMEA (`$GPZDA` + `$GPRMC,…,A,…`) przez USB.
+> - **Zweryfikowane na sprzęcie:** moduł `ESP32-S3-N16R8` (opis `SGFK`), LCD `ST7789` (autodetekcja, domyślny obrót `MADCTL 0xA0`), `SI4732-A10` + patch SSB w NVS (`patch=1`, `224 kHz USB`, `BFO -21` → `f_if ≈ 989 Hz`), **Wariant B (⭐ zalecany: rezystor `1 kΩ` z Pin 1 `LOUT` do Pin 19 `IO11`)**, próbkowanie `ADC2` 8 kS/s z `ovf=0` i `adc_miss=0`, odbiór 225 kHz na ferrytowej cewce DCF77 (`CNR 11–20 dB`, `phase_rms 7–8,5°`), TinyUSB `Monitor` (`303A:4001`) i `Czas (NMEA)` (`303A:4002` — aktywne `$GPZDA` + `$GPRMC,…,A,…` z poprawną sumą kontrolną co 1,000 s na Windows 11), komenda `BOOTLOADER` (`303A:1001`) oraz `WIFI ON` → `WIFI OFF`.
+> - **Jeszcze nie testowane na sprzęcie:** USB `Radio (Audio UAC1)` i `Radio + Czas (Composite)`, Linux, panele `ST7789-HG` / `GC9307`, **Wariant A** (gniazdo 3,5 mm) i płytka **XIAO ESP32-S3 Rev 2.2**.
+
+> [!WARNING]
+> **Głośnik wewnętrzny zakłóca odbiór 225 kHz — do dekodowania czasu ustaw `SPK OFF`** (menu `[ ] Głośnik wewnętrzny` albo komenda `SPK OFF`). Wzmacniacz klasy D (`AMP_EN = IO10`) podnosi tło szumu RF przy 225 kHz i potrafi zerwać synchronizację PLL demodulatora. Do testów słuchaj po cichu (`VOL 10`) albo przez słuchawki.
+
+![Zsynchronizowany zegar atomowy PCSK-225 na fizycznym ATS-Mini V4: ekran SYNCHR. 21:26:51, Środa 16.12.2026 CET, CNR +14.7 dB, antena ferrytowa z zegarka DCF77 na SMA](images/20261216_212651.jpg)
+
+*Przetestowane: fizyczny ATS-Mini V4 zsynchronizował czas atomowy PCSK-225 na antenie ferrytowej z zegarka DCF77 — `SYNCHR.`, `21:26:51`, `Środa 16.12.2026 CET`, `CNR +14,7 dB`, `RSSI 51 SNR 2`, `Poziom ADC stały (58) | Głośnik: WYŁ`. Nazwa pliku zdjęcia to znacznik czasu aparatu (`20261216_212651`) — zgadza się z zegarem na LCD co do sekundy.*
+
+| Rewers płytki ATS-Mini V4 (przed lutowaniem) | Po przylutowaniu Wariantu B (⭐ zalecany): rezystor `1 kΩ` z `SI4732-A10` Pin 1 (`LOUT`) do Pin 19 (`IO11`) |
+| :---: | :---: |
+| ![Rewers płytki ATS-Mini V4 przed lutowaniem: moduł ESP32-S3-N16R8 i układ SI4732-A10](images/ats_mini_v4_pcb_back.jpg) | ![Płytka ATS-Mini V4 z przylutowanym rezystorem 1 kΩ między SI4732 a IO11](images/ats_mini_v4_1k_mod_pcb.jpg) |
+
 ---
 
 ## Schemat podłączenia modyfikacji (HD 2400×1500)
@@ -60,10 +76,24 @@ Możesz wgrać firmware jeszcze zanim otworzysz obudowę radia!
 > 2. Na module **ESP32-S3-WROOM-1** (widok z góry, antena PCB u góry) odnajdź **Pin 19 = `IO11` (`ADC2_CH0`)** — to jest **5. pad kasztelowy od lewej na dolnej krawędzi modułu** (licząc: `15=IO3`, `16=IO46`, `17=IO9`, `18=IO10`, **`19=IO11`**, `20=IO12`).
 > 3. Po przylutowaniu sprawdź lupą lub multimetrem, czy nie ma zwarcia między **Pin 19 (`IO11`)** a sąsiednimi padami **Pin 18 (`IO10` — wzmacniacz głośnika)** i **Pin 20 (`IO12`)**.
 
-Wybierz **jeden** z dwóch wariantów (oba są w pełni wspierane przez ten sam firmware):
+Wybierz **jeden** z dwóch wariantów (oba są w pełni wspierane przez ten sam firmware — **polecamy Wariant B**, bo wymaga tylko jednego rezystora i jest już zweryfikowany na fizycznym ATS-Mini V4):
 
-### Wariant A — Najprostszy lut (z gniazda słuchawkowego 3,5 mm, duże pady)
-Idealny, jeśli nie chcesz lutować blisko małych nóżek układu `SI4732-A10`:
+### ⭐ Wariant B (ZALECANY) — Najprostszy: sam rezystor `1 kΩ` z SI4732 do IO11
+Najmniej elementów i najczystsze połączenie — **zaledwie jeden zwykły rezystor `1 kΩ`** (przetestowane na zdjęciu płytki powyżej!):
+
+- Połącz **`SI4732-A10` Pin 1 (`LOUT / DFS`, tuż przy kropce oznaczającej Pin 1 — przed kondensatorem sprzęgającym)** przez szeregowy rezystor **`R4 = 1 kΩ`** prosto do **ESP32-S3 Pin 19 (`IO11`)**.
+- Wyjście `LOUT` ma już wewnętrzną polaryzację stałoprądową (na testowanym ATS-Mini V4 ok. `0,65–0,7 V` DC na ADC, w innych rewizjach do ~`1,2–1,6 V` DC), więc nie potrzebuje żadnego dzielnika ani kondensatora! Dodatkowo dźwięk trafia do ADC nawet wtedy, gdy wyciszysz wbudowany głośnik (`SPK OFF`, `IO10 = 0`).
+- **Uwaga na orientację `SI4732-A10` na płytce ATS-Mini V4:** napis na układzie może być do góry nogami — szukaj **kropki Pin 1 (`●`)** na obudowie (na zdjęciu powyżej znajduje się w prawym górnym rogu `SI4732-A10`, a nóżka Pin 1 to 1. nóżka od prawej w górnym rzędzie). Zaizoluj nóżki opornika (np. koszulką termokurczliwą lub taśmą), żeby nie dotykały metalowej puszki ESP32 ani kwarcu.
+- Jeśli w danej rewizji płytki na wybranym padzie napięcie DC przy włączonym radiu wynosi `0 V` (punkt jest już za kondensatorem sprzęgającym), zastosuj alternatywny **Wariant A** poniżej.
+
+> ⚠️ **KRYTYCZNE OSTRZEŻENIE DOTYCZĄCE PINÓW SI4732-A10 (SOIC-16):**
+> - **Pin 1** = **`LOUT`** (lewy kanał audio — prawidłowy punkt dla Wariantu B).
+> - **Pin 16** = **`ROUT`** (prawy kanał audio, po przeciwnej stronie kropki Pin 1).
+> - **Pin 2** = **`GPO3 / DCLK` (wyprowadzenie rezonatora kwarcowego 32,768 kHz!)** — **NIE WOLNO łączyć ani przypadkowo zewrzeć Pin 1 (`LOUT`) z Pin 2 (`GPO3/DCLK`), ponieważ zatrzyma to generator kwarcowy 32,768 kHz i całkowicie unieruchomi układ SI4732!**
+> - **Pin 13** = wejście zegara referencyjnego **`RCLK` (32,768 kHz)** — **NIE lutuj tam przewodu audio!**
+
+### Wariant A (alternatywny) — Z gniazda słuchawkowego 3,5 mm (4 elementy, duże pady)
+Alternatywa dla osób, które nie chcą lutować bezpośrednio przy nóżkach SOIC-16 układu `SI4732-A10` *(jeszcze nie testowany na fizycznym egzemplarzu)*:
 
 | Element | Wartość | Połączenie |
 | --- | --- | --- |
@@ -73,19 +103,6 @@ Idealny, jeśli nie chcesz lutować blisko małych nóżek układu `SI4732-A10`:
 | `R3` | `1 kΩ` (ochrona szeregowa) | Węzeł polaryzacji → **ESP32-S3 Pin 19 (`IO11`)** |
 
 *Dlaczego `C1 + R1 + R2`?* Za kondensatorem sprzęgającym gniazda słuchawkowego sygnał audio ma średnią `0 V` (wchodzi w napięcia ujemne). Dzielnik `R1/R2` podnosi go do połowy zakresu przetwornika (`+1,65 V`), a `R3 = 1 kΩ` chroni wejście ADC.
-
-### Wariant B — Minimum części (1 kabelek + 1 rezystor `1 kΩ` z SI4732)
-Dla osób z cienkim grotem lutownicy — zaledwie **jeden rezystor i jeden przewód**:
-
-- Połącz **`SI4732-A10` Pin 1 (`LOUT / DFS`, tuż przy kropce oznaczającej Pin 1 — przed kondensatorem sprzęgającym)** przez szeregowy rezystor **`R4 = 1 kΩ`** prosto do **ESP32-S3 Pin 19 (`IO11`)**.
-- Wyjście `LOUT` ma już wewnętrzną polaryzację stałoprądową ~`1,2–1,6 V DC`, więc nie potrzebuje dodatkowego dzielnika! Dodatkowo dźwięk trafia do ADC nawet wtedy, gdy wyciszysz wbudowany głośnik (`SPK OFF`, `IO10 = 0`).
-- **Przed lutowaniem Wariantu B zmierz multimetrem napięcie DC na Pin 1 (`LOUT`) względem masy** przy włączonym radiu — powinno wynosić ~`1,2–1,6 V DC`. Jeśli w danej rewizji płytki na wybranym padzie napięcie DC wynosi `0 V` (punkt jest już za kondensatorem sprzęgającym), zastosuj **Wariant A** z dzielnikiem `R1/R2`.
-
-> ⚠️ **KRYTYCZNE OSTRZEŻENIE DOTYCZĄCE PINÓW SI4732-A10 (SOIC-16):**
-> - **Pin 1** = **`LOUT`** (lewy kanał audio — prawidłowy punkt dla Wariantu B).
-> - **Pin 16** = **`ROUT`** (prawy kanał audio, po przeciwnej stronie kropki Pin 1).
-> - **Pin 2** = **`GPO3 / DCLK` (wyprowadzenie rezonatora kwarcowego 32,768 kHz!)** — **NIE WOLNO łączyć ani przypadkowo zewrzeć Pin 1 (`LOUT`) z Pin 2 (`GPO3/DCLK`), ponieważ zatrzyma to generator kwarcowy 32,768 kHz i całkowicie unieruchomi układ SI4732!**
-> - **Pin 13** = wejście zegara referencyjnego **`RCLK` (32,768 kHz)** — **NIE lutuj tam przewodu audio!**
 
 ---
 
@@ -109,9 +126,9 @@ Dołączona do radia teleskopowa antena VHF/FM ma słabą skuteczność na falac
 
 Aby uniknąć niespodzianek podczas pracy z fizycznym radiem ATS-Mini V4:
 
-1. **Współdzielenie `ADC2 (IO11)` z radiem Wi-Fi:** w `ESP32-S3` wszystkie piny `ADC1` na płytce ATS-Mini V4 są już zajęte (enkoder, LCD, pomiar baterii `IO4`), więc modyfikacja audio korzysta z `IO11 (ADC2_CH0)` próbkowanego sprzętowym timerem **RTC oneshot ISR @ 8 kS/s** (co omija brak obsługi DMA dla ADC2 w ESP-IDF 5.5 oraz erratę `ADC-183`). Po włączeniu **Wi-Fi** dekoder `ADC2` jest automatycznie wstrzymywany (a po `WIFI OFF` wznawiany z pełnym resetem bazy czasu i demodulatora). Podczas pracy Wi-Fi serwer **NTP** działa na podtrzymaniu kwarcowym z uczciwą dyspersją RFC 5905 (`5 ms + 20 ppm × wiek`), a po 1 godzinie bez świeżej ramki przechodzi w `Stratum 16 / LI=3` — dlatego firmware **co godzinę automatycznie otwiera 3-minutowe okno nasłuchu czasu `xx:57:00 – xx:00:00`** (patrz punkt **4c** poniżej), dzięki któremu NTP Stratum 1 pozostaje stale zsynchronizowany. Strumień `/radio.wav` zwraca na ATS-Mini V4 uczciwy status **HTTP 503** (słuchaj radia przez głośnik/słuchawki SI4732 albo przez USB Audio przy wyłączonym Wi-Fi).
+1. **Współdzielenie `ADC2 (IO11)` z radiem Wi-Fi:** w `ESP32-S3` wszystkie piny `ADC1` na płytce ATS-Mini V4 są już zajęte (enkoder, LCD, pomiar baterii `IO4`), więc modyfikacja audio korzysta z `IO11 (ADC2_CH0)` próbkowanego sprzętowym timerem **GPTimer @ 8 kS/s z potokowym odczytem kontrolera RTC `SENS`** (co omija brak obsługi DMA dla ADC2 w ESP-IDF 5.5 oraz erratę `ADC-183`). Przerwanie odczytuje konwersję uruchomioną 125 µs wcześniej i od razu startuje następną, więc trwa średnio **`2,8 µs`** zamiast **`44 µs`** z `adc_oneshot_read_isr()` (które przy każdej próbce na nowo konfigurowało jednostkę, wpisywało kod kalibracji przez regi2c i czekało na koniec konwersji — zabierając 35 % rdzenia 1). Dekodowanie pełnej ramki czasu trwa do `~200 ms` (CPU `240 MHz`), dlatego bufor próbek ma **64 ramki po 10 ms (640 ms)** — w testach na żywym radiu szczytowe zapełnienie wyniosło `26/63`, a licznik zgubionych ramek `ovf=0` (wcześniej `EVT,adc drops 30…119`). Te liczby pokazuje linia `INF DSP … isr_us=… demod_max_us=… ring=…/63 adc_miss=…` po komendzie `STATUS`. Po włączeniu **Wi-Fi** dekoder `ADC2` jest automatycznie wstrzymywany (a po `WIFI OFF` wznawiany z pełnym resetem bazy czasu i demodulatora); przy `WIFI ON` zostaje ok. `26 KB` wolnej sterty (`6` statycznych buforów RX Wi-Fi zamiast `10`). Podczas pracy Wi-Fi serwer **NTP** działa na podtrzymaniu kwarcowym z uczciwą dyspersją RFC 5905 (`5 ms + 20 ppm × wiek`), a po 1 godzinie bez świeżej ramki przechodzi w `Stratum 16 / LI=3` — dlatego firmware **co godzinę automatycznie otwiera 3-minutowe okno nasłuchu czasu `xx:57:00 – xx:00:00`** (patrz punkt **4c** poniżej), dzięki któremu NTP Stratum 1 pozostaje stale zsynchronizowany. Strumień `/radio.wav` zwraca na ATS-Mini V4 uczciwy status **HTTP 503** (słuchaj radia przez głośnik/słuchawki SI4732 albo przez USB Audio przy wyłączonym Wi-Fi).
 2. **Brak wyprowadzeń 1PPS / NMEA UART1:** kieszonkowa obudowa ATS-Mini V4 nie ma wolnych pinów na sprzętowe wyjście `1PPS` i `UART1 NMEA` (te funkcje są dostępne na autorskiej płytce **XIAO ESP32-S3**).
-3. **Wyciszony głośnik i stały poziom `RX_VOLUME` w trybie PCSK-225:** w trybie **`PCSK-225` (SSB)** firmware automatycznie utrzymuje stały, skalibrowany poziom wyjściowy SI4732 **`RX_VOLUME = 58/63`** (dzięki czemu ściszanie radia nie głodzi wejścia `IO11` ADC!) oraz domyślnie **wyłącza wbudowany głośnik (`AMP_EN = IO10 = 0`)**, aby uniknąć zakłóceń zasilania i RF podczas dekodowania fazy. W każdej chwili możesz ponownie włączyć głośnik w menu (`Głośnik wewnętrzny`) lub komendą `SPK ON`.
+3. **Głośnik wyłączony i stały poziom `RX_VOLUME` w trybie PCSK-225:** w trybie **`PCSK-225` (SSB)** z wyłączonym głośnikiem (`SPK OFF`, domyślnie) firmware utrzymuje stały, skalibrowany poziom wyjściowy SI4732 **`RX_VOLUME = 58/63`** — optymalny poziom sygnału na `IO11`, niezależny od ustawionej głośności (na LCD: `Poziom ADC stały (58) | Głośnik: WYŁ`). Wbudowany głośnik (`AMP_EN = IO10`) jest domyślnie wyłączony, bo **wzmacniacz klasy D wyraźnie osłabia odbiór 225 kHz** (podnosi szum RF i potrafi zerwać synchronizację PLL dekodera). Po `SPK ON` (menu `Głośnik wewnętrzny`) `RX_VOLUME` podąża za ustawioną głośnością (na LCD `Głośn: … | BFO: …`), więc możesz posłuchać sygnału, ale do dekodowania czasu wróć do `SPK OFF`.
 4. **Ciche podświetlenie LCD (`31,25 kHz`):** częstotliwość PWM podświetlenia LCD została ustawiona na **`31,25 kHz`** (najbliższe harmoniczne to `218,75 kHz` i `250,00 kHz` — ponad `6 kHz` od nośnej `225,000 kHz`), eliminując zakłócenia współkanałowe od przetwornicy/PWM.
 5. **Filtr szumów `DNR` działa w torze cyfrowym (USB/PCM):** włączenie opcji **`Filtr szumów USB` / `Odszumianie (USB/PCM)`** filtruje impulsowe trzaski w strumieniu cyfrowym `USB Audio (AUD)` (nie zmienia analogowego toru głośnika wewnętrznego SI4732).
 
@@ -209,7 +226,7 @@ Usunięcie patcha: przycisk **„Usuń patch z NVS”** lub komenda `PATCH CLEAR
 - **Linux:** `gpsd -n /dev/ttyACM0` + `refclock SHM 0 refid ECZ` w `chrony.conf`; zalecana reguła udev `ENV{ID_MM_DEVICE_IGNORE}="1"` dla `303a:4001|4002|4004`, żeby ModemManager nie sondował portu (gotowy fragment w [`README.md`](../README.md#-tryby-usb-plug--play-linux--windows)).
 - **Windows:** `Czas (NMEA)` → `COMx` (`usbser.sys`) dla Meinberg NTP (`server 127.127.20.x mode 0`) lub NMEATime2; `Radio` → *Ustawienia dźwięku → Wejście → PCSK-225 Radio → Właściwości → Nasłuchuj → „Nasłuchuj tego urządzenia”*.
 - **Powrót do wgrywania:** `Tryb wgrywania (BOOT)` w `MENU PROJEKTU` (działa w każdym trybie, także `Radio` bez portu COM), komenda `BOOTLOADER`, „dotknięcie” portu prędkością 1200 baud (otwórz i zamknij — np. `stty -F /dev/ttyACM0 1200`), w trybie `Monitor` także sekwencja resetu esptool (DTR/RTS) z Web Flashera, a w ostateczności przycisk `BOOT` przy włączaniu zasilania. Przytrzymane pokrętło przy włączaniu zawsze przywraca `Monitor`.
-- **Uwaga sprzętowa (uczciwie):** enumeracja UAC1, urządzenia złożonego i przełączanie PHY USB nie były jeszcze testowane na fizycznym ATS-Mini V4 ani na prawdziwych komputerach z Windows / Linux — sprawdzone są wyłącznie testy hosta, kompilacja CI i symulator.
+- **Uwaga sprzętowa (uczciwie):** na fizycznym ATS-Mini V4 z Windows 11 sprawdzone są tryby `Monitor` (`303A:4001`) i `Czas (NMEA)` (`303A:4002`), przełączanie między nimi oraz wejście w bootloader (`303A:1001`). Enumeracja UAC1 (`Radio`, `Radio + Czas`) i praca pod Linuksem nie były jeszcze testowane na sprzęcie — dla nich są tylko testy hosta, kompilacja CI i symulator.
 
 ---
 

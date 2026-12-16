@@ -4,8 +4,21 @@
 [![Web Flasher](https://img.shields.io/badge/Web%20Flasher-Wgraj%201%20klikiem-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/)
 [![Latest Release](https://img.shields.io/github/v/release/cino893/odbiornik-czasu-polskiego-225khz-ats-mini?label=Wydanie&color=16a34a)](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/releases/latest)
 
-> [!CAUTION]
-> **Projekt jeszcze nietestowany na fizycznym sprzęcie ATS-Mini V4!** Firmware, schematy i symulator przeszły wszystkie testy automatyczne (CI), ale czekam jeszcze na paczuszkę z Chin (**planowana dostawa: 15 grudnia (ETA)**). Do czasu pierwszych testów na żywym radiu traktuj konfigurację ATS-Mini V4 jako wersję przedtestową!
+> [!IMPORTANT]
+> **✅ Przetestowane na prawdziwym ATS-Mini V4 (16 grudnia 2026).** Odbiornik na zdjęciach poniżej odebrał czas atomowy **PCSK-225** z Solca Kujawskiego (`FRM … OK_RS … 2026-12-16T20:20:09Z` → `EVT,FIX on`), wyświetla go na LCD i wystawia aktywne zdania NMEA (`$GPZDA` + `$GPRMC,…,A,…`) po USB.
+> - **Zweryfikowane na sprzęcie:** moduł `ESP32-S3-N16R8`, panel LCD `ST7789` (autodetekcja, domyślny obrót `MADCTL 0xA0`), `SI4732-A10` z patchem SSB w NVS (`patch=1`), modyfikacja **Wariant B (⭐ zalecany: sam rezystor `1 kΩ` z `SI4732` Pin 1 `LOUT` do `IO11`)**, próbkowanie `ADC2` 8 kS/s bez zgubionych ramek, odbiór 225 kHz na ferrytowej cewce DCF77 (`CNR 11–20 dB`), tryby TinyUSB `Monitor` (`303A:4001`) i `Czas (NMEA)` (`303A:4002` — zweryfikowane aktywne `$GPZDA` + `$GPRMC` z `FIX` na Windows 11), wejście w bootloader komendą `BOOTLOADER`, `WIFI ON` → `WIFI OFF`.
+> - **Jeszcze nie testowane na sprzęcie:** tryby USB `Radio (Audio UAC1)` i `Radio + Czas (Composite)`, Linux (`gpsd`/`chrony`), panele `ST7789-HG` / `GC9307`, Wariant A (gniazdo 3,5 mm) oraz cała płytka **XIAO ESP32-S3 Rev 2.2** (`HEAD` + `MAIN`) — dla niej są tylko testy hosta, CI i symulator.
+
+> [!WARNING]
+> **Do odbioru czasu PCSK-225 wyłącz głośnik wewnętrzny (`SPK OFF`, w menu `[ ] Głośnik wewnętrzny`).** Wzmacniacz klasy D ATS-Mini podnosi szum RF przy 225 kHz i potrafi zerwać synchronizację PLL dekodera. Przy `SPK OFF` firmware ustawia stały poziom `RX_VOLUME = 58/63`, czyli optymalny poziom sygnału na `IO11`. Po `SPK ON` głośność reguluje się normalnie, ale dekodowanie czasu jest wtedy znacznie słabsze.
+
+![Zsynchronizowany zegar atomowy PCSK-225 na fizycznym ATS-Mini V4: ekran SYNCHR. 21:26:51, Środa 16.12.2026 CET, CNR +14.7 dB, antena ferrytowa z zegarka DCF77 na SMA](doc/images/20261216_212651.jpg)
+
+*Przetestowane: fizyczny ATS-Mini V4 zsynchronizował czas atomowy PCSK-225 na antenie ferrytowej z zegarka DCF77 — `SYNCHR.`, `21:26:51`, `Środa 16.12.2026 CET`, `CNR +14,7 dB`, `Poziom ADC stały (58) | Głośnik: WYŁ`. Nazwa pliku zdjęcia to znacznik czasu aparatu (`20261216_212651`) — zgadza się z zegarem na LCD co do sekundy.*
+
+| Rewers płytki ATS-Mini V4 (przed lutowaniem) | Po przylutowaniu Wariantu B (⭐ zalecany): rezystor `1 kΩ` z `SI4732-A10` Pin 1 (`LOUT`) do `ESP32-S3` Pin 19 (`IO11`) |
+| :---: | :---: |
+| ![Rewers płytki ATS-Mini V4 przed lutowaniem: moduł ESP32-S3-N16R8 i układ SI4732-A10](doc/images/ats_mini_v4_pcb_back.jpg) | ![Płytka ATS-Mini V4 z przylutowanym rezystorem 1 kΩ między SI4732 a IO11 modułu ESP32-S3-N16R8](doc/images/ats_mini_v4_1k_mod_pcb.jpg) |
 
 Otwarty odbiornik i dekoder DSP **czasu atomowego PCSK-225 (PM)** oraz **Polskiego Radia Program I (Jedynka, AM 225 kHz, Solec Kujawski)** dla mikrokontrolerów **ESP32-S3** — obsługujący **dwie ścieżki sprzętowe**:
 
@@ -22,7 +35,7 @@ Otwarty odbiornik i dekoder DSP **czasu atomowego PCSK-225 (PM)** oraz **Polskie
 - **Wgraj firmware 1 kliknięciem (ATS-Mini V4 wybrana domyślnie!):**
   **<https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/>** *(Chrome / Edge / Opera / Brave — zero instalacji!)*
 - **🖥️ Interaktywny symulator ekranu i enkodera ATS-Mini V4 (piksel w piksel z firmware, bez sprzętu):** <https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/simulator.html>
-- **Pełny przewodnik modyfikacji krok po kroku (Wariant A z gniazda 3,5 mm vs Wariant B 1 kabelek z SI4732 Pin 1, antena SMA 225 kHz, obsługa enkodera, lokalny patch SSB):**
+- **Pełny przewodnik modyfikacji krok po kroku (⭐ zalecany Wariant B — sam rezystor `1 kΩ` z SI4732 Pin 1 do IO11, alternatywny Wariant A z gniazda 3,5 mm, antena SMA 225 kHz, obsługa enkodera, lokalny patch SSB):**
   👉 **[`doc/ATS_MINI.md`](doc/ATS_MINI.md)** · **[Schemat KiCad 10 PDF (0/0 ERC)](ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf)**
 - **Wgrywanie z terminala (domyślnie ATS-Mini V4):** `.\tools\flash.ps1` (Windows) lub `./tools/flash.sh` (Linux/macOS)
 
@@ -32,7 +45,7 @@ Otwarty odbiornik i dekoder DSP **czasu atomowego PCSK-225 (PM)** oraz **Polskie
 - **Pełne sterowanie `SI4732-A10` (I2C):** **Polskie Radio Jedynka 225 kHz AM** i fale długie `LW 153–279 kHz` działają **od razu bez patcha**, natomiast **funkcja zegara atomowego PCSK-225 (`224 kHz USB SSB`) wymaga wgrania patcha SSB SI4732** z lokalnego pliku `patch_full.h` do pamięci NVS w zakładce **⚡ Wgrywanie** (**zero zastrzeżonych plików binarnych w repozytorium!**).
 - **100% polski interfejs LCD `320×170` z pełnymi znakami diakrytycznymi (`ĄĆĘŁŃÓŚŹŻąćęłńóśźż`):** automatyczna detekcja sterowników **`ST7789`**, **`ST7789-HG`** i **`GC9307`** (`RDDID 0x04`), 4 ekrany projektowe (**`Zegar Atomowy`** z polskim dniem tygodnia i datą, **`PR Jedynka 225 kHz`** z S-meterem, **`Strojenie Anteny`** z paskiem `IO11 ADC %` i `CNR`, **`Menu Projektu`**) oraz dedykowana **`Zakładka PCSK-225`** z podglądem na żywo i graficznymi checkboxami `[✓]`/`[ ]`.
 - **Sterowanie enkoderem (`IO1/IO2/IO21`) i przełączniki ON/OFF prosto na ekranie:** krótkie kliknięcie otwiera **`Menu Projektu`** i **`Zakładkę PCSK-225`**, gdzie jednym kliknięciem włączysz/wyłączysz **`Serwer HTTP + Wi-Fi`** (panel WWW + `/radio.wav` + NTP Stratum 1, domyślnie WYŁ), **`Wycinanie szumów (DNR)`** (domyślnie WYŁ) oraz **`Głośnik wewnętrzny`**, a selektorem **`Tryb USB`** wybierzesz jeden z 4 trybów Plug & Play (niżej); **`Tryb wgrywania (BOOT)`** w `Menu Projektu` przełącza radio prosto w bootloader ROM; długie przytrzymanie przełącza ekrany robocze (`Zegar → PR Jedynka → Strojenie Anteny`).
-- **Próbkowanie `8 kS/s` (RTC oneshot ISR) na `Pin 19 = IO11 (ADC2_CH0)`** zasilające ten sam silnik fazowy `eczas_core` (z automatycznym bezpiecznym wstrzymywaniem `ADC2` po włączeniu opcjonalnego `WIFI ON` i wznawianiem po `WIFI OFF`).
+- **Próbkowanie `8 kS/s` na `Pin 19 = IO11 (ADC2_CH0)`** (timer GPTimer + potokowy odczyt kontrolera RTC `SENS`: ISR trwa ok. `3,4 µs` zamiast `44 µs` w `adc_oneshot_read_isr`, bufor 64 ramek po 10 ms pokrywa szczyty dekodowania ramki, a procesor pracuje z `240 MHz`) zasilające ten sam silnik fazowy `eczas_core` (z automatycznym bezpiecznym wstrzymywaniem `ADC2` po włączeniu opcjonalnego `WIFI ON` i wznawianiem po `WIFI OFF`).
 - **Automatyczne 3-minutowe okno nasłuchu czasu przed pełną godziną (`xx:57:00 – xx:00:00`):** gdy włączysz **`Serwer HTTP + Wi-Fi`**, ATS-Mini V4 co godzinę o `xx:57:00` sam wstrzymuje Wi-Fi i serwer HTTP/NTP, nasłuchuje na `IO11` świeżej ramki atomowej **PCSK-225** (na LCD **`NASŁUCH CZASU`** + odliczanie `Wi-Fi za 2:45`) i automatycznie wznawia Wi-Fi zaraz po zdekodowaniu zweryfikowanej ramki (CRC OK) lub najpóźniej o `xx:00:00` — dzięki temu **NTP Stratum 1 pozostaje stale zsynchronizowany**, a Wi-Fi nigdy nie znika na dłużej niż 3 minuty. Szczegóły: [doc/ATS_MINI.md, punkt 4c](doc/ATS_MINI.md).
 - **4 tryby USB Plug & Play (TinyUSB, bez sterowników na Linux i Windows 10/11):** `Monitor` (domyślny), `Czas (NMEA)`, `Radio (Audio UAC1)` i `Radio + Czas (Composite)` — szczegóły w sekcji [🔌 Tryby USB Plug & Play](#-tryby-usb-plug--play-linux--windows) poniżej.
 - **Patch SSB SI4732 (wymagany do zegara — bezpośrednio w zakładce ⚡ Wgrywanie):** bez tego patcha funkcja zegara PCSK-225 nie działa. Pobierz plik [`patch_full.h`](https://raw.githubusercontent.com/pu2clr/SI4735/700ca41a033bb93f5f9c4cca68d2746d627c8e8a/src/patch_full.h) (`Ctrl+S`), kliknij **„Połącz przez USB”** w sekcji **Patch SSB SI4732** i upuść plik. Po zapisie w NVS radio **samo przełącza się z `Monitor` w Plug & Play `Czas (NMEA)`** — Web Serial nie jest już potrzebny.

@@ -10,6 +10,7 @@
 #error "This firmware targets Seeed Studio XIAO ESP32-S3"
 #endif
 #include "esp_attr.h"
+#include "esp_cpu.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "driver/gpio.h"
@@ -19,6 +20,7 @@
 #ifdef BOARD_ATS_MINI_V4
 #include "esp_adc/adc_oneshot.h"
 #include "esp_private/adc_private.h"
+#include "hal/adc_ll.h"
 #else
 #include "esp_adc/adc_continuous.h"
 #endif
@@ -118,7 +120,13 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 
 #define PPS_PINS_MASK ((1u << PIN_PPS) | (1u << PIN_LED4))
 
+#ifdef BOARD_ATS_MINI_V4
+/* 10 ms frames. The dsp task decodes a whole 1.92 s time frame inside one
+ * eczas_demod_process call, so the ring has to bridge that burst. */
+#define ADC_SLOTS 64
+#else
 #define ADC_SLOTS 16
+#endif
 #define ADC_WARMUP_FRAMES 10
 #ifndef BOARD_ATS_MINI_V4
 #define ADC_FRAME_BYTES ((uint32_t)ECZAS_ADC_FRAME * SOC_ADC_DIGI_RESULT_BYTES)
@@ -128,7 +136,11 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 #define PPS_ARM_SLACK_US 30
 #define PPS_MIN_WIDTH_US 1000
 #define PPS_WIDTH_DEFAULT_US 100000u
+#ifdef BOARD_ATS_MINI_V4
+#define DIAG_CAP 4096u
+#else
 #define DIAG_CAP 8192u
+#endif
 #define NMEA_CAP 256u
 
 _Static_assert(PIN_PPS < 32 && PIN_LED4 < 32,
@@ -161,6 +173,12 @@ static int g_adc2_running;
 static uint32_t g_adc2_idx;
 static uint8_t g_adc2_drop_frame;
 static int16_t g_adc2_last_raw = 2048;
+static uint8_t g_adc2_pending; /* a conversion was triggered on the previous alarm */
+static uint32_t g_adc2_miss;   /* conversions not done / lost to the arbiter (held sample) */
+/* Sampler ISR cost in CPU cycles (written by the ISR only). */
+static uint32_t g_adc2_isr_cyc_max;
+static uint32_t g_adc2_isr_cyc_sum;
+static uint32_t g_adc2_isr_n;
 #endif
 
 static gptimer_handle_t g_timer;
@@ -229,6 +247,7 @@ static uint32_t frames_seen;
 static uint32_t empty_frames;
 static uint32_t queued_frames;
 static uint32_t overflow_frames;
+static uint32_t ring_hwm; /* dsp task only: peak SPSC fill seen by take_frame */
 static volatile uint32_t raw0;
 static volatile uint32_t raw1;
 static uint32_t raw_seen;
@@ -957,30 +976,49 @@ static void IRAM_ATTR timer_words(uint32_t *lo, uint32_t *hi)
 #ifdef BOARD_ATS_MINI_V4
 /* ATS-Mini V4: ESP-IDF 5.5.3 rejects ADC2 continuous DMA (and ESP32-S3 silicon
  * errata ADC-183 makes ADC2 DMA unreliable). Sample GPIO11 (ADC2_CH0) at
- * exact 8 kS/s (125 us GPTimer auto-reload) using IRAM-safe RTC oneshot reads
- * and accumulate 80-sample (10 ms) frames into the SPSC ring. */
-static bool IRAM_ATTR adc2_sample_on_alarm(gptimer_handle_t timer,
-                                           const gptimer_alarm_event_data_t *edata,
-                                           void *user)
+ * exact 8 kS/s (125 us GPTimer auto-reload) with the RTC (SENS) controller
+ * and accumulate 80-sample (10 ms) frames into the SPSC ring.
+ *
+ * adc_oneshot_read_isr() re-runs the whole unit setup, rewrites the
+ * calibration code over regi2c and busy-waits for the conversion on every
+ * call: 44 us average (86 us peak) of every 125 us period on core 1, i.e.
+ * 35 % of the dsp core, measured on hardware. The channel, attenuation and
+ * calibration code are applied once per (re)start by eczas_hal_start_adc,
+ * and the ISR is pipelined instead: it reads the conversion it triggered on
+ * the previous alarm (long finished after 125 us) and triggers the next.
+ * Every sample keeps the same one-period latency, so the frame stamp taken
+ * at the end of the ISR is exactly one sample after the last conversion
+ * started, the same convention as the XIAO DMA path. On ESP32-S3 the ADC1
+ * oneshot used by the battery monitor has its own SENS registers; the
+ * shared rtc_spinlock still serialises the two. */
+extern portMUX_TYPE rtc_spinlock;
+
+static inline __attribute__((always_inline)) bool adc2_sample_body(void)
 {
-    int raw = 0;
     uint32_t idx;
     uint32_t w;
     uint32_t r;
     uint32_t next;
-    int16_t sample;
+    int16_t sample = g_adc2_last_raw;
 
-    (void)timer;
-    (void)edata;
-    (void)user;
+    portENTER_CRITICAL_ISR(&rtc_spinlock);
+    if (g_adc2_pending) {
+        if (adc_oneshot_ll_get_event(ADC_LL_EVENT_ADC2_ONESHOT_DONE)) {
+            uint32_t raw = adc_oneshot_ll_get_raw_result(ADC_UNIT_2);
 
-    if (g_adc2_oneshot &&
-        adc_oneshot_read_isr(g_adc2_oneshot, ECZAS_ADC_CHAN_ACTIVE, &raw) == ESP_OK) {
-        sample = (int16_t)(raw & 0x0FFFu);
-        g_adc2_last_raw = sample;
-    } else {
-        sample = g_adc2_last_raw;
+            if (adc_oneshot_ll_raw_check_valid(ADC_UNIT_2, raw)) {
+                sample = (int16_t)(raw & 0x0FFFu);
+                g_adc2_last_raw = sample;
+            } else {
+                g_adc2_miss++;
+            }
+        } else {
+            g_adc2_miss++;
+        }
     }
+    adc_oneshot_ll_start(ADC_UNIT_2);
+    g_adc2_pending = 1u;
+    portEXIT_CRITICAL_ISR(&rtc_spinlock);
 
     idx = g_adc2_idx;
     if (idx == 0u) {
@@ -1038,6 +1076,27 @@ static bool IRAM_ATTR adc2_sample_on_alarm(gptimer_handle_t timer,
             vTaskNotifyGiveFromISR(task, &hp);
         return hp == pdTRUE;
     }
+}
+
+static bool IRAM_ATTR adc2_sample_on_alarm(gptimer_handle_t timer,
+                                           const gptimer_alarm_event_data_t *edata,
+                                           void *user)
+{
+    uint32_t c0 = esp_cpu_get_cycle_count();
+    bool yield;
+    uint32_t dc;
+
+    (void)timer;
+    (void)edata;
+    (void)user;
+
+    yield = adc2_sample_body();
+    dc = esp_cpu_get_cycle_count() - c0;
+    if (dc > g_adc2_isr_cyc_max)
+        g_adc2_isr_cyc_max = dc;
+    g_adc2_isr_cyc_sum += dc;
+    g_adc2_isr_n++;
+    return yield;
 }
 
 int eczas_hal_start_adc(void)
@@ -1119,6 +1178,17 @@ int eczas_hal_start_adc(void)
 
     g_adc2_idx = 0u;
     g_adc2_drop_frame = 0u;
+    /* One full oneshot conversion applies the unit setup, the channel and the
+     * eFuse calibration code (the Wi-Fi PHY may have used SAR ADC2 while the
+     * sampler was paused); the ISR then only triggers and reads conversions. */
+    {
+        int raw = -1;
+
+        if (adc_oneshot_read_isr(g_adc2_oneshot, ECZAS_ADC_CHAN_ACTIVE, &raw) == ESP_OK &&
+            raw >= 0)
+            g_adc2_last_raw = (int16_t)(raw & 0x0FFF);
+    }
+    g_adc2_pending = 0u;
     (void)gptimer_set_raw_count(g_adc2_timer, 0);
     err = gptimer_start(g_adc2_timer);
     if (err != ESP_OK) {
@@ -1142,6 +1212,7 @@ void eczas_hal_stop_adc(void)
     g_adc2_running = 0;
     g_adc2_idx = 0u;
     g_adc2_drop_frame = 0u;
+    g_adc2_pending = 0u;
     ESP_LOGI(TAG, "ADC2 timer paused");
 }
 
@@ -1411,6 +1482,12 @@ int eczas_hal_take_frame(int16_t *dst, int cap, int *n_out, int64_t *hw_end)
     w = __atomic_load_n(&q_w, __ATOMIC_ACQUIRE);
     if (r == w)
         return 0;
+    {
+        uint32_t fill = (w + ADC_SLOTS - r) % ADC_SLOTS;
+
+        if (fill > ring_hwm)
+            ring_hwm = fill;
+    }
     n = slots[r].n;
     if (n > cap)
         n = cap;
@@ -1582,6 +1659,59 @@ void eczas_hal_adc_housekeeping(void)
         if (eczas_hal_log_evt(text) == 0)
             empty_evt = 1;
     }
+}
+
+void eczas_hal_adc_diag(int *running, uint32_t *frames, uint32_t *queued, uint32_t *ovf)
+{
+    if (running) {
+#ifdef BOARD_ATS_MINI_V4
+        *running = __atomic_load_n(&g_adc2_running, __ATOMIC_ACQUIRE);
+#else
+        *running = (g_adc != NULL) ? 1 : 0;
+#endif
+    }
+    if (frames)
+        *frames = __atomic_load_n(&frames_seen, __ATOMIC_RELAXED);
+    if (queued)
+        *queued = __atomic_load_n(&queued_frames, __ATOMIC_RELAXED);
+    if (ovf)
+        *ovf = __atomic_load_n(&overflow_frames, __ATOMIC_RELAXED);
+}
+
+void eczas_hal_adc_perf(uint32_t *isr_avg_us_x100, uint32_t *isr_max_us_x100,
+                        uint32_t *ring_peak, uint32_t *ring_slots, uint32_t *adc_miss)
+{
+    uint32_t avg = 0u;
+    uint32_t max = 0u;
+#ifdef BOARD_ATS_MINI_V4
+    uint32_t mhz = (uint32_t)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
+    uint32_t n = g_adc2_isr_n;
+    uint64_t sum = g_adc2_isr_cyc_sum;
+
+    /* Sampler ISR runs on core 1, this is read on core 0: a torn pair only
+     * skews one diagnostic line. Restart the window after every read. */
+    max = g_adc2_isr_cyc_max * 100u / mhz;
+    if (n)
+        avg = (uint32_t)(sum * 100u / ((uint64_t)n * mhz));
+    g_adc2_isr_cyc_max = 0u;
+    g_adc2_isr_cyc_sum = 0u;
+    g_adc2_isr_n = 0u;
+#endif
+    if (isr_avg_us_x100)
+        *isr_avg_us_x100 = avg;
+    if (isr_max_us_x100)
+        *isr_max_us_x100 = max;
+    if (ring_peak)
+        *ring_peak = ring_hwm;
+    if (ring_slots)
+        *ring_slots = (uint32_t)ADC_SLOTS - 1u;
+    if (adc_miss)
+#ifdef BOARD_ATS_MINI_V4
+        *adc_miss = g_adc2_miss;
+#else
+        *adc_miss = 0u;
+#endif
+    ring_hwm = 0u;
 }
 
 void eczas_hal_fill(eczas_hal_t *hal)

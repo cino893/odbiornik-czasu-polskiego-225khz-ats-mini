@@ -1,0 +1,14 @@
+# ATS-Mini V4 only (applied after sdkconfig.defaults, see platformio.ini).
+#
+# Core 1 runs the 8 kS/s ADC2 sampler ISR and the whole PCSK-225 demodulator.
+# The demodulator decodes a time frame in bursts (candidate resolve and the
+# coherent Viterbi/MAP pass, all on soft-float doubles) that took up to
+# 280 ms at 160 MHz on hardware. 240 MHz cuts those bursts by a third, so the
+# 64-slot ADC ring (640 ms) keeps more than 2x headroom.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# No PSRAM in use and the 64-slot ADC ring costs 11 KB of internal RAM. With
+# 10 static RX buffers `WIFI ON` left only 19.8 KB of heap on hardware; 6
+# (still >= the AMPDU RX BA window of 6, as Kconfig recommends) frees 6.4 KB
+# for the dashboard / NTP server, which never needs bulk RX throughput.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6

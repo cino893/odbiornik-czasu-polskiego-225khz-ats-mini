@@ -2,7 +2,7 @@
 
 Firmware w środowisku PlatformIO `framework = espidf` (czysty ESP-IDF 5.5.3, bez Arduino) wspierający **dwa cele sprzętowe** z tej samej bazy kodu DSP (`ESP32/core/` + `ESP32/app/`):
 
-1. **`[env:ats_mini_esp32s3]` (⭐ cel główny, polecany):** kieszonkowe radio **ATS-Mini V4** (`ESP32-S3-WROOM-1`, `SI4732-A10` po I2C, ekran 8-bit i80 `320×170` z auto-detekcją `ST7789`/`GC9307`, enkoder `IO1/IO2/IO21`, bateria `IO4`, `8 kS/s` RTC oneshot ISR na `Pin 19 = IO11 / ADC2_CH0`, wymagany do zegara lokalny patch SSB w NVS). Zobacz **[`doc/ATS_MINI.md`](../../doc/ATS_MINI.md)**.
+1. **`[env:ats_mini_esp32s3]` (⭐ cel główny, polecany):** kieszonkowe radio **ATS-Mini V4** (`ESP32-S3-WROOM-1`, `SI4732-A10` po I2C, ekran 8-bit i80 `320×170` z auto-detekcją `ST7789`/`GC9307`, enkoder `IO1/IO2/IO21`, bateria `IO4`, `8 kS/s` GPTimer + potokowy odczyt RTC `SENS` na `Pin 19 = IO11 / ADC2_CH0`, CPU `240 MHz` przez `sdkconfig.defaults.ats_mini`, wymagany do zegara lokalny patch SSB w NVS; **przetestowany na fizycznym ATS-Mini V4** — synchronizacja PCSK-225 `OK_RS` / `FIX`). Zobacz **[`doc/ATS_MINI.md`](../../doc/ATS_MINI.md)**.
 2. **`[env:seeed_xiao_esp32s3]` (cel DIY / stacjonarny):** moduł **Seeed Studio XIAO ESP32-S3** (płytki **Rev 2.2 KiCad 10** `HEAD` + `MAIN`: `ADC1_CH0 / GPIO1`, heterodyna LO LEDC, wyjście audio PWM `D2/GPIO3`, sprzętowy 1PPS GPTimer, dedykowany `UART_NUM_1` NMEA, 4 LED). Zobacz **[`doc/START.md`](../../doc/START.md)**.
 
 > **Chcesz po prostu wgrać firmware bez kompilowania?**
@@ -88,7 +88,7 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 
 | Sygnał | GPIO ESP32-S3 | Uwagi sprzętowe |
 | --- | --- | --- |
-| **Audio ADC Mod (`PIN_ADC_IN`)** | **`GPIO11`** (**Pin 19** WROOM-1) | `ADC2_CH0`, 12-bit, `8 kS/s` RTC oneshot ISR (5. pad od lewej na dolnej krawędzi modułu) |
+| **Audio ADC Mod (`PIN_ADC_IN`)** | **`GPIO11`** (**Pin 19** WROOM-1) | `ADC2_CH0`, 12-bit, `8 kS/s` GPTimer + potokowy odczyt RTC `SENS` (ISR `~2,8 µs`, bufor 64 × 10 ms; 5. pad od lewej na dolnej krawędzi modułu) |
 | **Zasilanie RF/LCD (`PIN_POWER_ON`)** | `GPIO15` | `1` = włącza LDO 3,3 V dla SI4732 i LCD (inicjalizowane jako pierwsze) |
 | **SI4732 Reset / I2C SCL / SDA** | `GPIO16` / `GPIO17` / `GPIO18` | Reset aktywny stanem niskim; I2C `0x11` (fallback `0x63`) |
 | **Audio Mute / Wzmacniacz (`AMP_EN`)** | `GPIO3` / `GPIO10` | `GPIO3=0` odmutowanie; `GPIO10=1` włącza wbudowany głośnik |
@@ -160,6 +160,7 @@ W trybie USB `Monitor` na porcie CDC-ACM TinyUSB (dowolna prędkość, np. 11520
 - `I (...) eczas: adc raw 0x.... 0x....` po odebraniu pierwszego bufora DMA.
 - Po ok. 1 s od startu konwersji pojawiają się co sekundę linie `STS,...`. Pola `adc_min`, `adc_max` i `adc_rms` to surowe 12-bitowe kody ADC (`0..4095`).
 - Po ok. 2 s od pierwszej zachowanej ramki wypisywana jest pojedyncza linia `EVT,adc fs <całość>.<dziesiąte> Hz`. Dopisek `drops N` oznacza, że `N` ramek DMA nie zmieściło się w kolejce próbek; kolejne ewentualne dropy raportowane są jako `EVT,adc drops <delta>` (nie częściej niż raz na 10 s).
+- **ATS-Mini V4:** `STATUS` wypisuje dodatkowo `INF DSP state=running adc_run=1 frames=… queued=… ovf=… heap=… min_heap=… dsp_hwm=… app_hwm=… isr_us=<śr>/<max> demod_max_us=… demod_load=…% ring=<szczyt>/63 adc_miss=…`. `ovf` to ramki 10 ms zgubione przez pełny bufor (zmierzone na sprzęcie: `0`; `isr_us≈2.82/…`, `demod_max_us≈180000–260000` (180–260 ms) przy dekodowaniu ramki, szczyt `ring≈26/63`), `adc_miss` to konwersje ADC2 zastąpione poprzednią próbką. Pola `isr_us`, `demod_max_us`, `demod_load` i `ring` liczą się od poprzedniego `STATUS`.
 - `EVT,adc <step> failed (<err>)` oznacza błąd startu sterownika ADC (uchwyt jest zwalniany i próbki nie napływają).
 - W normalnej pracy nigdy nie powinny pojawić się linie `EVT,app call off app_task` (wywołanie spoza `app_task`) ani `EVT,evq drops N` (przepełnienie kolejki zdarzeń demodulatora).
 
@@ -167,7 +168,9 @@ Dedykowany port NMEA (`UART_NUM_1`, `GPIO43` / `D6`) wysyła co sekundę `$GPRMC
 
 ---
 
-## Czego nie da się zweryfikować bez fizycznej płytki
+## Czego nie da się zweryfikować bez fizycznej płytki (XIAO ESP32-S3 Rev 2.2)
+
+ATS-Mini V4 został już sprawdzony na sprzęcie (odbiór PCSK-225 z `FIX`, `ovf=0`, `dsp_hwm≈7,9 KB` wolnego stosu, `WIFI ON` → `WIFI OFF` z `~26 KB` wolnej sterty przy Wi-Fi). Poniższa lista dotyczy płytki XIAO:
 
 - Rzeczywistej częstotliwości próbkowania ADC względem 40 kHz (`EVT,adc fs`).
 - Jittera generatora LO oraz sprzętowego odczytu `ledc_get_freq` i `LEDC_LSTIMER0_CONF_REG`.

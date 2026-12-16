@@ -47,8 +47,8 @@ static int8_t DRAM_ATTR s_enc_isr_accum = 0;
 static int32_t DRAM_ATTR s_enc_isr_steps = 0;
 static int32_t DRAM_ATTR s_enc_isr_half_step = 0;
 
-/* Active SSB patch buffer (single-owner read/write inside ats_ui_task — M2 race-free!) */
-static uint8_t s_patch_buf[SI4732_MAX_PATCH_BYTES];
+/* Active SSB patch metadata (blob stays in Flash NVS and is loaded into a short-lived
+ * heap buffer only when SI4732 actually boots SSB, saving 16 KB of permanent internal DRAM). */
 static size_t s_patch_len;
 
 /* M2: Dynamic staging buffer allocated ONLY during active PATCH BEGIN..END (0 B steady-state SRAM) */
@@ -127,24 +127,73 @@ static void prefs_clear_nvs(void)
     }
 }
 
-static void patch_load_from_nvs(void)
+static uint8_t *patch_read_from_nvs_alloc(size_t *len_out, uint32_t *crc_out)
 {
     nvs_handle_t h;
     if (nvs_open(PATCH_NVS_NS, NVS_READONLY, &h) != ESP_OK) {
-        return;
+        return NULL;
     }
-    size_t len = sizeof(s_patch_buf);
+    size_t len = 0u;
     uint32_t crc = 0u;
-    if (nvs_get_blob(h, "blob", s_patch_buf, &len) == ESP_OK &&
+    uint8_t *buf = NULL;
+    if (nvs_get_blob(h, "blob", NULL, &len) == ESP_OK &&
         nvs_get_u32(h, "crc32", &crc) == ESP_OK &&
-        si4732_patch_validate(s_patch_buf, len, crc, true)) {
+        len >= SI4732_PATCH_CHUNK_BYTES && len <= SI4732_MAX_PATCH_BYTES) {
+        buf = (uint8_t *)malloc(len);
+        if (buf != NULL) {
+            size_t got = len;
+            if (nvs_get_blob(h, "blob", buf, &got) != ESP_OK ||
+                got != len ||
+                !si4732_patch_validate(buf, got, crc, true)) {
+                free(buf);
+                buf = NULL;
+            }
+        }
+    }
+    nvs_close(h);
+    if (buf != NULL) {
+        if (len_out) *len_out = len;
+        if (crc_out) *crc_out = crc;
+    }
+    return buf;
+}
+
+static void patch_load_from_nvs(void)
+{
+    size_t len = 0u;
+    uint32_t crc = 0u;
+    uint8_t *buf = patch_read_from_nvs_alloc(&len, &crc);
+    if (buf != NULL) {
         s_patch_len = len;
-        ESP_LOGI(TAG, "Loaded user SSB patch from NVS (%u bytes, crc=0x%08lx)",
+        free(buf);
+        ESP_LOGI(TAG, "Verified user SSB patch in NVS (%u bytes, crc=0x%08lx)",
                  (unsigned)len, (unsigned long)crc);
     } else {
         s_patch_len = 0u;
     }
-    nvs_close(h);
+}
+
+static int apply_si4732_with_patch(const ats_ui_state_t *ui,
+                                   const uint8_t *override_buf,
+                                   size_t override_len)
+{
+    bool want_ssb = (ui != NULL) && (ui->mode == ATS_MODE_ECZAS_SSB) &&
+                    (s_patch_len >= SI4732_PATCH_CHUNK_BYTES);
+    if (want_ssb && (!ats_si4732_is_ok() || !ats_si4732_is_ssb_active())) {
+        if (override_buf != NULL && override_len == s_patch_len) {
+            return ats_si4732_apply(ui, override_buf, override_len);
+        }
+        size_t len = 0u;
+        uint8_t *tmp = patch_read_from_nvs_alloc(&len, NULL);
+        if (tmp != NULL) {
+            int rc = ats_si4732_apply(ui, tmp, len);
+            free(tmp);
+            return rc;
+        }
+        ESP_LOGE(TAG, "Failed to load SSB patch from NVS (OOM or corrupt)");
+        return ats_si4732_apply(ui, NULL, 0u);
+    }
+    return ats_si4732_apply(ui, NULL, s_patch_len);
 }
 
 static bool patch_save_to_nvs(const uint8_t *buf, size_t len, uint32_t crc)
@@ -906,8 +955,7 @@ static void ats_ui_task(void *arg)
             do_radio = true;
         } else if (commit_buf != NULL) {
             bool saved = patch_save_to_nvs(commit_buf, commit_len, commit_crc);
-            if (saved && commit_len <= sizeof(s_patch_buf)) {
-                memcpy(s_patch_buf, commit_buf, commit_len);
+            if (saved && commit_len <= SI4732_MAX_PATCH_BYTES) {
                 s_patch_len = commit_len;
                 if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
                     s_tel.patch_loaded = true;
@@ -920,7 +968,8 @@ static void ats_ui_task(void *arg)
                     tel_snap = s_tel;
                     xSemaphoreGive(s_lock);
                 }
-                do_radio = true;
+                (void)apply_si4732_with_patch(&ui_snap, commit_buf, commit_len);
+                do_radio = false;
                 (void)eczas_hal_diag_write_line("PATCH ok saved_and_active\n");
                 /* Web Serial is no longer needed after a verified patch: Monitor
                  * switches itself to Plug & Play Czas (NMEA); any other mode the
@@ -942,7 +991,7 @@ static void ats_ui_task(void *arg)
         }
 
         if (do_radio) {
-            (void)ats_si4732_apply(&ui_snap, s_patch_buf, s_patch_len);
+            (void)apply_si4732_with_patch(&ui_snap, NULL, 0u);
         }
         if (do_bl) {
             ats_lcd_set_backlight(ui_snap.backlight_pct);
@@ -1053,7 +1102,7 @@ int ats_mini_board_start(void)
     vbat_adc_init();
     vbat_sample(&s_tel.vbat_mv, &s_tel.usb_power);
 
-    (void)ats_si4732_apply(&s_ui, s_patch_buf, s_patch_len);
+    (void)apply_si4732_with_patch(&s_ui, NULL, 0u);
     s_tel.si4732_ok = ats_si4732_is_ok();
     s_tel.ssb_active = ats_si4732_is_ssb_active();
     s_ui.dirty_radio = false;

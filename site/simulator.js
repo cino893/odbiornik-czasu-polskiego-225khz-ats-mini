@@ -174,7 +174,7 @@ function siModeText() {
 }
 
 function rxVolume() {
-  return ui.mode === MODE.ECZAS_SSB && tel.ssb_active ? SI4732_ECZAS_FIXED_VOL : ui.volume;
+  return ui.mode === MODE.ECZAS_SSB && tel.ssb_active && !ui.speaker_on ? SI4732_ECZAS_FIXED_VOL : ui.volume;
 }
 
 function refreshDerivedRadio() {
@@ -212,7 +212,7 @@ function processActions(fromRotate = false) {
     ui.dirty_backlight = false;
   }
   if (acts & ACT.ROTATION_APPLY) {
-    log('hw', `ST7789 MADCTL (0x36) ← ${ui.rotate_180 ? '0xA0 → obrót 180°' : '0x60 → 0°'}`);
+    log('hw', `ST7789 MADCTL (0x36) ← ${ui.rotate_180 ? '0x60 → obrót 180°' : '0xA0 → 0°'}`);
     ui.dirty_rotation = false;
   }
   if (acts & ACT.ENCODER_APPLY) {
@@ -526,7 +526,7 @@ function updateInspector() {
     row('Tryb', `${siModeText()} • ${modeLabelPl(ui.mode)}`, modeCls),
     row('Częstotliwość', `${freq} kHz${ui.mode === MODE.ECZAS_SSB && ssb ? ' (USB, nośna 225 kHz)' : ''}`),
     row('BFO', ssb ? `${sign(ui.bfo_hz)} Hz → ton ${1000 + ui.bfo_hz} Hz` : `${sign(ui.bfo_hz)} Hz (nieaktywny w AM)`),
-    row('RX_VOLUME', ui.mode === MODE.ECZAS_SSB && ssb ? `${SI4732_ECZAS_FIXED_VOL}/63 (stały poziom LOUT → IO11)` : `${ui.volume}/63`),
+    row('RX_VOLUME', ui.mode === MODE.ECZAS_SSB && ssb && !ui.speaker_on ? `${SI4732_ECZAS_FIXED_VOL}/63 (stały poziom LOUT → IO11)` : `${ui.volume}/63`),
     row('Głośnik AMP_EN', ui.speaker_on ? 'WŁ (IO10 = 1)' : 'WYŁ (IO10 = 0)', ui.speaker_on ? 'ok' : ''),
     row('RSQ', `RSSI ${tel.rssi_dbuv} dBµV • SNR ${tel.snr_db} dB`, tel.rssi_dbuv >= 35 ? 'ok' : tel.rssi_dbuv >= 20 ? 'warn' : 'bad'),
     row('Patch SSB', tel.patch_loaded ? 'WGRANY (NVS)' : 'BRAK → fallback 225 kHz AM', tel.patch_loaded ? 'ok' : 'warn'),
@@ -557,7 +557,7 @@ function updateInspector() {
     row('DNR USB', ui.dnr_on ? 'WŁ' : 'WYŁ', ui.dnr_on ? 'ok' : ''),
     row('Audio Web Serial (AUD)', ui.usb_audio_on ? 'WŁ (µ-law 8 kS/s, tryb Monitor)' : 'WYŁ', ui.usb_audio_on ? 'ok' : ''),
     row('PWM podświetlenia 31,25 kHz', `${ui.backlight_pct}% (duty ${Math.floor((ui.backlight_pct * 255) / 100)}/255)`),
-    row('MADCTL', ui.rotate_180 ? '0xA0 • 180°' : '0x60 • 0°'),
+    row('MADCTL', ui.rotate_180 ? '0x60 • 180°' : '0xA0 • 0°'),
     row('Enkoder', ui.enc_half_step ? 'Półkrok (±2)' : 'Pełny (±4)'),
     row('Zasilanie', tel.usb_power ? 'USB-C (VBAT > 4,3 V)' : `Bateria ${(tel.vbat_mv / 1000).toFixed(2)} V • ${pct}%`,
       tel.usb_power ? 'ok' : pct >= 35 ? '' : pct >= 15 ? 'warn' : 'bad'),

@@ -277,6 +277,27 @@ int ats_si4732_init(void)
     return 0;
 }
 
+static bool si4732_get_property(uint16_t prop, uint16_t *val_out)
+{
+    uint8_t cmd[4] = {
+        SI4732_CMD_GET_PROPERTY,
+        0x00u,
+        (uint8_t)((prop >> 8) & 0xFFu),
+        (uint8_t)(prop & 0xFFu)
+    };
+    uint8_t resp[4] = {0};
+    if (!si4732_send_cmd_read(cmd, sizeof(cmd), resp, sizeof(resp))) {
+        return false;
+    }
+    if ((resp[0] & SI4732_STATUS_CTS) == 0u || (resp[0] & SI4732_STATUS_ERR) != 0u) {
+        return false;
+    }
+    if (val_out) {
+        *val_out = (uint16_t)(((uint16_t)resp[2] << 8) | resp[3]);
+    }
+    return true;
+}
+
 int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t patch_len)
 {
     uint8_t cmd[6];
@@ -285,11 +306,11 @@ int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t 
     }
 
     bool want_ssb = (ui->mode == ATS_MODE_ECZAS_SSB) &&
-                    (patch_buf != NULL && patch_len >= SI4732_PATCH_CHUNK_BYTES);
+                    (patch_len >= SI4732_PATCH_CHUNK_BYTES);
     if (!s_ok || !s_powered_up || want_ssb != s_ssb_active) {
         bool ok = false;
         for (int attempt = 0; attempt < 3; ++attempt) {
-            ok = want_ssb ? si4732_boot_ssb(patch_buf, patch_len) : si4732_boot_am();
+            ok = (want_ssb && patch_buf != NULL) ? si4732_boot_ssb(patch_buf, patch_len) : si4732_boot_am();
             if (ok) {
                 break;
             }
@@ -340,15 +361,22 @@ int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t 
         (void)si4732_send_cmd(cmd, n, 80u);
     }
 
-    /* H2: Pin RX_VOLUME to calibrated level (58/63) in active PCSK-225 SSB mode
-     * so turning down listening volume cannot starve LOUT -> IO11 ADC. */
-    uint8_t rx_vol = (ui->mode == ATS_MODE_ECZAS_SSB && s_ssb_active)
+    /* H2: Pin RX_VOLUME to calibrated level (58/63) in silent PCSK-225 SSB mode
+     * (speaker OFF) so LOUT -> IO11 ADC stays at full level. When the user
+     * explicitly enables the speaker, let ui->volume control listening level. */
+    uint8_t rx_vol = (ui->mode == ATS_MODE_ECZAS_SSB && s_ssb_active && !ui->speaker_on)
                          ? SI4732_ECZAS_FIXED_VOL
                          : ui->volume;
     size_t vn = si4732_build_volume(cmd, rx_vol);
-    (void)si4732_send_cmd(cmd, vn, 80u);
+    bool vol_ok = si4732_send_cmd(cmd, vn, 80u);
     size_t mn = si4732_build_hard_mute(cmd, false, false);
     (void)si4732_send_cmd(cmd, mn, 80u);
+
+    uint16_t vol_rb = 0xFFFFu;
+    (void)si4732_get_property(SI4732_PROP_RX_VOLUME, &vol_rb);
+    ESP_LOGI(TAG, "SI4732 apply mode=%s ssb=%d freq=%u rx_vol=%u set_ok=%d rb=%u spk=%d",
+             ats_mode_name(ui->mode), s_ssb_active ? 1 : 0, (unsigned)freq,
+             (unsigned)rx_vol, vol_ok ? 1 : 0, (unsigned)vol_rb, ui->speaker_on ? 1 : 0);
 
     /* Unmute SI4732 analog LOUT/jack so IO11 receives audio; toggle speaker amp via IO10 */
     gpio_set_level((gpio_num_t)ATS_PIN_AUDIO_MUTE, 0);

@@ -73,6 +73,14 @@ void eczas_hal_maybe_fs_evt(void);
 /* One-shot log of the first DMA words, and one EVT if ADC1 channel 0 never appears. */
 void eczas_hal_adc_housekeeping(void);
 
+/* Live ADC diagnostic counters for STATUS command. */
+void eczas_hal_adc_diag(int *running, uint32_t *frames, uint32_t *queued, uint32_t *ovf);
+
+/* Sampler ISR cost (avg/max, 1/100 us) and peak SPSC fill since the last call,
+ * plus the running count of ADC2 conversions replaced by the held sample. */
+void eczas_hal_adc_perf(uint32_t *isr_avg_us_x100, uint32_t *isr_max_us_x100,
+                        uint32_t *ring_peak, uint32_t *ring_slots, uint32_t *adc_miss);
+
 void eczas_hal_diag_flush(void);
 
 /* One EVT line into the diag ring. Task context on either core.
