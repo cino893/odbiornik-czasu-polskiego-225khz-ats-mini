@@ -61,9 +61,10 @@ const I18N = {
     show_xiao_f1: '1PPS + NMEA UART',
     show_xiao_f2: '4 diody LED',
     show_xiao_docs: 'Montaż i pliki produkcyjne ↓',
-    ats_prev_title: 'Modyfikacja sprzętowa ATS-Mini V4 (1 kabelek do Pin 19 = IO11)',
+    ats_prev_title: 'Modyfikacja sprzętowa ATS-Mini V4 (⭐ Wariant B: 1 rezystor 1 kΩ do Pin 19 = IO11)',
     disc_tag_15min: '~15 min',
-    ats_prev_desc: 'Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby odbierać czas atomowy PCSK-225 w ESP32-S3, podłącz audio z gniazda 3,5 mm (Wariant A — duże pady) lub z <strong>SI4732 Pin 1 (LOUT)</strong> przez 1 kΩ (Wariant B — 1 kabelek) do <strong>Pin 19 = IO11</strong> (5. pad od lewej na dolnej krawędzi ESP32-S3-WROOM-1). Kliknij rysunek, aby otworzyć go w pełnej rozdzielczości HD.',
+    ats_prev_desc: 'Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby odbierać czas atomowy PCSK-225 w ESP32-S3, przylutuj <strong>⭐ zalecany Wariant B</strong> (sprawdzony na fizycznym ATS-Mini V4): <strong>SI4732 Pin 1 (LOUT)</strong> → sam rezystor <strong>1 kΩ</strong> → <strong>ESP32-S3 Pin 19 = IO11</strong> (5. pad od lewej na dolnej krawędzi ESP32-S3-WROOM-1). Opcjonalna alternatywa: Wariant A z gniazda 3,5 mm (duże pady, 3 elementy pasywne). Kliknij rysunek, aby otworzyć go w pełnej rozdzielczości HD.',
+    spk_warn: '🔇 <strong>Do odbioru czasu PCSK-225 wyłącz głośnik wewnętrzny (<code>SPK OFF</code>).</strong> Wzmacniacz klasy D silnie zakłóca odbiór 225 kHz; przy <code>SPK OFF</code> firmware utrzymuje optymalny poziom <code>RX_VOLUME = 58/63</code> na <code>IO11</code>.',
     ats_open_hd: 'Otwórz schemat HD (PNG)',
     ats_open_pdf: 'Schemat KiCad 10 (PDF, 0/0 ERC)',
     hw_diy_title: 'Montaż odbiornika XIAO ESP32-S3 (HEAD + MAIN, 4 kroki)',
@@ -127,6 +128,10 @@ const I18N = {
     ats_btn_eczas: 'PCSK-225 (224 kHz USB)',
     ats_btn_lw: 'Fale długie (LW)',
     ats_btn_spk: 'Głośnik',
+    ats_btn_ant_tune: '📡 Auto-stroj. ant.',
+    ats_btn_ant_stop: '⏹ Przerwij skan',
+    ats_ant_manual: 'ręcznie',
+    ats_ant_scanning: 'skan…',
     ats_patch_title: 'Patch SSB SI4732',
     ats_patch_required_badge: 'Wymagany do zegara',
     ats_patch_required_desc: '<strong>Bardzo ważne:</strong> bez tego patcha <strong>nie działa funkcja zegara PCSK-225 (225 kHz)</strong> — radio odbiera wtedy tylko zwykłe AM (Jedynka 225 kHz).',
@@ -174,6 +179,18 @@ const I18N = {
     usb_reboot_disconnected: 'Urządzenie USB uruchamia się ponownie (zmiana trybu) — to normalne. Połącz ponownie, gdy pojawi się nowy port.',
     usb_pill_unknown: 'USB: —',
     show_ats_patch: '⚠️ Patch SSB — wymagany do zegara ↓',
+    show_ats_verified: '✅ Sprawdzone na fizycznym ATS-Mini V4 — zdjęcia ↓',
+    hwv_title: 'Przetestowano na fizycznym ATS-Mini V4',
+    hwv_badge: '✓ Sprawdzone 16.12.2026',
+    hwv_lead: 'Firmware z tego projektu zsynchronizował czas atomowy PCSK-225 z Solca Kujawskiego na prawdziwym radiu — z anteną ferrytową z zegarka DCF77 i <strong>⭐ zalecanym Wariantem B (<code>1 kΩ</code>)</strong>.',
+    hwv_chk_sync: 'Zegar PCSK-225 <strong>SYNCHR.</strong> — <code>21:26:51</code>, Środa 16.12.2026 CET, <code>CNR +14,7 dB</code>',
+    hwv_chk_nmea: 'Aktywne NMEA <code>$GPZDA</code> + <code>$GPRMC</code> na USB (tryb Czas <code>303A:4002</code>, Windows 11)',
+    hwv_chk_mod: '⭐ Wariant B: SI4732 Pin 1 <code>LOUT</code> → sam rezystor <code>1 kΩ</code> → ESP32 Pin 19 <code>IO11</code>',
+    hwv_chk_ant: 'Auto-strojenie anteny <code>ANTCAP</code>: <code>AUTO</code> trafia w rezonans cewki DCF77 (<code>READANTCAP ≈ 2900</code>)',
+    hwv_cap_clock: '<strong>Zegar PCSK-225 zsynchronizowany</strong> — antena ferrytowa DCF77, <code>Głośnik: WYŁ</code>. Nazwa pliku <code>20261216_212651</code> = sekunda zrobienia zdjęcia, zgodna z LCD.',
+    hwv_cap_back: '<strong>Rewers płytki przed lutowaniem</strong> — moduł <code>ESP32-S3-N16R8</code> i <code>SI4732-A10</code>.',
+    hwv_cap_mod: '<strong>⭐ Wariant B wlutowany</strong> — sam rezystor <code>1 kΩ</code> z SI4732 Pin 1 <code>LOUT</code> do ESP32-S3 Pin 19 <code>IO11</code>.',
+    hwv_untested: '<strong>Jeszcze nie testowane na sprzęcie:</strong> tryby USB <code>Radio (Audio UAC1)</code> i <code>Radio + Czas (Composite)</code>, Linux (<code>gpsd</code> / <code>chrony</code>), Wariant A (gniazdo 3,5 mm) oraz płytka XIAO ESP32-S3 Rev 2.2 (<code>HEAD</code> + <code>MAIN</code>) — dla nich są na razie testy hosta, CI i symulator.',
     flash_boot_note: 'Radio ma już firmware v2.2+? Najpierw wejdź w <strong>Tryb BOOT</strong> (ATS-Mini: MENU PROJEKTU → „Tryb wgrywania (BOOT)”, albo Monitor USB → 🔌 Tryb USB → ⚙️ Tryb BOOT), potem kliknij „Wgraj” i wybierz port <code>USB JTAG/serial debug unit</code>.',
     audio_title: 'Polskie Radio Jedynka AM — odsłuch i odszumianie',
     audio_eyebrow: 'Zegar 225 kHz + Jedynka AM jednocześnie (Rev 2.2)',
@@ -256,6 +273,14 @@ const I18N = {
     a_mon_panels: 'Panele monitora',
     a_ats_mode: 'Tryb radia ATS-Mini V4',
     a_ats_bfo_vol: 'BFO i głośność ATS-Mini V4',
+    a_ats_ant: 'Auto-strojenie anteny ATS-Mini V4 (ANTCAP SI4732)',
+    a_ats_ant_pill: 'SI4732 ANTCAP (0 = AUTO, 1..6143 ręcznie) / READANTCAP',
+    a_ats_ant_tune: 'ANT TUNE: skan ANTCAP 1..6143 i porównanie z AUTO (~13–16 s), lepsze ustawienie trafia do NVS',
+    a_ats_ant_auto: 'ANTCAP AUTO: automatyczny dobór kondensatora antenowego przez SI4732',
+    a_open_photo: 'Otwórz zdjęcie w pełnej rozdzielczości',
+    a_img_hwv_clock: 'Zsynchronizowany zegar atomowy PCSK-225 na fizycznym ATS-Mini V4: SYNCHR., 21:26:51, Środa 16.12.2026 CET, CNR +14,7 dB, antena ferrytowa DCF77',
+    a_img_hwv_back: 'Rewers płytki ATS-Mini V4 przed lutowaniem: moduł ESP32-S3-N16R8 i układ SI4732-A10',
+    a_img_hwv_mod: 'Płytka ATS-Mini V4 z przylutowanym rezystorem 1 kΩ z SI4732 Pin 1 (LOUT) do ESP32-S3 Pin 19 (IO11)',
     a_rx_mode: 'Tryb odbioru',
     a_led_d1: 'D1 (GPIO2) — odebrana ramka czasu (500 ms)',
     a_led_d2: 'D2 (GPIO4) — wykryta nośna 225 kHz',
@@ -300,9 +325,10 @@ const I18N = {
     show_xiao_f1: '1PPS + NMEA UART',
     show_xiao_f2: '4 status LEDs',
     show_xiao_docs: 'Assembly & production files ↓',
-    ats_prev_title: 'ATS-Mini V4 hardware mod (1 wire to Pin 19 = IO11)',
+    ats_prev_title: 'ATS-Mini V4 hardware mod (⭐ Variant B: 1 × 1 kΩ resistor to Pin 19 = IO11)',
     disc_tag_15min: '~15 min',
-    ats_prev_desc: 'Polskie Radio Jedynka 225 kHz AM works out-of-the-box without soldering. To decode PCSK-225 atomic time inside ESP32-S3, wire audio from the 3.5 mm jack (Variant A — large pads) or <strong>SI4732 Pin 1 (LOUT)</strong> via 1 kΩ (Variant B — 1 wire) to <strong>Pin 19 = IO11</strong> (5th bottom-edge pad from the left on ESP32-S3-WROOM-1). Click the diagram for full HD.',
+    ats_prev_desc: 'Polskie Radio Jedynka 225 kHz AM works out-of-the-box without soldering. To decode PCSK-225 atomic time inside ESP32-S3, solder the <strong>⭐ recommended Variant B</strong> (verified on a physical ATS-Mini V4): <strong>SI4732 Pin 1 (LOUT)</strong> → a single <strong>1 kΩ</strong> resistor → <strong>ESP32-S3 Pin 19 = IO11</strong> (5th bottom-edge pad from the left on ESP32-S3-WROOM-1). Optional alternative: Variant A from the 3.5 mm jack (large pads, 3 passives). Click the diagram for full HD.',
+    spk_warn: '🔇 <strong>Turn the internal speaker off (<code>SPK OFF</code>) to receive PCSK-225 time.</strong> The class-D amplifier heavily disturbs 225 kHz reception; with <code>SPK OFF</code> the firmware keeps the optimal <code>RX_VOLUME = 58/63</code> level on <code>IO11</code>.',
     ats_open_hd: 'Open HD diagram (PNG)',
     ats_open_pdf: 'KiCad 10 schematic (PDF, 0/0 ERC)',
     hw_diy_title: 'Assemble the XIAO ESP32-S3 receiver (HEAD + MAIN, 4 steps)',
@@ -366,6 +392,10 @@ const I18N = {
     ats_btn_eczas: 'PCSK-225 (224 kHz USB)',
     ats_btn_lw: 'Long Wave (LW)',
     ats_btn_spk: 'Speaker',
+    ats_btn_ant_tune: '📡 Antenna auto-tune',
+    ats_btn_ant_stop: '⏹ Stop scan',
+    ats_ant_manual: 'manual',
+    ats_ant_scanning: 'scanning…',
     ats_patch_title: 'SI4732 SSB Patch',
     ats_patch_required_badge: 'Required for clock',
     ats_patch_required_desc: '<strong>Very important:</strong> without this patch, the <strong>PCSK-225 (225 kHz) atomic clock will NOT work</strong> — the radio can only receive regular AM (Jedynka 225 kHz).',
@@ -413,6 +443,18 @@ const I18N = {
     usb_reboot_disconnected: 'The USB device is rebooting (mode change) — this is expected. Reconnect once the new port appears.',
     usb_pill_unknown: 'USB: —',
     show_ats_patch: '⚠️ SSB Patch — required for clock ↓',
+    show_ats_verified: '✅ Verified on a physical ATS-Mini V4 — photos ↓',
+    hwv_title: 'Tested on a physical ATS-Mini V4',
+    hwv_badge: '✓ Verified 16 Dec 2026',
+    hwv_lead: 'This project\'s firmware synchronized PCSK-225 atomic time from Solec Kujawski on a real radio — with a ferrite rod antenna from a DCF77 clock and the <strong>⭐ recommended Variant B (<code>1 kΩ</code>)</strong>.',
+    hwv_chk_sync: 'PCSK-225 clock <strong>SYNCHR.</strong> — <code>21:26:51</code>, Wednesday 16.12.2026 CET, <code>CNR +14.7 dB</code>',
+    hwv_chk_nmea: 'Active NMEA <code>$GPZDA</code> + <code>$GPRMC</code> over USB (Time mode <code>303A:4002</code>, Windows 11)',
+    hwv_chk_mod: '⭐ Variant B: SI4732 Pin 1 <code>LOUT</code> → a single <code>1 kΩ</code> resistor → ESP32 Pin 19 <code>IO11</code>',
+    hwv_chk_ant: 'Antenna auto-tune <code>ANTCAP</code>: <code>AUTO</code> hits the DCF77 coil resonance (<code>READANTCAP ≈ 2900</code>)',
+    hwv_cap_clock: '<strong>PCSK-225 clock synchronized</strong> — DCF77 ferrite antenna, <code>Głośnik: WYŁ</code> (speaker off). File name <code>20261216_212651</code> = the second the photo was taken, matching the LCD.',
+    hwv_cap_back: '<strong>Board rear before soldering</strong> — <code>ESP32-S3-N16R8</code> module and <code>SI4732-A10</code>.',
+    hwv_cap_mod: '<strong>⭐ Variant B soldered</strong> — a single <code>1 kΩ</code> resistor from SI4732 Pin 1 <code>LOUT</code> to ESP32-S3 Pin 19 <code>IO11</code>.',
+    hwv_untested: '<strong>Not yet tested on hardware:</strong> USB modes <code>Radio (Audio UAC1)</code> and <code>Radio + Time (Composite)</code>, Linux (<code>gpsd</code> / <code>chrony</code>), Variant A (3.5 mm jack) and the XIAO ESP32-S3 Rev 2.2 board (<code>HEAD</code> + <code>MAIN</code>) — so far covered only by host tests, CI and the simulator.',
     flash_boot_note: 'Radio already runs firmware v2.2+? Enter <strong>BOOT mode</strong> first (ATS-Mini: MENU PROJEKTU → “Tryb wgrywania (BOOT)”, or USB Monitor → 🔌 USB Mode → ⚙️ BOOT mode), then click “Flash” and pick the <code>USB JTAG/serial debug unit</code> port.',
     audio_title: 'Polskie Radio Jedynka AM — Live Audio & Denoising',
     audio_eyebrow: '225 kHz clock + Jedynka AM simultaneously (Rev 2.2)',
@@ -495,6 +537,14 @@ const I18N = {
     a_mon_panels: 'Monitor panels',
     a_ats_mode: 'ATS-Mini V4 radio mode',
     a_ats_bfo_vol: 'ATS-Mini V4 BFO and volume',
+    a_ats_ant: 'ATS-Mini V4 antenna auto-tune (SI4732 ANTCAP)',
+    a_ats_ant_pill: 'SI4732 ANTCAP (0 = AUTO, 1..6143 manual) / READANTCAP',
+    a_ats_ant_tune: 'ANT TUNE: scans ANTCAP 1..6143 and compares with AUTO (~13–16 s); the better setting is saved to NVS',
+    a_ats_ant_auto: 'ANTCAP AUTO: let the SI4732 pick the antenna tuning capacitor automatically',
+    a_open_photo: 'Open the full-resolution photo',
+    a_img_hwv_clock: 'Synchronized PCSK-225 atomic clock on a physical ATS-Mini V4: SYNCHR., 21:26:51, Wednesday 16.12.2026 CET, CNR +14.7 dB, DCF77 ferrite antenna',
+    a_img_hwv_back: 'ATS-Mini V4 board rear before soldering: ESP32-S3-N16R8 module and SI4732-A10 chip',
+    a_img_hwv_mod: 'ATS-Mini V4 board with a 1 kΩ resistor soldered from SI4732 Pin 1 (LOUT) to ESP32-S3 Pin 19 (IO11)',
     a_rx_mode: 'Receive mode',
     a_led_d1: 'D1 (GPIO2) — time frame received (500 ms)',
     a_led_d2: 'D2 (GPIO4) — 225 kHz carrier detected',
@@ -529,6 +579,9 @@ const state = {
   lastFix: false,
   ledTimers: { frm: null, pps: null },
   ats: null,
+  antTuneBusy: false,
+  antTuneTimer: null,
+  antTuneResult: '',
   patchUploading: false,
   usbMode: null,
   usbRebootExpected: false,
@@ -652,10 +705,14 @@ function initMinuteSlots() {
 
 function initImageFallbacks() {
   document.querySelectorAll('img[data-fallback]').forEach((img) => {
+    const origSrc = img.getAttribute('src');
     img.addEventListener('error', () => {
       const fb = img.getAttribute('data-fallback');
       if (fb && img.src !== fb) {
         img.src = fb;
+        // Full-size photo link pointing at the same local file follows the fallback too
+        const link = img.closest('a[href]');
+        if (link && link.getAttribute('href') === origSrc) link.href = fb;
       }
     });
   });
@@ -893,6 +950,16 @@ function handleParsedLine(parsed) {
     return;
   }
 
+  if (parsed.type === 'RAW' && /^ANT (TUNE|STOP)\b/.test(parsed.raw)) {
+    if (/^ANT TUNE start\b/.test(parsed.raw)) {
+      setAntTuneBusy(true);
+    } else if (/^ANT TUNE (done|cancelled|err)\b/.test(parsed.raw)) {
+      state.antTuneResult = parsed.raw.trim();
+      setAntTuneBusy(false);
+    }
+    return;
+  }
+
   if (parsed.type === 'RAW' && parsed.raw.startsWith('PATCH ')) {
     if (parsed.raw.startsWith('PATCH ok saved_and_active')) {
       setPatchStatus(t('ats_patch_saved'), 'ok');
@@ -1075,11 +1142,20 @@ function updateAtsUi() {
   $('ats-patch-shortcut')?.classList.toggle('hidden', state.board === 'xiao' && !a);
 
   ['btn-ats-am', 'btn-ats-eczas', 'btn-ats-lw', 'btn-ats-bfo-dn', 'btn-ats-bfo-up',
-    'btn-ats-vol-dn', 'btn-ats-vol-up', 'btn-ats-spk', 'btn-patch-pick', 'btn-patch-clear']
+    'btn-ats-vol-dn', 'btn-ats-vol-up', 'btn-ats-spk', 'btn-ats-ant-tune', 'btn-ats-ant-auto',
+    'btn-patch-pick', 'btn-patch-clear']
     .forEach((id) => {
       const el = $(id);
       if (el) el.disabled = ctrlDisabled;
     });
+
+  const tuneBtn = $('btn-ats-ant-tune');
+  if (tuneBtn) {
+    tuneBtn.textContent = t(state.antTuneBusy ? 'ats_btn_ant_stop' : 'ats_btn_ant_tune');
+    tuneBtn.classList.toggle('active', state.antTuneBusy);
+  }
+  renderAntPill(a);
+  $('ats-spk-warn')?.classList.toggle('is-active', Boolean(a && a.spk));
 
   const panelPill = $('ats-panel-pill');
   const battPill = $('ats-batt-pill');
@@ -1127,6 +1203,43 @@ function updateAtsUi() {
   if ($('btn-ats-eczas')) $('btn-ats-eczas').classList.toggle('active', a.mode === 'eczas');
   if ($('btn-ats-lw')) $('btn-ats-lw').classList.toggle('active', a.mode === 'lw');
   if ($('btn-ats-spk')) $('btn-ats-spk').classList.toggle('active', a.spk);
+  if ($('btn-ats-ant-auto')) $('btn-ats-ant-auto').classList.toggle('active', a.antCap === 0 && !state.antTuneBusy);
+}
+
+// SI4732 ANTCAP pill: AUTO (READANTCAP) / manual step / scan in progress; "—" on firmware without antcap=
+function renderAntPill(a) {
+  const pill = $('ats-ant-pill');
+  if (!pill) return;
+  let text = 'ANT: —';
+  let cls = 'pill pill-muted';
+  if (state.antTuneBusy) {
+    text = `ANT: ${t('ats_ant_scanning')}`;
+    cls = 'pill pill-warn';
+  } else if (a && Number.isInteger(a.antCap)) {
+    if (a.antCap === 0) {
+      text = a.antCapRead > 0 ? `ANT: AUTO (${a.antCapRead})` : 'ANT: AUTO';
+      cls = 'pill pill-ok';
+    } else {
+      text = `ANT: ${a.antCap} (${t('ats_ant_manual')})`;
+      cls = 'pill pill-accent';
+    }
+  }
+  pill.textContent = text;
+  pill.className = cls;
+  pill.title = state.antTuneResult || t('a_ats_ant_pill');
+}
+
+function setAntTuneBusy(busy) {
+  state.antTuneBusy = Boolean(busy);
+  if (state.antTuneTimer) {
+    window.clearTimeout(state.antTuneTimer);
+    state.antTuneTimer = null;
+  }
+  // Safety net if the "ANT TUNE done" line is lost (scan takes ~13–16 s)
+  if (state.antTuneBusy) {
+    state.antTuneTimer = window.setTimeout(() => setAntTuneBusy(false), 45000);
+  }
+  updateAtsUi();
 }
 
 function fmt(template, vars) {
@@ -1445,6 +1558,8 @@ async function disconnectSerial() {
     state.serialClosing = false;
     state.rxConfig.audioUsb = false;
     state.ats = null;
+    state.antTuneResult = '';
+    setAntTuneBusy(false);
     state.usbMode = null;
     state.net = { state: 'off', ip: '0.0.0.0', rssi: 0, txDbm: 11, ntp: false, ssid: '' };
     updateConnectionUi();
@@ -1548,7 +1663,7 @@ function startDemo() {
       const rssi = Math.round(42 + Math.sin(state.demoTick * 0.25) * 3);
       const snr = Math.round(19 + Math.cos(state.demoTick * 0.3) * 2);
       handleParsedLine(parseSerialLine(
-        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 patch=1 panel=ST7789 adc=34 wifi_pause=0`
+        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 patch=1 panel=ST7789 adc=34 wifi_pause=0 antcap=0 antcap_rd=2928`
       ));
     }
 
@@ -1843,6 +1958,20 @@ function initEvents() {
   $('btn-ats-spk')?.addEventListener('click', () => {
     const on = !(state.ats && state.ats.spk);
     sendSerialCommand(on ? 'SPK ON' : 'SPK OFF');
+  });
+  // Auto-strojenie anteny (ANTCAP SI4732): click = scan, click while scanning = stop
+  $('btn-ats-ant-tune')?.addEventListener('click', () => {
+    if (state.antTuneBusy) {
+      sendSerialCommand('ANT STOP');
+    } else {
+      setAntTuneBusy(true);
+      sendSerialCommand('ANT TUNE');
+    }
+  });
+  $('btn-ats-ant-auto')?.addEventListener('click', () => {
+    if (state.antTuneBusy) sendSerialCommand('ANT STOP');
+    setAntTuneBusy(false);
+    sendSerialCommand('ANTCAP AUTO');
   });
 
   // Wymagany lokalny uploader patcha SSB (w zakładce Wgrywanie)

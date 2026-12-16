@@ -11,6 +11,8 @@ on:
       - 'site/**'
       - 'ESP32/hardware/**/eczas_*_top.png'
       - 'ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png'
+      - 'doc/images/**'
+      - 'ESP32/firmware/sdkconfig.defaults.ats_mini'
       - '.github/workflows/pages.yml'
   release:
     types: [published]
@@ -42,7 +44,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-${{ hashFiles('ESP32/firmware/platformio.ini', 'ESP32/firmware/sdkconfig.defaults') }}
+          key: pio-${{ hashFiles('ESP32/firmware/platformio.ini', 'ESP32/firmware/sdkconfig.defaults', 'ESP32/firmware/sdkconfig.defaults.ats_mini') }}
           restore-keys: |
             pio-
 
@@ -87,6 +89,9 @@ jobs:
             _site/assets/ats_mini_v4_wiring_render.png
           cp ESP32/hardware/head/eczas_head_top.png _site/img/eczas_head_top.png
           cp ESP32/hardware/main/eczas_main_top.png _site/img/eczas_main_top.png
+          cp doc/images/20261216_212651.jpg _site/img/20261216_212651.jpg
+          cp doc/images/ats_mini_v4_pcb_back.jpg _site/img/ats_mini_v4_pcb_back.jpg
+          cp doc/images/ats_mini_v4_1k_mod_pcb.jpg _site/img/ats_mini_v4_1k_mod_pcb.jpg
           rm -f _site/test_ats_sim.mjs
           touch _site/.nojekyll
 
@@ -142,6 +147,9 @@ jobs:
       - name: Smoke-check Web Flasher and ATS-Mini simulator files
         run: |
           for f in index.html app.js simulator.html simulator.css simulator.js ats_sim.js; do
+            test -s "_site/$f" || { echo "missing _site/$f" >&2; exit 1; }
+          done
+          for f in img/20261216_212651.jpg img/ats_mini_v4_pcb_back.jpg img/ats_mini_v4_1k_mod_pcb.jpg; do
             test -s "_site/$f" || { echo "missing _site/$f" >&2; exit 1; }
           done
           node --check _site/ats_sim.js

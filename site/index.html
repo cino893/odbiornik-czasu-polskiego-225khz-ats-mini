@@ -170,6 +170,7 @@
               <div class="showcase-actions">
                 <a class="link-accent" href="./simulator.html" data-i18n="show_ats_sim">Otwórz symulator 320×170 →</a>
                 <button class="link-accent link-btn" type="button" data-goto-patch data-i18n="show_ats_patch">⚠️ Patch SSB — wymagany do zegara ↓</button>
+                <a class="link-accent" href="#hw-verified" data-i18n="show_ats_verified">✅ Sprawdzone na fizycznym ATS-Mini V4 — zdjęcia ↓</a>
                 <button class="wiring-thumb" type="button" data-open-details="ats-wiring-preview">
                   <img
                     src="./assets/ats_mini_v4_wiring_render.png"
@@ -283,13 +284,16 @@
         <details id="ats-wiring-preview" class="disclosure">
           <summary>
             <span class="disc-icon" aria-hidden="true">🔧</span>
-            <span class="disc-title" data-i18n="ats_prev_title">Modyfikacja sprzętowa ATS-Mini V4 (1 kabelek do Pin 19 = IO11)</span>
+            <span class="disc-title" data-i18n="ats_prev_title">Modyfikacja sprzętowa ATS-Mini V4 (⭐ Wariant B: 1 rezystor 1 kΩ do Pin 19 = IO11)</span>
             <span class="disc-tag" data-i18n="disc_tag_15min">~15 min</span>
           </summary>
           <div class="disclosure-body ats-preview-box">
             <div class="ats-preview-text">
               <p data-i18n="ats_prev_desc">
-                Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby odbierać czas atomowy PCSK-225 w ESP32-S3, podłącz audio z gniazda 3,5 mm (Wariant A — duże pady) lub z <strong>SI4732 Pin 1 (LOUT)</strong> przez 1 kΩ (Wariant B — 1 kabelek) do <strong>Pin 19 = IO11</strong> (5. pad od lewej na dolnej krawędzi ESP32-S3-WROOM-1). Kliknij rysunek, aby otworzyć go w pełnej rozdzielczości HD.
+                Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby odbierać czas atomowy PCSK-225 w ESP32-S3, przylutuj <strong>⭐ zalecany Wariant B</strong> (sprawdzony na fizycznym ATS-Mini V4): <strong>SI4732 Pin 1 (LOUT)</strong> → sam rezystor <strong>1 kΩ</strong> → <strong>ESP32-S3 Pin 19 = IO11</strong> (5. pad od lewej na dolnej krawędzi ESP32-S3-WROOM-1). Opcjonalna alternatywa: Wariant A z gniazda 3,5 mm (duże pady, 3 elementy pasywne). Kliknij rysunek, aby otworzyć go w pełnej rozdzielczości HD.
+              </p>
+              <p class="spk-warn" role="note" data-i18n="spk_warn">
+                🔇 <strong>Do odbioru czasu PCSK-225 wyłącz głośnik wewnętrzny (<code>SPK OFF</code>).</strong> Wzmacniacz klasy D silnie zakłóca odbiór 225 kHz; przy <code>SPK OFF</code> firmware utrzymuje optymalny poziom <code>RX_VOLUME = 58/63</code> na <code>IO11</code>.
               </p>
               <div class="ats-preview-links">
                 <a
@@ -427,6 +431,75 @@
           </div>
         </details>
       </div>
+
+      <!-- Status sprzętowy: zdjęcia z testu na fizycznym ATS-Mini V4 (16.12.2026) -->
+      <section id="hw-verified" class="panel hw-verified" aria-labelledby="hw-verified-title">
+        <div class="hwv-head">
+          <div class="patch-flow-title-row">
+            <h4 id="hw-verified-title" data-i18n="hwv_title">Przetestowano na fizycznym ATS-Mini V4</h4>
+            <span class="pill pill-ok" data-i18n="hwv_badge">✓ Sprawdzone 16.12.2026</span>
+          </div>
+          <p class="hwv-lead" data-i18n="hwv_lead">
+            Firmware z tego projektu zsynchronizował czas atomowy PCSK-225 z Solca Kujawskiego na prawdziwym radiu — z anteną ferrytową z zegarka DCF77 i <strong>⭐ zalecanym Wariantem B (<code>1 kΩ</code>)</strong>.
+          </p>
+        </div>
+
+        <ul class="hwv-checks">
+          <li data-i18n="hwv_chk_sync">Zegar PCSK-225 <strong>SYNCHR.</strong> — <code>21:26:51</code>, Środa 16.12.2026 CET, <code>CNR +14,7 dB</code></li>
+          <li data-i18n="hwv_chk_nmea">Aktywne NMEA <code>$GPZDA</code> + <code>$GPRMC</code> na USB (tryb Czas <code>303A:4002</code>, Windows 11)</li>
+          <li data-i18n="hwv_chk_mod">⭐ Wariant B: SI4732 Pin 1 <code>LOUT</code> → sam rezystor <code>1 kΩ</code> → ESP32 Pin 19 <code>IO11</code></li>
+          <li data-i18n="hwv_chk_ant">Auto-strojenie anteny <code>ANTCAP</code>: <code>AUTO</code> trafia w rezonans cewki DCF77 (<code>READANTCAP ≈ 2900</code>)</li>
+        </ul>
+
+        <div class="hwv-gallery">
+          <figure class="hwv-shot">
+            <a href="./img/20261216_212651.jpg" target="_blank" rel="noopener" title="Otwórz zdjęcie w pełnej rozdzielczości" data-i18n-attr="title:a_open_photo">
+              <img
+                src="./img/20261216_212651.jpg"
+                data-fallback="https://raw.githubusercontent.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/main/doc/images/20261216_212651.jpg"
+                alt="Zsynchronizowany zegar atomowy PCSK-225 na fizycznym ATS-Mini V4: SYNCHR., 21:26:51, Środa 16.12.2026 CET, CNR +14,7 dB, antena ferrytowa DCF77" data-i18n-attr="alt:a_img_hwv_clock"
+                width="1024"
+                height="768"
+                loading="lazy"
+              />
+            </a>
+            <figcaption data-i18n="hwv_cap_clock"><strong>Zegar PCSK-225 zsynchronizowany</strong> — antena ferrytowa DCF77, <code>Głośnik: WYŁ</code>. Nazwa pliku <code>20261216_212651</code> = sekunda zrobienia zdjęcia, zgodna z LCD.</figcaption>
+          </figure>
+          <figure class="hwv-shot">
+            <a href="./img/ats_mini_v4_pcb_back.jpg" target="_blank" rel="noopener" title="Otwórz zdjęcie w pełnej rozdzielczości" data-i18n-attr="title:a_open_photo">
+              <img
+                src="./img/ats_mini_v4_pcb_back.jpg"
+                data-fallback="https://raw.githubusercontent.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/main/doc/images/ats_mini_v4_pcb_back.jpg"
+                alt="Rewers płytki ATS-Mini V4 przed lutowaniem: moduł ESP32-S3-N16R8 i układ SI4732-A10" data-i18n-attr="alt:a_img_hwv_back"
+                width="1024"
+                height="768"
+                loading="lazy"
+              />
+            </a>
+            <figcaption data-i18n="hwv_cap_back"><strong>Rewers płytki przed lutowaniem</strong> — moduł <code>ESP32-S3-N16R8</code> i <code>SI4732-A10</code>.</figcaption>
+          </figure>
+          <figure class="hwv-shot">
+            <a href="./img/ats_mini_v4_1k_mod_pcb.jpg" target="_blank" rel="noopener" title="Otwórz zdjęcie w pełnej rozdzielczości" data-i18n-attr="title:a_open_photo">
+              <img
+                src="./img/ats_mini_v4_1k_mod_pcb.jpg"
+                data-fallback="https://raw.githubusercontent.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/main/doc/images/ats_mini_v4_1k_mod_pcb.jpg"
+                alt="Płytka ATS-Mini V4 z przylutowanym rezystorem 1 kΩ z SI4732 Pin 1 (LOUT) do ESP32-S3 Pin 19 (IO11)" data-i18n-attr="alt:a_img_hwv_mod"
+                width="1024"
+                height="768"
+                loading="lazy"
+              />
+            </a>
+            <figcaption data-i18n="hwv_cap_mod"><strong>⭐ Wariant B wlutowany</strong> — sam rezystor <code>1 kΩ</code> z SI4732 Pin 1 <code>LOUT</code> do ESP32-S3 Pin 19 <code>IO11</code>.</figcaption>
+          </figure>
+        </div>
+
+        <p class="spk-warn" role="note" data-i18n="spk_warn">
+          🔇 <strong>Do odbioru czasu PCSK-225 wyłącz głośnik wewnętrzny (<code>SPK OFF</code>).</strong> Wzmacniacz klasy D silnie zakłóca odbiór 225 kHz; przy <code>SPK OFF</code> firmware utrzymuje optymalny poziom <code>RX_VOLUME = 58/63</code> na <code>IO11</code>.
+        </p>
+        <p class="hwv-untested" data-i18n="hwv_untested">
+          <strong>Jeszcze nie testowane na sprzęcie:</strong> tryby USB <code>Radio (Audio UAC1)</code> i <code>Radio + Czas (Composite)</code>, Linux (<code>gpsd</code> / <code>chrony</code>), Wariant A (gniazdo 3,5 mm) oraz płytka XIAO ESP32-S3 Rev 2.2 (<code>HEAD</code> + <code>MAIN</code>) — dla nich są na razie testy hosta, CI i symulator.
+        </p>
+      </section>
     </section>
 
     <!-- ============================ WIDOK 2: MONITOR USB ============================ -->
@@ -535,6 +608,7 @@
             <div class="panel-pills">
               <span id="ats-panel-pill" class="pill pill-muted">LCD: —</span>
               <span id="ats-batt-pill" class="pill pill-muted">BAT: —</span>
+              <span id="ats-ant-pill" class="pill pill-muted" title="SI4732 ANTCAP (0 = AUTO, 1..6143 ręcznie) / READANTCAP" data-i18n-attr="title:a_ats_ant_pill">ANT: —</span>
               <span id="ats-patch-pill" class="pill pill-muted" data-i18n="ats_patch_none">Patch SSB: brak</span>
             </div>
           </div>
@@ -571,7 +645,15 @@
               <button id="btn-ats-vol-up" class="mode-btn" type="button" disabled>VOL +</button>
               <button id="btn-ats-spk" class="mode-btn" type="button" disabled data-i18n="ats_btn_spk">Głośnik</button>
             </div>
+            <div class="mode-segmented" role="group" aria-label="Auto-strojenie anteny ATS-Mini V4 (ANTCAP SI4732)" data-i18n-attr="aria-label:a_ats_ant">
+              <button id="btn-ats-ant-tune" class="mode-btn" type="button" disabled title="ANT TUNE: skan ANTCAP 1..6143 i porównanie z AUTO (~13–16 s), lepsze ustawienie trafia do NVS" data-i18n="ats_btn_ant_tune" data-i18n-attr="title:a_ats_ant_tune">📡 Auto-stroj. ant.</button>
+              <button id="btn-ats-ant-auto" class="mode-btn" type="button" disabled title="ANTCAP AUTO: automatyczny dobór kondensatora antenowego przez SI4732" data-i18n-attr="title:a_ats_ant_auto">ANTCAP AUTO</button>
+            </div>
           </div>
+
+          <p id="ats-spk-warn" class="spk-warn spk-warn-compact" role="note" data-i18n="spk_warn">
+            🔇 <strong>Do odbioru czasu PCSK-225 wyłącz głośnik wewnętrzny (<code>SPK OFF</code>).</strong> Wzmacniacz klasy D silnie zakłóca odbiór 225 kHz; przy <code>SPK OFF</code> firmware utrzymuje optymalny poziom <code>RX_VOLUME = 58/63</code> na <code>IO11</code>.
+          </p>
 
           <div id="ats-patch-shortcut" class="ats-patch-shortcut">
             <span class="muted-sm" data-i18n="ats_patch_moved_note">
