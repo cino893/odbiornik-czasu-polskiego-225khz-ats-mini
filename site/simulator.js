@@ -13,6 +13,7 @@ import {
   WIFI,
   BTN,
   ACT,
+  ANT_RES,
   createSimState,
   createDefaultTelemetry,
   createEncoder,
@@ -56,6 +57,10 @@ const USB_HOST_DRIVERS = [
 ];
 /* Simulated esp_restart() after the LCD notice (firmware: 300–400 ms + re-enumeration). */
 const USB_REBOOT_SIM_MS = 1800;
+/* Simulated ANT TUNE: 26 SSB points (~16 s on the real radio), AUTO already on resonance */
+const ANT_SIM_STEP_MS = 120;
+const ANT_SIM_AUTO_RD = 2928;
+let antSimTimer = null;
 const DETENT_DEG = 18;
 const CW = [[0, 1], [0, 0], [1, 0], [1, 1]];
 const CCW = [[1, 0], [0, 0], [0, 1], [1, 1]];
@@ -233,10 +238,45 @@ function processActions(fromRotate = false) {
     log('hw', `Tryb USB → ${mi.label_pl}: NVS usb_mode=${mi.token}, restart → PID 0x${mi.pid.toString(16).toUpperCase()} ${mi.profile}`);
     simulateUsbReboot(USB_REBOOT.MODE);
   }
+  if (acts & ACT.ANT_TUNE) {
+    if (ui.ant_tune_busy) finishAntSim(ANT_RES.CANCEL);
+    else startAntSim();
+  }
   if (acts & ACT.BOOTLOADER) {
     log('hw', 'Tryb wgrywania (BOOT) → RTC_CNTL_FORCE_DOWNLOAD_BOOT + esp_restart() → ROM USB-Serial/JTAG 303A:1001');
     simulateUsbReboot(USB_REBOOT.BOOTLOADER);
   }
+}
+
+function startAntSim() {
+  ui.ant_tune_busy = true;
+  tel.ant_tune_pct = 0;
+  tel.ant_res = ANT_RES.NONE;
+  log('hw', `ANT TUNE start: skan ANTCAP 1..6143 (${tel.ssb_active ? 'SSB 224 kHz' : 'AM'}) + porównanie z AUTO`);
+  antSimTimer = setInterval(() => {
+    tel.ant_tune_pct = Math.min(99, tel.ant_tune_pct + 4);
+    tel.antcap_read = Math.max(1, Math.round((tel.ant_tune_pct / 100) * 6143));
+    if (tel.ant_tune_pct >= 99) finishAntSim(ANT_RES.AUTO);
+    sim.dirty = true;
+  }, ANT_SIM_STEP_MS);
+}
+
+function finishAntSim(res) {
+  clearInterval(antSimTimer);
+  antSimTimer = null;
+  ui.ant_tune_busy = false;
+  tel.ant_tune_pct = 0;
+  tel.ant_res = res;
+  tel.antcap_read = ui.antcap || ANT_SIM_AUTO_RD;
+  if (res === ANT_RES.AUTO) {
+    ui.antcap = 0;
+    tel.ant_auto_rssi = tel.rssi_dbuv;
+    tel.ant_auto_snr = tel.snr_db;
+    log('hw', `ANT TUNE done → AUTO kept (READANTCAP ${ANT_SIM_AUTO_RD}, RSSI ${tel.rssi_dbuv} dBµV)`);
+  } else {
+    log('hw', 'ANT TUNE przerwany → przywrócono poprzednie ANTCAP');
+  }
+  sim.dirty = true;
 }
 
 function simulateUsbReboot(kind) {

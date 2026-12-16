@@ -37,7 +37,7 @@ export const MODE = Object.freeze({ ECZAS_SSB: 0, JEDYNKA_AM: 1, LW_TUNE: 2, COU
 export const VIEW = Object.freeze({ CLOCK: 0, RADIO: 1, ANTENNA: 2, MENU: 3, ECZAS_TAB: 4, LIVE_COUNT: 3, COUNT: 5 });
 export const MENU = Object.freeze({
   ECZAS_TAB: 0, MODE: 1, WIFI: 2, DNR: 3, USB_MODE: 4, SPEAKER: 5, VOLUME: 6,
-  BFO: 7, LW_FREQ: 8, BACKLIGHT: 9, ROTATION: 10, ENCODER: 11, BOOTLOADER: 12, BACK: 13, COUNT: 14,
+  BFO: 7, ANT_TUNE: 8, LW_FREQ: 9, BACKLIGHT: 10, ROTATION: 11, ENCODER: 12, BOOTLOADER: 13, BACK: 14, COUNT: 15,
 });
 export const ECZAS = Object.freeze({
   HTTP_WIFI: 0, DNR: 1, USB_MODE: 2, SPEAKER: 3, OPEN_CLOCK: 4, OPEN_ANTENNA: 5, BACK: 6, COUNT: 7,
@@ -56,7 +56,12 @@ export const ACT = Object.freeze({
   ROTATION_APPLY: 1 << 7,
   ENCODER_APPLY: 1 << 8,
   BOOTLOADER: 1 << 9,
+  ANT_TUNE: 1 << 10,
 });
+/** SI4732 ANTCAP: 0 = AUTO, 1..6143 manual (AN332 AM_TUNE_FREQ ARG4/ARG5). */
+export const SI4732_ANTCAP_MAX = 6143;
+/** Result of the last ANTCAP scan (ats_ant_result_t). */
+export const ANT_RES = Object.freeze({ NONE: 0, MANUAL: 1, AUTO: 2, CANCEL: 3, FAIL: 4 });
 export const USB_REBOOT = Object.freeze({ NONE: 0, MODE: 1, BOOTLOADER: 2 });
 
 /* ===================== TinyUSB Plug-and-Play USB modes (usb_mode_proto.c) ===================== */
@@ -492,7 +497,7 @@ export const UI_FIELDS = Object.freeze([
   'mode', 'view', 'prev_view', 'menu_cursor', 'menu_scroll', 'eczas_cursor', 'eczas_scroll',
   'menu_editing', 'eczas_editing', 'usb_mode', 'usb_mode_sel', 'lw_freq_khz', 'bfo_hz', 'volume',
   'speaker_on', 'backlight_pct', 'rotate_180',
-  'enc_half_step', 'wifi_on', 'dnr_on', 'usb_audio_on', 'dirty_radio', 'dirty_backlight',
+  'enc_half_step', 'wifi_on', 'dnr_on', 'usb_audio_on', 'antcap', 'ant_tune_busy', 'dirty_radio', 'dirty_backlight',
   'dirty_rotation', 'pending_actions',
 ]);
 
@@ -520,6 +525,8 @@ export function createSimState() {
     wifi_on: false,
     dnr_on: false,
     usb_audio_on: false,
+    antcap: 0,
+    ant_tune_busy: false,
     dirty_radio: true,
     dirty_backlight: true,
     dirty_rotation: true,
@@ -681,6 +688,14 @@ function handleMenuClick(ui) {
       ui.speaker_on = !ui.speaker_on;
       ui.dirty_radio = true;
       return ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE;
+    case MENU.ANT_TUNE:
+      // AUTO -> start scan; running scan -> cancel; manual ANTCAP -> back to AUTO
+      if (!ui.ant_tune_busy && ui.antcap !== 0) {
+        ui.antcap = 0;
+        ui.dirty_radio = true;
+        return ACT.RADIO_APPLY;
+      }
+      return ACT.ANT_TUNE;
     case MENU.VOLUME:
     case MENU.BFO:
     case MENU.LW_FREQ:
@@ -770,6 +785,7 @@ export function describeActions(acts) {
     ROTATION_APPLY: 'MADCTL obrót',
     ENCODER_APPLY: 'Tryb enkodera',
     BOOTLOADER: 'ROM USB bootloader (BOOT)',
+    ANT_TUNE: 'Auto-strojenie anteny (skan ANTCAP)',
   };
   return Object.entries(names).filter(([k]) => (acts & ACT[k]) !== 0).map(([, v]) => v);
 }
@@ -780,7 +796,7 @@ const PL_WEEKDAYS = ['Niedziela', 'Poniedziałek', 'Wtorek', 'Środa', 'Czwartek
 
 export const PL_MENU_LABELS = Object.freeze([
   'Zakładka PCSK-225', 'Tryb pracy', 'Serwer HTTP + Wi-Fi', 'Filtr szumów USB', 'Tryb USB',
-  'Głośnik wewnętrzny', 'Głośność', 'Strojenie BFO', 'Częstotliwość LW', 'Jasność ekranu',
+  'Głośnik wewnętrzny', 'Głośność', 'Strojenie BFO', 'Auto-strojenie ant.', 'Częstotliwość LW', 'Jasność ekranu',
   'Obrót ekranu', 'Enkoder', 'Tryb wgrywania (BOOT)', 'Powrót',
 ]);
 
@@ -915,6 +931,8 @@ export const TEL_FIELDS = Object.freeze([
   'cnr_db', 'f_if_hz', 'rssi_dbuv', 'snr_db', 'adc_rms_pct', 'vbat_mv', 'usb_power', 'si4732_ok',
   'patch_loaded', 'ssb_active', 'wifi_paused_adc', 'wifi_state', 'wifi_ip', 'wifi_ssid', 'ntp_active',
   'ntp_requests', 'panel_name', 'wifi_sync_window', 'wifi_sync_rem_s', 'wifi_sync_auto', 'usb_reboot',
+  'antcap_read', 'ant_tune_pct', 'ant_res', 'ant_res_cap', 'ant_res_rssi', 'ant_res_snr', 'ant_auto_rssi',
+  'ant_auto_snr',
 ]);
 
 /** Default DHCP hostname + SoftAP SSID of the ATS-Mini V4 (ATS_DEFAULT_HOSTNAME). */
@@ -954,18 +972,26 @@ export function createDefaultTelemetry() {
     wifi_sync_rem_s: 0,
     wifi_sync_auto: false,
     usb_reboot: USB_REBOOT.NONE,
+    antcap_read: 0,
+    ant_tune_pct: 0,
+    ant_res: ANT_RES.NONE,
+    ant_res_cap: 0,
+    ant_res_rssi: 0,
+    ant_res_snr: 0,
+    ant_auto_rssi: 0,
+    ant_auto_snr: 0,
   };
 }
 
 /** Port of ats_format_telemetry_line() (USB-Serial Web Monitor line). */
 export function formatTelemetryLine(ui, tel) {
   const bytes = snprintf(
-    256,
-    'ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u vol=%u spk=%d bl=%u rot=%u ' +
+    318,
+    'ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u antcap=%u antcap_rd=%u vol=%u spk=%d bl=%u rot=%u ' +
       'vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d wifi_pause=%d ' +
       'wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s',
     modeName(ui.mode), tunedFreqKhz(ui, !!tel.ssb_active), ui.bfo_hz, u8(tel.rssi_dbuv), u8(tel.snr_db),
-    ui.volume, ui.speaker_on ? 1 : 0, ui.backlight_pct, ui.rotate_180 ? 180 : 0, u16(tel.vbat_mv),
+    u16(ui.antcap), u16(tel.antcap_read), ui.volume, ui.speaker_on ? 1 : 0, ui.backlight_pct, ui.rotate_180 ? 180 : 0, u16(tel.vbat_mv),
     batteryMvToPct(tel.vbat_mv), tel.usb_power ? 1 : 0, u8(tel.adc_rms_pct), tel.si4732_ok ? 1 : 0,
     tel.patch_loaded ? 1 : 0, tel.wifi_paused_adc ? 1 : 0, ui.wifi_on ? 1 : 0, ui.dnr_on ? 1 : 0,
     ui.usb_audio_on ? 1 : 0, viewName(ui.view), cStr(tel.panel_name, 16).length ? cStr(tel.panel_name, 16) : 'NONE',
@@ -1636,6 +1662,37 @@ function renderEczasTabScreen(ctx, ui, tel) {
   }
 }
 
+/** Port of render_ant_tune_footer(): scan progress / last result / click hint. */
+function renderAntTuneFooter(ctx, ui, tel) {
+  let line;
+  let col;
+  const res = u8(tel.ant_res);
+  if (ui.ant_tune_busy) {
+    line = snprintf(64, 'Skan ANTCAP %u%% | RSSI %u | Klik: przerwij', u8(tel.ant_tune_pct), u8(tel.rssi_dbuv));
+    col = COL.AMBER;
+  } else if (res === ANT_RES.MANUAL && ui.antcap === u16(tel.ant_res_cap)) {
+    line = snprintf(64, 'Wynik: %u RSSI %u SNR %u (AUTO %u/%u)', u16(tel.ant_res_cap), u8(tel.ant_res_rssi),
+      u8(tel.ant_res_snr), u8(tel.ant_auto_rssi), u8(tel.ant_auto_snr));
+    col = COL.GREEN;
+  } else if (res === ANT_RES.AUTO && ui.antcap === 0) {
+    line = snprintf(64, 'Wynik: AUTO najlepsze (RSSI %u SNR %u)', u8(tel.ant_auto_rssi), u8(tel.ant_auto_snr));
+    col = COL.GREEN;
+  } else if (res === ANT_RES.CANCEL) {
+    line = snprintf(64, 'Skan przerwany - przywrócono ustawienie');
+    col = COL.AMBER;
+  } else if (res === ANT_RES.FAIL) {
+    line = snprintf(64, 'Błąd SI4732 - skan przerwany');
+    col = COL.RED;
+  } else if (ui.antcap !== 0) {
+    line = snprintf(64, 'Ręcznie %u | Klik: powrót do AUTO', u16(ui.antcap));
+    col = COL.CYAN;
+  } else {
+    line = snprintf(64, 'Klik: skan ANTCAP (AUTO vs 1..6143)');
+    col = COL.MUTED;
+  }
+  drawText(ctx, 8, 152, line, 1, col);
+}
+
 function renderMenuScreen(ctx, ui, tel) {
   for (let slot = 0; slot < ATS_MENU_VISIBLE_ROWS; ++slot) {
     const idx = ui.menu_scroll + slot;
@@ -1676,6 +1733,21 @@ function renderMenuScreen(ctx, ui, tel) {
         drawTextRight(ctx, 304, ry + 6, 'WEJDŹ →', 1, sel ? COL.AMBER : COL.MUTED);
       } else if (item === MENU.BACK) {
         drawTextRight(ctx, 304, ry + 6, '←', 1, sel ? COL.CYAN : COL.MUTED);
+      } else if (item === MENU.ANT_TUNE) {
+        let acol = sel ? COL.AMBER : COL.TEXT;
+        let val;
+        if (ui.ant_tune_busy) {
+          val = snprintf(32, 'Skan... %u%%', u8(tel.ant_tune_pct));
+          acol = COL.AMBER;
+        } else if (ui.antcap !== 0) {
+          val = snprintf(32, '%u', u16(ui.antcap));
+          acol = COL.CYAN;
+        } else if (u16(tel.antcap_read) !== 0) {
+          val = snprintf(32, 'AUTO (%u)', u16(tel.antcap_read));
+        } else {
+          val = 'AUTO';
+        }
+        drawTextRight(ctx, 304, ry + 6, val, 1, acol);
       } else {
         let valBuf;
         if (item === MENU.USB_MODE) valBuf = snprintf(32, '%s', usbModeLabelPl(u8(editing ? ui.usb_mode_sel : ui.usb_mode)));
@@ -1701,6 +1773,8 @@ function renderMenuScreen(ctx, ui, tel) {
     drawText(ctx, 8, 152, 'Tryb USB: Klik = zapis + restart USB', 1, COL.AMBER);
   } else if (ui.menu_editing) {
     drawText(ctx, 8, 152, 'EDYCJA: Obrót = zmiana | Klik = OK', 1, COL.AMBER);
+  } else if (ui.menu_cursor === MENU.ANT_TUNE) {
+    renderAntTuneFooter(ctx, ui, tel);
   } else if (ui.wifi_on || tel.wifi_state !== WIFI.OFF) {
     const netLine = formatWifiSummary(64, ui, tel);
     const nc = tel.wifi_sync_window ? COL.CYAN

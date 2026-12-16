@@ -47,13 +47,14 @@ typedef enum {
     ATS_MENU_SPEAKER = 5,    /* Głośnik wewnętrzny (checkbox) */
     ATS_MENU_VOLUME = 6,     /* Głośność (0..63) */
     ATS_MENU_BFO = 7,        /* Strojenie BFO (-200..+200 Hz, krok 5 Hz) */
-    ATS_MENU_LW_FREQ = 8,    /* Częstotliwość LW (153..279 kHz) */
-    ATS_MENU_BACKLIGHT = 9,  /* Jasność ekranu (10..100%) */
-    ATS_MENU_ROTATION = 10,  /* Obrót ekranu (0° / 180°) */
-    ATS_MENU_ENCODER = 11,   /* Enkoder (Pełny / Półkrok) */
-    ATS_MENU_BOOTLOADER = 12,/* Tryb wgrywania (BOOT): ROM USB download mode */
-    ATS_MENU_BACK = 13,      /* Powrót */
-    ATS_MENU_COUNT = 14
+    ATS_MENU_ANT_TUNE = 8,   /* Auto-strojenie anteny (skan ANTCAP SI4732 / powrót do AUTO) */
+    ATS_MENU_LW_FREQ = 9,    /* Częstotliwość LW (153..279 kHz) */
+    ATS_MENU_BACKLIGHT = 10, /* Jasność ekranu (10..100%) */
+    ATS_MENU_ROTATION = 11,  /* Obrót ekranu (0° / 180°) */
+    ATS_MENU_ENCODER = 12,   /* Enkoder (Pełny / Półkrok) */
+    ATS_MENU_BOOTLOADER = 13,/* Tryb wgrywania (BOOT): ROM USB download mode */
+    ATS_MENU_BACK = 14,      /* Powrót */
+    ATS_MENU_COUNT = 15
 } ats_menu_item_t;
 
 typedef enum {
@@ -92,7 +93,8 @@ typedef enum {
     ATS_ACT_SPEAKER_TOGGLE   = (1u << 6),
     ATS_ACT_ROTATION_APPLY   = (1u << 7),
     ATS_ACT_ENCODER_APPLY    = (1u << 8),
-    ATS_ACT_BOOTLOADER       = (1u << 9)
+    ATS_ACT_BOOTLOADER       = (1u << 9),
+    ATS_ACT_ANT_TUNE         = (1u << 10) /* start (or cancel a running) ANTCAP scan */
 } ats_ui_action_t;
 
 /* Full-screen reboot notice while the board persists a new USB mode or enters
@@ -136,6 +138,8 @@ typedef struct {
     bool wifi_on;            /* opt-in Wi-Fi + HTTP/WebRadio/NTP; default false */
     bool dnr_on;             /* opt-in DSP DNR (USB/PCM); default false */
     bool usb_audio_on;       /* opt-in Web Serial AUD stream (Monitor mode); default false */
+    uint16_t antcap;         /* SI4732 ANTCAP: 0 = AUTO (default), 1..6143 manual (NVS) */
+    bool ant_tune_busy;      /* ANTCAP scan running (set by the board, read by UI/LCD) */
     bool dirty_radio;        /* caller should push changes to SI4732/amp */
     bool dirty_backlight;    /* caller should update PWM backlight */
     bool dirty_rotation;     /* caller should update LCD MADCTL rotation */
@@ -143,8 +147,9 @@ typedef struct {
 } ats_ui_state_t;
 
 /* NVS persisted user radio/display preferences (opt-in Wi-Fi/DNR/USB are NEVER persisted!) */
-#define ATS_PREFS_MAGIC    0x41545331u /* "ATS1" */
-#define ATS_PREFS_VERSION  2u          /* v2: default BFO=-11 Hz + enc_half_step */
+#define ATS_PREFS_MAGIC      0x41545331u /* "ATS1" */
+#define ATS_PREFS_VERSION    3u          /* v3: + antcap (v2 blobs still load with antcap = AUTO) */
+#define ATS_PREFS_VERSION_V2 2u          /* v2: default BFO=-11 Hz + enc_half_step */
 
 typedef struct {
     uint32_t magic;
@@ -157,8 +162,25 @@ typedef struct {
     uint8_t  backlight_pct;
     uint8_t  rotate_180;
     uint8_t  enc_half_step;
+    uint16_t antcap;         /* 0 = AUTO, 1..6143 manual */
+    uint16_t reserved;
     uint32_t crc32;
 } ats_mini_prefs_t;
+
+/* Previous 20-byte v2 layout (no antcap), accepted by ats_prefs_load_blob(). */
+typedef struct {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t lw_freq_khz;
+    int16_t  bfo_hz;
+    uint8_t  mode;
+    uint8_t  volume;
+    uint8_t  speaker_on;
+    uint8_t  backlight_pct;
+    uint8_t  rotate_180;
+    uint8_t  enc_half_step;
+    uint32_t crc32;
+} ats_mini_prefs_v2_t;
 
 typedef struct {
     bool has_time;
@@ -192,7 +214,78 @@ typedef struct {
     uint16_t wifi_sync_rem_s;/* seconds until Wi-Fi + HTTP/NTP resume (180..0) */
     bool wifi_sync_auto;     /* user Wi-Fi ON -> hourly auto time-listen scheduler armed */
     uint8_t usb_reboot;      /* ats_usb_reboot_t: LCD notice before esp_restart() */
+    uint16_t antcap_read;    /* READANTCAP (AM_TUNE_STATUS) of the current tuning, 0 = unknown */
+    uint8_t ant_tune_pct;    /* ANTCAP scan progress 0..100 while ui->ant_tune_busy */
+    uint8_t ant_res;         /* ats_ant_result_t of the last scan */
+    uint16_t ant_res_cap;    /* chosen ANTCAP (0 = AUTO kept) */
+    uint8_t ant_res_rssi;    /* averaged RSSI/SNR of the chosen setting */
+    uint8_t ant_res_snr;
+    uint8_t ant_auto_rssi;   /* averaged RSSI/SNR measured with ANTCAP = AUTO */
+    uint8_t ant_auto_snr;
 } ats_ui_telemetry_t;
+
+typedef enum {
+    ATS_ANT_RES_NONE = 0,
+    ATS_ANT_RES_MANUAL = 1,  /* manual ANTCAP clearly better than AUTO -> saved */
+    ATS_ANT_RES_AUTO = 2,    /* AUTO at least as good -> AUTO kept */
+    ATS_ANT_RES_CANCEL = 3,  /* cancelled (click / mode change) -> previous setting restored */
+    ATS_ANT_RES_FAIL = 4     /* SI4732 I2C error -> previous setting restored */
+} ats_ant_result_t;
+
+/* ANTCAP auto-tune planner (pure C, host-tested). Every point is measured as
+ * ATS_ANT_SAMPLES averaged AM_RSQ_STATUS reads: a coarse sweep over 1..6143,
+ * a fine sweep around the coarse RSSI maximum (SNR breaks ties), then
+ * ATS_ANT_VERIFY_ROUNDS alternating AUTO (ANTCAP=0) / best-manual measurements.
+ * The manual ANTCAP is kept only if it beats AUTO by the hysteresis.
+ * Live SI4732-A10 (DCF77 ferrite coil): AM RSSI settles within ~60 ms after
+ * AM_TUNE_FREQ, the SSB patch RSSI lags ~0.5 s -> coarser SSB grid, longer settle. */
+#define ATS_ANT_SAMPLES         4u
+#define ATS_ANT_VERIFY_ROUNDS   2u
+#define ATS_ANT_HYST_RSSI_DB    1u
+#define ATS_ANT_HYST_SNR_DB     2u
+#define ATS_ANT_AM_COARSE_STEP  256u
+#define ATS_ANT_AM_FINE_SPAN    256u
+#define ATS_ANT_AM_FINE_STEP    32u
+#define ATS_ANT_AM_SETTLE_MS    60u
+#define ATS_ANT_SSB_COARSE_STEP 512u
+#define ATS_ANT_SSB_FINE_SPAN   256u
+#define ATS_ANT_SSB_FINE_STEP   64u
+#define ATS_ANT_SSB_SETTLE_MS   500u
+
+typedef enum {
+    ATS_ANT_PH_IDLE = 0,
+    ATS_ANT_PH_COARSE = 1,
+    ATS_ANT_PH_FINE = 2,
+    ATS_ANT_PH_VERIFY = 3,
+    ATS_ANT_PH_DONE = 4
+} ats_ant_phase_t;
+
+typedef struct {
+    uint8_t phase;           /* ats_ant_phase_t */
+    bool sweep_only;         /* diagnostic linear sweep: no fine/verify phase, no decision */
+    uint8_t verify_idx;      /* 0..2*ATS_ANT_VERIFY_ROUNDS-1: even = AUTO, odd = best manual */
+    uint16_t cap;            /* ANTCAP to measure next (0 = AUTO) */
+    uint16_t lo, hi, step;   /* current sweep range */
+    uint16_t fine_span, fine_step;
+    uint16_t best_cap;       /* best manual ANTCAP of the sweeps */
+    uint16_t best_rssi_sum;  /* sums of ATS_ANT_SAMPLES reads at best_cap */
+    uint16_t best_snr_sum;
+    uint16_t v_best_rssi_sum;/* verify sums (ATS_ANT_VERIFY_ROUNDS x ATS_ANT_SAMPLES reads) */
+    uint16_t v_best_snr_sum;
+    uint16_t v_auto_rssi_sum;
+    uint16_t v_auto_snr_sum;
+    uint16_t done_pts;
+    uint16_t total_pts;
+    uint16_t result_cap;     /* valid in ATS_ANT_PH_DONE: 0 = keep AUTO */
+} ats_ant_tune_t;
+
+/* Full auto-tune (ssb = SSB-patch grid, otherwise AM grid). */
+void ats_ant_tune_begin(ats_ant_tune_t *t, bool ssb);
+/* Diagnostic linear sweep lo..hi (always ends on hi), result_cap = best point. */
+void ats_ant_tune_begin_sweep(ats_ant_tune_t *t, uint16_t lo, uint16_t hi, uint16_t step);
+/* Feed the RSSI/SNR sums of ATS_ANT_SAMPLES reads for t->cap; true once DONE. */
+bool ats_ant_tune_feed(ats_ant_tune_t *t, uint16_t rssi_sum, uint16_t snr_sum);
+uint8_t ats_ant_tune_progress_pct(const ats_ant_tune_t *t);
 
 /* Automatic hourly PCSK-225 time-listen window for ATS-Mini V4 (ADC2/IO11 and
  * Wi-Fi are mutually exclusive on ESP32-S3). While the user keeps Wi-Fi ON, the
@@ -263,6 +356,8 @@ uint16_t ats_ui_tuned_freq_khz(const ats_ui_state_t *ui, bool ssb_active);
 /* Host-testable NVS preference serialization/validation (never modifies wifi/dnr/usb_audio) */
 void ats_prefs_from_ui(const ats_ui_state_t *ui, ats_mini_prefs_t *out);
 bool ats_prefs_apply_to_ui(const ats_mini_prefs_t *prefs, ats_ui_state_t *ui);
+/* Raw NVS blob: v3 (24 B) or legacy v2 (20 B, antcap = AUTO); anything else is rejected. */
+bool ats_prefs_load_blob(const void *blob, size_t len, ats_ui_state_t *ui);
 
 /* Telemetry & Polish display labels */
 const char *ats_mode_name(ats_radio_mode_t mode);      /* "eczas", "am", "lw" */

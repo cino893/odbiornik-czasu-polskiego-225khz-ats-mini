@@ -643,6 +643,39 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
     }
 }
 
+static void render_ant_tune_footer(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
+{
+    char line[64];
+    uint16_t col = COL_TEXT;
+    if (ui->ant_tune_busy) {
+        snprintf(line, sizeof(line), "Skan ANTCAP %u%% | RSSI %u | Klik: przerwij",
+                 (unsigned)tel->ant_tune_pct, (unsigned)tel->rssi_dbuv);
+        col = COL_AMBER;
+    } else if (tel->ant_res == (uint8_t)ATS_ANT_RES_MANUAL && ui->antcap == tel->ant_res_cap) {
+        snprintf(line, sizeof(line), "Wynik: %u RSSI %u SNR %u (AUTO %u/%u)",
+                 (unsigned)tel->ant_res_cap, (unsigned)tel->ant_res_rssi, (unsigned)tel->ant_res_snr,
+                 (unsigned)tel->ant_auto_rssi, (unsigned)tel->ant_auto_snr);
+        col = COL_GREEN;
+    } else if (tel->ant_res == (uint8_t)ATS_ANT_RES_AUTO && ui->antcap == 0u) {
+        snprintf(line, sizeof(line), "Wynik: AUTO najlepsze (RSSI %u SNR %u)",
+                 (unsigned)tel->ant_auto_rssi, (unsigned)tel->ant_auto_snr);
+        col = COL_GREEN;
+    } else if (tel->ant_res == (uint8_t)ATS_ANT_RES_CANCEL) {
+        snprintf(line, sizeof(line), "Skan przerwany - przywrócono ustawienie");
+        col = COL_AMBER;
+    } else if (tel->ant_res == (uint8_t)ATS_ANT_RES_FAIL) {
+        snprintf(line, sizeof(line), "Błąd SI4732 - skan przerwany");
+        col = COL_RED;
+    } else if (ui->antcap != 0u) {
+        snprintf(line, sizeof(line), "Ręcznie %u | Klik: powrót do AUTO", (unsigned)ui->antcap);
+        col = COL_CYAN;
+    } else {
+        snprintf(line, sizeof(line), "Klik: skan ANTCAP (AUTO vs 1..6143)");
+        col = COL_MUTED;
+    }
+    draw_text(ctx, 8, 152, line, 1, col);
+}
+
 static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
 {
     char val_buf[32];
@@ -695,6 +728,20 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
                 draw_text_right(ctx, 304, ry + 6, "WEJDŹ →", 1, sel ? COL_AMBER : COL_MUTED);
             } else if (item == ATS_MENU_BACK) {
                 draw_text_right(ctx, 304, ry + 6, "←", 1, sel ? COL_CYAN : COL_MUTED);
+            } else if (item == ATS_MENU_ANT_TUNE) {
+                uint16_t acol = sel ? COL_AMBER : COL_TEXT;
+                if (ui->ant_tune_busy) {
+                    snprintf(val_buf, sizeof(val_buf), "Skan... %u%%", (unsigned)tel->ant_tune_pct);
+                    acol = COL_AMBER;
+                } else if (ui->antcap != 0u) {
+                    snprintf(val_buf, sizeof(val_buf), "%u", (unsigned)ui->antcap);
+                    acol = COL_CYAN;
+                } else if (tel->antcap_read != 0u) {
+                    snprintf(val_buf, sizeof(val_buf), "AUTO (%u)", (unsigned)tel->antcap_read);
+                } else {
+                    snprintf(val_buf, sizeof(val_buf), "AUTO");
+                }
+                draw_text_right(ctx, 304, ry + 6, val_buf, 1, acol);
             } else {
                 if (item == ATS_MENU_USB_MODE) {
                     snprintf(val_buf, sizeof(val_buf), "%s",
@@ -727,6 +774,8 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
         draw_text(ctx, 8, 152, "Tryb USB: Klik = zapis + restart USB", 1, COL_AMBER);
     } else if (ui->menu_editing) {
         draw_text(ctx, 8, 152, "EDYCJA: Obrót = zmiana | Klik = OK", 1, COL_AMBER);
+    } else if (ui->menu_cursor == (uint8_t)ATS_MENU_ANT_TUNE) {
+        render_ant_tune_footer(ctx, ui, tel);
     } else if (ui->wifi_on || tel->wifi_state != ATS_WIFI_OFF) {
         char net_line[64];
         format_wifi_summary(net_line, sizeof(net_line), ui, tel);

@@ -57,7 +57,7 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 
 | Komenda | Działanie |
 | --- | --- |
-| `ATS` | Wypisuje pełną linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... vbat=... pct=... patch=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s> usb_mode=monitor\|time\|radio\|radio_time` |
+| `ATS` | Wypisuje pełną linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... antcap=... antcap_rd=... vol=... spk=... vbat=... pct=... patch=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s> usb_mode=monitor\|time\|radio\|radio_time` |
 | `RADIO AM` | Przełączenie na **Polskie Radio Jedynka 225 kHz AM** (działa od razu bez patcha SSB) |
 | `RADIO ECZAS` | Przełączenie na tryb **PCSK-225 (224 kHz USB)** + BFO (wymaga własnego lokalnego patcha SSB w NVS) |
 | `RADIO LW [kHz]` | Ręczne strojenie fal długich LW (`153..279 kHz`) |
@@ -68,6 +68,8 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 | `VIEW [CLOCK\|RADIO\|ANT\|ECZAS\|MENU]` | Przełączenie ekranu LCD (`Zegar Atomowy`, `PR Jedynka`, `Strojenie Anteny`, `Zakładka PCSK-225`, `Menu Projektu`) |
 | `PATCH BEGIN <size> <crc32_hex>` / `PATCH DATA <hex>` / `PATCH END` | Strumieniowe wgranie lokalnego patcha SSB użytkownika do partycji NVS (`ssb_patch`) z walidacją CRC-32 (wykorzystywane przez przycisk w Web Monitorze) |
 | `PATCH STATUS` / `PATCH CLEAR` | Sprawdzenie statusu lub usunięcie patcha SSB z NVS |
+| `ANT TUNE` / `ANT TUNE V` / `ANT STOP` | Auto-strojenie anteny (`MENU PROJEKTU` → **`Auto-strojenie ant.`**): skan `ANTCAP 1..6143` + porównanie z `AUTO`, zapis najlepszego ustawienia w NVS (`V` = każdy punkt) |
+| `ANTCAP AUTO\|<0..6143>` | Ręczne `ANTCAP` `SI4732` (`0` = automatyczny dobór), zapisywane w NVS (`ats_cfg` v3) |
 
 #### B. Komendy wspólne oraz dla Seeed Studio XIAO ESP32-S3 (`[env:seeed_xiao_esp32s3]`)
 

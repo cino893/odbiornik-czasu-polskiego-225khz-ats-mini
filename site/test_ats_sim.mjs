@@ -337,6 +337,40 @@ test('menu scroll, numeric edit bounds and checkbox toggles', () => {
   assert.equal(ui.view, VIEW.CLOCK);
 });
 
+test('Auto-strojenie ant.: click = scan / cancel / back to AUTO; LCD texts fit; telemetry antcap fields', () => {
+  const ui = createSimState();
+  uiStep(ui, 0, BTN.SHORT);
+  for (let i = 0; i < MENU.ANT_TUNE; i++) uiRotate(ui, 1);
+  assert.equal(sim.menuItemLabelPl(ui.menu_cursor), 'Auto-strojenie ant.');
+  uiTakeActions(ui);
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.ANT_TUNE, 'AUTO: click starts the ANTCAP scan');
+  ui.ant_tune_busy = true;
+  ui.antcap = 2881;
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.ANT_TUNE, 'running scan: click cancels');
+  ui.ant_tune_busy = false;
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.RADIO_APPLY, 'manual ANTCAP: click returns to AUTO');
+  assert.deepEqual([ui.antcap, ui.dirty_radio, ui.menu_editing], [0, true, false]);
+  assert.equal(sim.SI4732_ANTCAP_MAX, 6143);
+  const proto = readSrc('si4732_proto.h');
+  assert.equal(Number(proto.match(/#define SI4732_ANTCAP_MAX\s+(\d+)u/)[1]), sim.SI4732_ANTCAP_MAX);
+  const hdr = readSrc('ats_mini_ui.h');
+  for (const [k, v] of Object.entries(sim.ANT_RES)) {
+    assert.equal(v, Number(hdr.match(new RegExp(`ATS_ANT_RES_${k}\\s*=\\s*(\\d+)`))[1]), `ATS_ANT_RES_${k}`);
+  }
+
+  const w = (t) => sim.fontMeasurePx(t, 1);
+  assert.ok(12 + w('Auto-strojenie ant.') + 12 <= 304 - w('Skan... 100%'), 'menu row label + value');
+  assert.ok(12 + w('Auto-strojenie ant.') + 12 <= 304 - w('AUTO (6143)'), 'menu row AUTO (READANTCAP)');
+  for (const t of ['Skan ANTCAP 100% | RSSI 127 | Klik: przerwij', 'Wynik: 6143 RSSI 127 SNR 127 (AUTO 127/127)',
+    'Wynik: AUTO najlepsze (RSSI 127 SNR 127)', 'Skan przerwany - przywrócono ustawienie',
+    'Ręcznie 6143 | Klik: powrót do AUTO', 'Klik: skan ANTCAP (AUTO vs 1..6143)']) {
+    assert.ok(8 + w(t) <= 314, `footer fits: ${t}`);
+  }
+  ui.antcap = 2881;
+  const line = sim.formatTelemetryLine(ui, { ...syncTelemetry(), antcap_read: 2881 });
+  assert.match(line, / snr=22 antcap=2881 antcap_rd=2881 vol=/);
+});
+
 test('antenna screen rotation tunes BFO ±100 Hz (or LW kHz in LW mode)', () => {
   const ui = createSimState();
   ui.view = VIEW.ANTENNA;
@@ -628,9 +662,32 @@ const PARITY_SCENARIOS = [
   sc('menu_checkbox_toggles', { ops: [SHORT, rot(1), rot(1), SHORT, rot(1), SHORT, rot(1), SHORT, rot(1), SHORT] }),
   sc('menu_editing_volume_max', { ops: [SHORT, ...rots(6), SHORT, ...rots(40)] }),
   sc('menu_editing_bfo_negative', { ops: [SHORT, ...rots(7), SHORT, ...rots(30, -1)] }),
-  sc('menu_editing_lw_freq', { ops: [SHORT, ...rots(8), SHORT, ...rots(3, -1)] }),
-  sc('menu_editing_backlight_min', { ops: [SHORT, ...rots(9), SHORT, ...rots(12, -1)] }),
-  sc('menu_rotation_encoder_toggled', { ops: [SHORT, ...rots(10), SHORT, rot(1), SHORT] }),
+  sc('menu_editing_lw_freq', { ops: [SHORT, ...rots(9), SHORT, ...rots(3, -1)] }),
+  sc('menu_editing_backlight_min', { ops: [SHORT, ...rots(10), SHORT, ...rots(12, -1)] }),
+  sc('menu_rotation_encoder_toggled', { ops: [SHORT, ...rots(11), SHORT, rot(1), SHORT] }),
+  // Auto-strojenie ant. (ANTCAP scan): AUTO, live scan, results, manual -> AUTO click
+  sc('menu_ant_tune_auto_rd', { ui: { mode: MODE.ECZAS_SSB }, tel: { antcap_read: 2928 }, ops: [SHORT, ...rots(8)] }),
+  sc('menu_ant_tune_start_click', { ui: { mode: MODE.ECZAS_SSB }, ops: [SHORT, ...rots(8), SHORT] }),
+  sc('menu_ant_tune_scanning', {
+    ui: { mode: MODE.ECZAS_SSB, ant_tune_busy: true }, tel: { ant_tune_pct: 42, antcap_read: 2561, rssi_dbuv: 49 },
+    ops: [SHORT, ...rots(8)],
+  }),
+  sc('menu_ant_tune_cancel_click', { ui: { ant_tune_busy: true, antcap: 2881 }, ops: [SHORT, ...rots(8), SHORT] }),
+  sc('menu_ant_tune_result_manual', {
+    ui: { antcap: 2881 },
+    tel: { ant_res: sim.ANT_RES.MANUAL, ant_res_cap: 2881, ant_res_rssi: 51, ant_res_snr: 3, ant_auto_rssi: 22, ant_auto_snr: 0, antcap_read: 2881 },
+    ops: [SHORT, ...rots(8)],
+  }),
+  sc('menu_ant_tune_result_auto', {
+    tel: { ant_res: sim.ANT_RES.AUTO, ant_auto_rssi: 50, ant_auto_snr: 0, antcap_read: 2892 },
+    ops: [SHORT, ...rots(8)],
+  }),
+  sc('menu_ant_tune_manual_back_to_auto', {
+    ui: { antcap: 2881 }, tel: { ant_res: sim.ANT_RES.MANUAL, ant_res_cap: 2881 }, ops: [SHORT, ...rots(8), SHORT],
+  }),
+  sc('menu_ant_tune_manual_hint', { ui: { antcap: 1500, wifi_on: true }, ops: [SHORT, ...rots(8)] }),
+  sc('menu_ant_tune_cancelled', { tel: { ant_res: sim.ANT_RES.CANCEL }, ops: [SHORT, ...rots(7), rot(1)] }),
+  sc('menu_ant_tune_failed', { tel: { ant_res: sim.ANT_RES.FAIL, antcap_read: 0 }, ops: [SHORT, ...rots(9), rot(-1)] }),
   sc('menu_scrolled_back_item', { ops: [SHORT, ...rots(20)] }),
   sc('menu_footer_wifi_connected', { ui: { wifi_on: true }, tel: { wifi_state: WIFI.CONNECTED, wifi_ip: '192.168.1.42' }, ops: [SHORT, ...rots(3)] }),
   sc('menu_footer_wifi_ap', { tel: { wifi_state: WIFI.AP, wifi_ssid: sim.ATS_DEFAULT_HOSTNAME, wifi_ip: '192.168.4.1' }, ops: [SHORT] }),
@@ -709,15 +766,15 @@ const PARITY_SCENARIOS = [
   sc('menu_usb_mode_row', { ops: [SHORT, ...rots(4)] }),
   sc('menu_usb_mode_editing_radio', { ops: [SHORT, ...rots(4), SHORT, rot(1), rot(1)] }),
   sc('menu_usb_mode_applied_time', { ops: [SHORT, ...rots(4), SHORT, rot(1), SHORT] }),
-  sc('menu_bootloader_row', { ops: [SHORT, ...rots(12)] }),
-  sc('menu_bootloader_clicked', { ops: [SHORT, ...rots(12), SHORT] }),
+  sc('menu_bootloader_row', { ops: [SHORT, ...rots(13)] }),
+  sc('menu_bootloader_clicked', { ops: [SHORT, ...rots(13), SHORT] }),
   sc('eczas_tab_usb_mode_row', { ui: { usb_mode: 3 }, ops: [SHORT, SHORT, ...rots(2)] }),
   sc('eczas_tab_usb_mode_editing', { ops: [SHORT, SHORT, ...rots(2), SHORT, rot(-1)] }),
   sc('radio_usb_uac_mode', { ui: { view: VIEW.RADIO, usb_mode: 2 }, tel: { rssi_dbuv: 45 } }),
   sc('radio_usb_time_mode', { ui: { view: VIEW.RADIO, usb_mode: 1 } }),
   sc('overlay_usb_mode_switch', { ui: { usb_mode: 3 }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
   sc('overlay_usb_mode_time_patch', { ui: { mode: MODE.ECZAS_SSB, usb_mode: 1, view: VIEW.ANTENNA }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
-  sc('overlay_bootloader', { ops: [SHORT, ...rots(12)], tel: { usb_reboot: sim.USB_REBOOT.BOOTLOADER } }),
+  sc('overlay_bootloader', { ops: [SHORT, ...rots(13)], tel: { usb_reboot: sim.USB_REBOOT.BOOTLOADER } }),
   sc('radio_ap_hostname', {
     ui: { view: VIEW.RADIO, wifi_on: true },
     tel: { wifi_paused_adc: true, wifi_state: WIFI.AP, wifi_ssid: sim.ATS_DEFAULT_HOSTNAME, wifi_ip: '192.168.4.1', wifi_sync_auto: true },
@@ -759,7 +816,8 @@ function runJs(s) {
     `usb_mode=${ui.usb_mode} usb_mode_sel=${ui.usb_mode_sel} lw_freq_khz=${ui.lw_freq_khz} ` +
     `bfo_hz=${ui.bfo_hz} volume=${ui.volume} speaker_on=${b(ui.speaker_on)} backlight_pct=${ui.backlight_pct} ` +
     `rotate_180=${b(ui.rotate_180)} enc_half_step=${b(ui.enc_half_step)} wifi_on=${b(ui.wifi_on)} ` +
-    `dnr_on=${b(ui.dnr_on)} usb_audio_on=${b(ui.usb_audio_on)} dirty_radio=${b(ui.dirty_radio)} ` +
+    `dnr_on=${b(ui.dnr_on)} usb_audio_on=${b(ui.usb_audio_on)} antcap=${ui.antcap} ant_tune_busy=${b(ui.ant_tune_busy)} ` +
+    `dirty_radio=${b(ui.dirty_radio)} ` +
     `dirty_backlight=${b(ui.dirty_backlight)} dirty_rotation=${b(ui.dirty_rotation)} ` +
     `pending_actions=${ui.pending_actions >>> 0} acts=${acts >>> 0}`;
   return { frame: renderFrameRgb565(ui, tel), state };

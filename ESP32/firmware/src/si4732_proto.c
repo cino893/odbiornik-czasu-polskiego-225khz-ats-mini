@@ -63,35 +63,61 @@ size_t si4732_build_am_avc_max_gain(uint8_t out[6], uint16_t gain)
 
 size_t si4732_build_am_tune_freq(uint8_t out[6], uint16_t freq_khz)
 {
+    return si4732_build_am_tune_freq_cap(out, freq_khz, SI4732_ANTCAP_AUTO);
+}
+
+size_t si4732_build_ssb_tune_freq(uint8_t out[6], uint16_t freq_khz, bool upper_sideband)
+{
+    return si4732_build_ssb_tune_freq_cap(out, freq_khz, upper_sideband, SI4732_ANTCAP_AUTO);
+}
+
+static uint16_t clamp_tune_khz(uint16_t freq_khz)
+{
     if (freq_khz < SI4732_LW_MIN_KHZ) {
-        freq_khz = SI4732_LW_MIN_KHZ;
-    } else if (freq_khz > SI4732_LW_MAX_KHZ) {
-        freq_khz = SI4732_LW_MAX_KHZ;
+        return SI4732_LW_MIN_KHZ;
+    }
+    if (freq_khz > SI4732_LW_MAX_KHZ) {
+        return SI4732_LW_MAX_KHZ;
+    }
+    return freq_khz;
+}
+
+size_t si4732_build_am_tune_freq_cap(uint8_t out[6], uint16_t freq_khz, uint16_t antcap)
+{
+    freq_khz = clamp_tune_khz(freq_khz);
+    if (antcap > SI4732_ANTCAP_MAX) {
+        antcap = SI4732_ANTCAP_MAX;
     }
     out[0] = SI4732_CMD_AM_TUNE_FREQ;
     out[1] = 0x00u; /* standard AM tune */
     out[2] = (uint8_t)((freq_khz >> 8) & 0xFFu);
     out[3] = (uint8_t)(freq_khz & 0xFFu);
-    out[4] = 0x00u; /* ANTCAP high = auto */
-    out[5] = 0x00u; /* ANTCAP low  = auto */
+    out[4] = (uint8_t)((antcap >> 8) & 0xFFu); /* ANTCAP high (0 = auto) */
+    out[5] = (uint8_t)(antcap & 0xFFu);        /* ANTCAP low */
     return 6u;
 }
 
-size_t si4732_build_ssb_tune_freq(uint8_t out[6], uint16_t freq_khz, bool upper_sideband)
+size_t si4732_build_ssb_tune_freq_cap(uint8_t out[6], uint16_t freq_khz, bool upper_sideband, uint16_t antcap)
 {
-    if (freq_khz < SI4732_LW_MIN_KHZ) {
-        freq_khz = SI4732_LW_MIN_KHZ;
-    } else if (freq_khz > SI4732_LW_MAX_KHZ) {
-        freq_khz = SI4732_LW_MAX_KHZ;
+    freq_khz = clamp_tune_khz(freq_khz);
+    if (antcap > SI4732_ANTCAP_MAX) {
+        antcap = SI4732_ANTCAP_MAX;
     }
     /* AN332 SSB patch: ARG1 bit7=USBLSB (1=USB, 0=LSB -> 0x80 USB, 0x40 LSB) */
     out[0] = SI4732_CMD_AM_TUNE_FREQ;
     out[1] = upper_sideband ? 0x80u : 0x40u;
     out[2] = (uint8_t)((freq_khz >> 8) & 0xFFu);
     out[3] = (uint8_t)(freq_khz & 0xFFu);
-    out[4] = 0x00u;
-    out[5] = 0x00u;
+    out[4] = (uint8_t)((antcap >> 8) & 0xFFu);
+    out[5] = (uint8_t)(antcap & 0xFFu);
     return 6u;
+}
+
+size_t si4732_build_am_tune_status(uint8_t out[2], bool intack)
+{
+    out[0] = SI4732_CMD_AM_TUNE_STATUS;
+    out[1] = intack ? 0x01u : 0x00u;
+    return 2u;
 }
 
 size_t si4732_build_ssb_bfo(uint8_t out[6], int16_t bfo_hz)
@@ -194,6 +220,24 @@ bool si4732_parse_rsq(const uint8_t resp[8], si4732_rsq_t *out)
     out->soft_mute = (resp[2] & 0x08u) != 0u;
     out->rssi_dbuv = resp[4];
     out->snr_db = resp[5];
+    return true;
+}
+
+bool si4732_parse_tune_status(const uint8_t resp[8], si4732_tune_status_t *out)
+{
+    if (resp == NULL || out == NULL) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    out->status = resp[0];
+    if ((resp[0] & SI4732_STATUS_CTS) == 0u || (resp[0] & SI4732_STATUS_ERR) != 0u) {
+        return false;
+    }
+    out->valid = (resp[1] & 0x01u) != 0u;
+    out->freq_khz = (uint16_t)(((uint16_t)resp[2] << 8) | resp[3]);
+    out->rssi_dbuv = resp[4];
+    out->snr_db = resp[5];
+    out->read_antcap = (uint16_t)(((uint16_t)resp[6] << 8) | resp[7]);
     return true;
 }
 

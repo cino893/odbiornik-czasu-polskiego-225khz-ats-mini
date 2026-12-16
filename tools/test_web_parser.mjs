@@ -263,6 +263,13 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(win.syncRemS, 165);
   assert.equal(win.wifiOn, true);
   assert.equal(win.wifiPaused, false);
+  assert.equal(win.antCap, null, 'older firmware without antcap= stays compatible');
+
+  // Auto-strojenie anteny: antcap= (0 = AUTO) + antcap_rd= (READANTCAP)
+  const ant = parseAtsLine('ATS mode=eczas freq=224 bfo=-21 rssi=50 snr=0 antcap=0 antcap_rd=2928 vol=10 spk=0 bl=80 rot=0 vbat=4632 pct=100 usb=1 adc=6 si4732=1 patch=1 wifi_pause=0 wifi=0 dnr=0 aud=0 view=clock panel=ST7789 sync_win=0 sync_rem=0 usb_mode=monitor');
+  assert.equal(ant.type, 'ATS');
+  assert.deepEqual([ant.antCap, ant.antCapRead, ant.rssi, ant.snr, ant.vol, ant.usbMode], [0, 2928, 50, 0, 10, 'monitor']);
+  assert.equal(parseAtsLine(ant.raw.replace('antcap=0', 'antcap=2881')).antCap, 2881);
 
   assert.equal(parseSerialLine('ATS mode=bad freq=225').type, 'RAW');
 });

@@ -18,6 +18,8 @@ static bool s_ssb_active;
 static bool s_powered_up;
 static ats_radio_mode_t s_applied_mode = ATS_MODE_COUNT;
 static uint16_t s_applied_freq;
+static uint16_t s_applied_antcap;
+static uint16_t s_read_antcap;
 
 static void delay_ms(uint32_t ms)
 {
@@ -183,6 +185,40 @@ static bool si4732_boot_ssb(const uint8_t *patch_buf, size_t patch_len)
     return true;
 }
 
+/* AM_TUNE_FREQ (AM or SSB patch) with ANTCAP, STC wait and READANTCAP readback. */
+static bool si4732_tune(uint16_t freq, uint16_t antcap)
+{
+    uint8_t cmd[6];
+    bool tuned = false;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        size_t n = s_ssb_active ? si4732_build_ssb_tune_freq_cap(cmd, freq, true, antcap)
+                                : si4732_build_am_tune_freq_cap(cmd, freq, antcap);
+        if (si4732_send_cmd(cmd, n, 250u)) {
+            tuned = true;
+            break;
+        }
+        ESP_LOGW(TAG, "SI4732 tune %u kHz retry %d/3", (unsigned)freq, attempt + 1);
+        delay_ms(15u);
+    }
+    if (!tuned) {
+        return false;
+    }
+    if (!si4732_wait_stc(150u)) {
+        ESP_LOGW(TAG, "SI4732 STC timeout after tuning to %u kHz (%s)",
+                 (unsigned)freq, s_ssb_active ? "SSB" : "AM");
+    }
+    uint8_t st_cmd[2];
+    uint8_t resp[8];
+    si4732_tune_status_t ts;
+    size_t sn = si4732_build_am_tune_status(st_cmd, true);
+    if (si4732_send_cmd_read(st_cmd, sn, resp, sizeof(resp)) && si4732_parse_tune_status(resp, &ts)) {
+        s_read_antcap = ts.read_antcap;
+    }
+    s_applied_freq = freq;
+    s_applied_antcap = antcap;
+    return true;
+}
+
 int ats_si4732_init(void)
 {
     const gpio_num_t out_pins[4] = {
@@ -327,33 +363,19 @@ int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t 
         s_ok = true;
         s_applied_mode = ATS_MODE_COUNT;
         s_applied_freq = 0u;
+        s_read_antcap = 0u;
     }
 
     /* H4: NEVER tune AM mode to 224 kHz! Without SSB patch, fall back to 225 kHz AM. */
     uint16_t freq = ats_ui_tuned_freq_khz(ui, s_ssb_active);
+    uint16_t antcap = (ui->antcap > SI4732_ANTCAP_MAX) ? (uint16_t)SI4732_ANTCAP_MAX : ui->antcap;
 
-    if (s_applied_mode != ui->mode || s_applied_freq != freq) {
-        bool tuned = false;
-        for (int attempt = 0; attempt < 3; ++attempt) {
-            size_t n = s_ssb_active ? si4732_build_ssb_tune_freq(cmd, freq, true)
-                                    : si4732_build_am_tune_freq(cmd, freq);
-            if (si4732_send_cmd(cmd, n, 250u)) {
-                tuned = true;
-                break;
-            }
-            ESP_LOGW(TAG, "SI4732 tune %u kHz retry %d/3", (unsigned)freq, attempt + 1);
-            delay_ms(15u);
-        }
-        if (!tuned) {
+    if (s_applied_mode != ui->mode || s_applied_freq != freq || s_applied_antcap != antcap) {
+        if (!si4732_tune(freq, antcap)) {
             s_ok = false;
             return -1;
         }
-        if (!si4732_wait_stc(150u)) {
-            ESP_LOGW(TAG, "SI4732 STC timeout after tuning to %u kHz (%s)",
-                     (unsigned)freq, s_ssb_active ? "SSB" : "AM");
-        }
         s_applied_mode = ui->mode;
-        s_applied_freq = freq;
     }
 
     if (s_ssb_active) {
@@ -374,9 +396,10 @@ int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t 
 
     uint16_t vol_rb = 0xFFFFu;
     (void)si4732_get_property(SI4732_PROP_RX_VOLUME, &vol_rb);
-    ESP_LOGI(TAG, "SI4732 apply mode=%s ssb=%d freq=%u rx_vol=%u set_ok=%d rb=%u spk=%d",
-             ats_mode_name(ui->mode), s_ssb_active ? 1 : 0, (unsigned)freq,
-             (unsigned)rx_vol, vol_ok ? 1 : 0, (unsigned)vol_rb, ui->speaker_on ? 1 : 0);
+    ESP_LOGI(TAG, "SI4732 apply mode=%s ssb=%d freq=%u antcap=%u rd=%u rx_vol=%u set_ok=%d rb=%u spk=%d",
+             ats_mode_name(ui->mode), s_ssb_active ? 1 : 0, (unsigned)freq, (unsigned)antcap,
+             (unsigned)s_read_antcap, (unsigned)rx_vol, vol_ok ? 1 : 0, (unsigned)vol_rb,
+             ui->speaker_on ? 1 : 0);
 
     /* Unmute SI4732 analog LOUT/jack so IO11 receives audio; toggle speaker amp via IO10 */
     gpio_set_level((gpio_num_t)ATS_PIN_AUDIO_MUTE, 0);
@@ -396,6 +419,33 @@ bool ats_si4732_poll_rsq(si4732_rsq_t *out)
         return false;
     }
     return si4732_parse_rsq(resp, out);
+}
+
+int ats_si4732_tune_antcap(uint16_t antcap, uint16_t *read_antcap)
+{
+    if (!s_ok || !s_powered_up || s_applied_freq == 0u) {
+        return -1;
+    }
+    if (antcap > SI4732_ANTCAP_MAX) {
+        antcap = SI4732_ANTCAP_MAX;
+    }
+    if (!si4732_tune(s_applied_freq, antcap)) {
+        return -1;
+    }
+    if (read_antcap) {
+        *read_antcap = s_read_antcap;
+    }
+    return 0;
+}
+
+uint16_t ats_si4732_applied_antcap(void)
+{
+    return s_applied_antcap;
+}
+
+uint16_t ats_si4732_read_antcap(void)
+{
+    return s_read_antcap;
 }
 
 bool ats_si4732_is_ok(void)

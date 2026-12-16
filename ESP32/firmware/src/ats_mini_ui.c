@@ -34,6 +34,7 @@ static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
     "Głośnik wewnętrzny",
     "Głośność",
     "Strojenie BFO",
+    "Auto-strojenie ant.",
     "Częstotliwość LW",
     "Jasność ekranu",
     "Obrót ekranu",
@@ -331,6 +332,14 @@ static uint32_t handle_menu_click(ats_ui_state_t *ui)
             ui->speaker_on = !ui->speaker_on;
             ui->dirty_radio = true;
             return (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_SPEAKER_TOGGLE);
+        case ATS_MENU_ANT_TUNE:
+            /* Click: AUTO -> start scan; running scan -> cancel; manual ANTCAP -> back to AUTO */
+            if (!ui->ant_tune_busy && ui->antcap != 0u) {
+                ui->antcap = 0u;
+                ui->dirty_radio = true;
+                return (uint32_t)ATS_ACT_RADIO_APPLY;
+            }
+            return (uint32_t)ATS_ACT_ANT_TUNE;
         case ATS_MENU_VOLUME:
         case ATS_MENU_BFO:
         case ATS_MENU_LW_FREQ:
@@ -408,8 +417,10 @@ uint32_t ats_ui_take_actions(ats_ui_state_t *ui)
 
 /* ===================== NVS Preferences Serialization ===================== */
 
-_Static_assert(offsetof(ats_mini_prefs_t, crc32) == 16u, "ats_mini_prefs_t crc32 offset");
-_Static_assert(sizeof(ats_mini_prefs_t) == 20u, "ats_mini_prefs_t size");
+_Static_assert(offsetof(ats_mini_prefs_t, crc32) == 20u, "ats_mini_prefs_t crc32 offset");
+_Static_assert(sizeof(ats_mini_prefs_t) == 24u, "ats_mini_prefs_t size");
+_Static_assert(offsetof(ats_mini_prefs_v2_t, crc32) == 16u, "ats_mini_prefs_v2_t crc32 offset");
+_Static_assert(sizeof(ats_mini_prefs_v2_t) == 20u, "ats_mini_prefs_v2_t size");
 
 static uint16_t clamp_lw_freq(uint16_t f)
 {
@@ -450,6 +461,7 @@ void ats_prefs_from_ui(const ats_ui_state_t *ui, ats_mini_prefs_t *out)
     out->backlight_pct = clamp_backlight_pct(ui->backlight_pct);
     out->rotate_180 = ui->rotate_180 ? 1u : 0u;
     out->enc_half_step = ui->enc_half_step ? 1u : 0u;
+    out->antcap = (ui->antcap > SI4732_ANTCAP_MAX) ? (uint16_t)SI4732_ANTCAP_MAX : ui->antcap;
     out->crc32 = si4732_crc32((const uint8_t *)out, offsetof(ats_mini_prefs_t, crc32));
 }
 
@@ -475,11 +487,184 @@ bool ats_prefs_apply_to_ui(const ats_mini_prefs_t *prefs, ats_ui_state_t *ui)
     ui->backlight_pct = clamp_backlight_pct(prefs->backlight_pct);
     ui->rotate_180 = (prefs->rotate_180 != 0u);
     ui->enc_half_step = (prefs->enc_half_step != 0u);
+    ui->antcap = (prefs->antcap > SI4732_ANTCAP_MAX) ? (uint16_t)SI4732_ANTCAP_MAX : prefs->antcap;
     /* Intentionally NEVER touches ui->wifi_on, ui->dnr_on, or ui->usb_audio_on */
     ui->dirty_radio = true;
     ui->dirty_backlight = true;
     ui->dirty_rotation = true;
     return true;
+}
+
+bool ats_prefs_load_blob(const void *blob, size_t len, ats_ui_state_t *ui)
+{
+    if (blob == NULL || ui == NULL) {
+        return false;
+    }
+    if (len == sizeof(ats_mini_prefs_t)) {
+        ats_mini_prefs_t p;
+        memcpy(&p, blob, sizeof(p));
+        return ats_prefs_apply_to_ui(&p, ui);
+    }
+    if (len != sizeof(ats_mini_prefs_v2_t)) {
+        return false;
+    }
+    /* Legacy v2 blob: verify its own CRC, then migrate with antcap = AUTO */
+    ats_mini_prefs_v2_t v2;
+    memcpy(&v2, blob, sizeof(v2));
+    if (v2.magic != ATS_PREFS_MAGIC || v2.version != ATS_PREFS_VERSION_V2 ||
+        v2.crc32 != si4732_crc32((const uint8_t *)&v2, offsetof(ats_mini_prefs_v2_t, crc32))) {
+        return false;
+    }
+    ats_mini_prefs_t p;
+    memset(&p, 0, sizeof(p));
+    p.magic = ATS_PREFS_MAGIC;
+    p.version = ATS_PREFS_VERSION;
+    p.lw_freq_khz = v2.lw_freq_khz;
+    p.bfo_hz = v2.bfo_hz;
+    p.mode = v2.mode;
+    p.volume = v2.volume;
+    p.speaker_on = v2.speaker_on;
+    p.backlight_pct = v2.backlight_pct;
+    p.rotate_180 = v2.rotate_180;
+    p.enc_half_step = v2.enc_half_step;
+    p.antcap = SI4732_ANTCAP_AUTO;
+    p.crc32 = si4732_crc32((const uint8_t *)&p, offsetof(ats_mini_prefs_t, crc32));
+    return ats_prefs_apply_to_ui(&p, ui);
+}
+
+/* ===================== ANTCAP auto-tune planner ===================== */
+
+static uint16_t ant_sweep_points(uint16_t lo, uint16_t hi, uint16_t step)
+{
+    if (step == 0u || hi <= lo) {
+        return 1u;
+    }
+    uint32_t span = (uint32_t)hi - lo;
+    return (uint16_t)(span / step + 1u + ((span % step) != 0u ? 1u : 0u)); /* always ends on hi */
+}
+
+static void ant_start_sweep(ats_ant_tune_t *t, uint8_t phase, uint32_t lo, uint32_t hi, uint16_t step)
+{
+    if (lo < 1u) lo = 1u;
+    if (hi > SI4732_ANTCAP_MAX) hi = SI4732_ANTCAP_MAX;
+    if (lo > SI4732_ANTCAP_MAX) lo = SI4732_ANTCAP_MAX;
+    if (hi < lo) hi = lo;
+    t->phase = phase;
+    t->lo = (uint16_t)lo;
+    t->hi = (uint16_t)hi;
+    t->step = (step == 0u) ? 1u : step;
+    t->cap = t->lo;
+}
+
+/* Higher averaged RSSI wins; SNR breaks RSSI ties. */
+static bool ant_better(uint16_t r1, uint16_t s1, uint16_t r2, uint16_t s2)
+{
+    return (r1 > r2) || (r1 == r2 && s1 > s2);
+}
+
+void ats_ant_tune_begin(ats_ant_tune_t *t, bool ssb)
+{
+    if (t == NULL) {
+        return;
+    }
+    memset(t, 0, sizeof(*t));
+    uint16_t coarse = ssb ? ATS_ANT_SSB_COARSE_STEP : ATS_ANT_AM_COARSE_STEP;
+    t->fine_span = ssb ? ATS_ANT_SSB_FINE_SPAN : ATS_ANT_AM_FINE_SPAN;
+    t->fine_step = ssb ? ATS_ANT_SSB_FINE_STEP : ATS_ANT_AM_FINE_STEP;
+    ant_start_sweep(t, ATS_ANT_PH_COARSE, 1u, SI4732_ANTCAP_MAX, coarse);
+    t->total_pts = (uint16_t)(ant_sweep_points(1u, SI4732_ANTCAP_MAX, coarse) +
+                              ant_sweep_points(0u, (uint16_t)(2u * t->fine_span), t->fine_step) +
+                              2u * ATS_ANT_VERIFY_ROUNDS);
+}
+
+void ats_ant_tune_begin_sweep(ats_ant_tune_t *t, uint16_t lo, uint16_t hi, uint16_t step)
+{
+    if (t == NULL) {
+        return;
+    }
+    memset(t, 0, sizeof(*t));
+    t->sweep_only = true;
+    ant_start_sweep(t, ATS_ANT_PH_COARSE, lo, hi, step);
+    t->total_pts = ant_sweep_points(t->lo, t->hi, t->step);
+}
+
+static void ant_decide(ats_ant_tune_t *t)
+{
+    /* Manual ANTCAP must clearly beat AUTO: +1 dB RSSI, or same RSSI with +2 dB SNR */
+    const uint32_t n = ATS_ANT_SAMPLES * ATS_ANT_VERIFY_ROUNDS;
+    uint32_t r_need = (uint32_t)t->v_auto_rssi_sum + ATS_ANT_HYST_RSSI_DB * n;
+    uint32_t s_need = (uint32_t)t->v_auto_snr_sum + ATS_ANT_HYST_SNR_DB * n;
+    bool manual = ((uint32_t)t->v_best_rssi_sum >= r_need) ||
+                  (t->v_best_rssi_sum >= t->v_auto_rssi_sum && (uint32_t)t->v_best_snr_sum >= s_need);
+    t->result_cap = manual ? t->best_cap : (uint16_t)SI4732_ANTCAP_AUTO;
+    t->phase = ATS_ANT_PH_DONE;
+}
+
+bool ats_ant_tune_feed(ats_ant_tune_t *t, uint16_t rssi_sum, uint16_t snr_sum)
+{
+    if (t == NULL) {
+        return false;
+    }
+    if (t->phase == ATS_ANT_PH_IDLE || t->phase == ATS_ANT_PH_DONE) {
+        return t->phase == ATS_ANT_PH_DONE;
+    }
+    t->done_pts++;
+    if (t->phase == ATS_ANT_PH_VERIFY) {
+        if ((t->verify_idx & 1u) == 0u) {
+            t->v_auto_rssi_sum = (uint16_t)(t->v_auto_rssi_sum + rssi_sum);
+            t->v_auto_snr_sum = (uint16_t)(t->v_auto_snr_sum + snr_sum);
+        } else {
+            t->v_best_rssi_sum = (uint16_t)(t->v_best_rssi_sum + rssi_sum);
+            t->v_best_snr_sum = (uint16_t)(t->v_best_snr_sum + snr_sum);
+        }
+        t->verify_idx++;
+        if (t->verify_idx >= 2u * ATS_ANT_VERIFY_ROUNDS) {
+            ant_decide(t);
+            return true;
+        }
+        t->cap = ((t->verify_idx & 1u) == 0u) ? (uint16_t)SI4732_ANTCAP_AUTO : t->best_cap;
+        return false;
+    }
+    if (t->best_cap == 0u || ant_better(rssi_sum, snr_sum, t->best_rssi_sum, t->best_snr_sum)) {
+        t->best_cap = t->cap;
+        t->best_rssi_sum = rssi_sum;
+        t->best_snr_sum = snr_sum;
+    }
+    if (t->cap < t->hi) {
+        uint32_t next = (uint32_t)t->cap + t->step;
+        t->cap = (next > t->hi) ? t->hi : (uint16_t)next;
+        return false;
+    }
+    if (t->sweep_only) {
+        t->result_cap = t->best_cap;
+        t->phase = ATS_ANT_PH_DONE;
+        return true;
+    }
+    if (t->phase == ATS_ANT_PH_COARSE) {
+        uint16_t planned = ant_sweep_points(0u, (uint16_t)(2u * t->fine_span), t->fine_step);
+        uint32_t c = t->best_cap;
+        ant_start_sweep(t, ATS_ANT_PH_FINE, c > t->fine_span ? c - t->fine_span : 1u,
+                        c + t->fine_span, t->fine_step);
+        /* A fine window clipped at 1 or 6143 has fewer points than planned */
+        t->total_pts = (uint16_t)(t->total_pts - planned + ant_sweep_points(t->lo, t->hi, t->step));
+        return false;
+    }
+    t->phase = ATS_ANT_PH_VERIFY;
+    t->verify_idx = 0u;
+    t->cap = SI4732_ANTCAP_AUTO;
+    return false;
+}
+
+uint8_t ats_ant_tune_progress_pct(const ats_ant_tune_t *t)
+{
+    if (t == NULL || t->total_pts == 0u) {
+        return 0u;
+    }
+    if (t->phase == ATS_ANT_PH_DONE) {
+        return 100u;
+    }
+    uint32_t pct = ((uint32_t)t->done_pts * 100u) / t->total_pts;
+    return (uint8_t)(pct > 99u ? 99u : pct);
 }
 
 /* ===================== Helpers, Weekday & Telemetry ===================== */
@@ -644,7 +829,7 @@ size_t ats_format_telemetry_line(char *out,
     }
     int n = snprintf(
         out, out_cap,
-        "ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u vol=%u spk=%d bl=%u rot=%u "
+        "ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u antcap=%u antcap_rd=%u vol=%u spk=%d bl=%u rot=%u "
         "vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d wifi_pause=%d "
         "wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s",
         ats_mode_name(ui->mode),
@@ -652,6 +837,8 @@ size_t ats_format_telemetry_line(char *out,
         (int)ui->bfo_hz,
         (unsigned)tel->rssi_dbuv,
         (unsigned)tel->snr_db,
+        (unsigned)ui->antcap,
+        (unsigned)tel->antcap_read,
         (unsigned)ui->volume,
         ui->speaker_on ? 1 : 0,
         (unsigned)ui->backlight_pct,

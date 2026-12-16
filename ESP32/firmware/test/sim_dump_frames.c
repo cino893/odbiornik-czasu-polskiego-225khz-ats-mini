@@ -97,6 +97,8 @@ static int set_ui(ats_ui_state_t *ui, const char *key, const char *val)
     SET_BOOL(*ui, wifi_on)
     SET_BOOL(*ui, dnr_on)
     SET_BOOL(*ui, usb_audio_on)
+    SET_NUM(*ui, antcap)
+    SET_BOOL(*ui, ant_tune_busy)
     SET_BOOL(*ui, dirty_radio)
     SET_BOOL(*ui, dirty_backlight)
     SET_BOOL(*ui, dirty_rotation)
@@ -138,6 +140,14 @@ static int set_tel(ats_ui_telemetry_t *tel, const char *key, const char *val)
     SET_NUM(*tel, wifi_sync_rem_s)
     SET_BOOL(*tel, wifi_sync_auto)
     SET_NUM(*tel, usb_reboot)
+    SET_NUM(*tel, antcap_read)
+    SET_NUM(*tel, ant_tune_pct)
+    SET_NUM(*tel, ant_res)
+    SET_NUM(*tel, ant_res_cap)
+    SET_NUM(*tel, ant_res_rssi)
+    SET_NUM(*tel, ant_res_snr)
+    SET_NUM(*tel, ant_auto_rssi)
+    SET_NUM(*tel, ant_auto_snr)
     return -1;
 }
 
@@ -147,6 +157,7 @@ static void print_state(const char *name, const ats_ui_state_t *ui, uint32_t act
            "eczas_scroll=%u menu_editing=%d eczas_editing=%d usb_mode=%u usb_mode_sel=%u "
            "lw_freq_khz=%u bfo_hz=%d volume=%u speaker_on=%d "
            "backlight_pct=%u rotate_180=%d enc_half_step=%d wifi_on=%d dnr_on=%d usb_audio_on=%d "
+           "antcap=%u ant_tune_busy=%d "
            "dirty_radio=%d dirty_backlight=%d dirty_rotation=%d pending_actions=%u acts=%u\n",
            name, (int)ui->mode, (int)ui->view, (int)ui->prev_view,
            (unsigned)ui->menu_cursor, (unsigned)ui->menu_scroll,
@@ -155,6 +166,7 @@ static void print_state(const char *name, const ats_ui_state_t *ui, uint32_t act
            (unsigned)ui->lw_freq_khz, (int)ui->bfo_hz, (unsigned)ui->volume, ui->speaker_on ? 1 : 0,
            (unsigned)ui->backlight_pct, ui->rotate_180 ? 1 : 0, ui->enc_half_step ? 1 : 0,
            ui->wifi_on ? 1 : 0, ui->dnr_on ? 1 : 0, ui->usb_audio_on ? 1 : 0,
+           (unsigned)ui->antcap, ui->ant_tune_busy ? 1 : 0,
            ui->dirty_radio ? 1 : 0, ui->dirty_backlight ? 1 : 0, ui->dirty_rotation ? 1 : 0,
            (unsigned)ui->pending_actions, (unsigned)acts);
 }

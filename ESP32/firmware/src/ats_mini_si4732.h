@@ -23,6 +23,11 @@ extern "C" {
 int ats_si4732_init(void);
 int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t patch_len);
 bool ats_si4732_poll_rsq(si4732_rsq_t *out);
+/* Re-tune the current frequency/mode with a new ANTCAP (0 = AUTO, 1..6143 manual)
+ * and return READANTCAP from AM_TUNE_STATUS. Used by the ANT TUNE scan. */
+int ats_si4732_tune_antcap(uint16_t antcap, uint16_t *read_antcap);
+uint16_t ats_si4732_applied_antcap(void);
+uint16_t ats_si4732_read_antcap(void);
 bool ats_si4732_is_ok(void);
 bool ats_si4732_is_ssb_active(void);
 

@@ -372,12 +372,12 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(ui.wifi_on == true);
     CHECK(act == (uint32_t)ATS_ACT_WIFI_TOGGLE);
 
-    /* Scroll down to Jasność ekranu (ATS_MENU_BACKLIGHT = 9) and edit */
-    for (int i = 0; i < 7; ++i) {
+    /* Scroll down to Jasność ekranu (ATS_MENU_BACKLIGHT = 10) and edit */
+    for (int i = 0; i < 8; ++i) {
         (void)ats_ui_on_rotate(&ui, 1);
     }
     CHECK(ui.menu_cursor == ATS_MENU_BACKLIGHT);
-    CHECK(ui.menu_scroll == 5u);
+    CHECK(ui.menu_scroll == 6u);
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT); /* enter edit */
     CHECK(ui.menu_editing == true);
     act = ats_ui_on_rotate(&ui, 2); /* 80% -> 100% */
@@ -386,7 +386,7 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT); /* exit edit */
     CHECK(ui.menu_editing == false);
 
-    /* Move to Obrót ekranu (ATS_MENU_ROTATION = 10) and toggle 0° <-> 180° */
+    /* Move to Obrót ekranu (ATS_MENU_ROTATION = 11) and toggle 0° <-> 180° */
     (void)ats_ui_on_rotate(&ui, 1);
     CHECK(ui.menu_cursor == ATS_MENU_ROTATION);
     CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_ROTATION), "Obrót ekranu") == 0);
@@ -402,7 +402,7 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(ui.dirty_rotation == true);
     CHECK(act == (uint32_t)ATS_ACT_ROTATION_APPLY);
 
-    /* H6: Move to Enkoder (ATS_MENU_ENCODER = 11) and toggle Pełny <-> Półkrok */
+    /* H6: Move to Enkoder (ATS_MENU_ENCODER = 12) and toggle Pełny <-> Półkrok */
     (void)ats_ui_on_rotate(&ui, 1);
     CHECK(ui.menu_cursor == ATS_MENU_ENCODER);
     CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_ENCODER), "Enkoder") == 0);
@@ -573,14 +573,14 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     uint32_t h_menu_top = render_full_frame_checksum(&ui, &tel, false, &non_bg);
     CHECK(non_bg > 5000);
     ui.menu_cursor = ATS_MENU_BACKLIGHT;
-    ui.menu_scroll = 5u;
+    ui.menu_scroll = 6u;
     ui.menu_editing = true;
     uint32_t h_menu_edit = render_full_frame_checksum(&ui, &tel, false, &non_bg);
     CHECK(h_menu_top != h_menu_edit);
 
     ui.menu_editing = false;
     ui.menu_cursor = ATS_MENU_ROTATION;
-    ui.menu_scroll = 6u;
+    ui.menu_scroll = 7u;
     ui.rotate_180 = false;
     uint32_t h_rot_0 = render_full_frame_checksum(&ui, &tel, false, &non_bg);
     ui.rotate_180 = true;
@@ -665,7 +665,7 @@ static void test_nvs_prefs_serialization_and_safety(void)
     ats_mini_prefs_t prefs;
     ats_prefs_from_ui(&src, &prefs);
     CHECK(prefs.magic == ATS_PREFS_MAGIC);
-    CHECK(prefs.version == 2u);
+    CHECK(prefs.version == 3u);
     CHECK(prefs.version == ATS_PREFS_VERSION);
 
     /* Apply into fresh boot UI state */
@@ -741,6 +741,171 @@ static void test_nvs_prefs_serialization_and_safety(void)
     CHECK(clamped.lw_freq_khz == 153u);
     CHECK(clamped.bfo_hz == ATS_BFO_UI_MIN_HZ);
     CHECK(clamped.backlight_pct == 100u);
+}
+
+static void test_prefs_v2_migration_and_antcap(void)
+{
+    /* Legacy 20-byte v2 blob (BFO -21 Hz, rot 0) must load with antcap = AUTO */
+    ats_mini_prefs_v2_t v2;
+    memset(&v2, 0, sizeof(v2));
+    v2.magic = ATS_PREFS_MAGIC;
+    v2.version = ATS_PREFS_VERSION_V2;
+    v2.lw_freq_khz = 225u;
+    v2.bfo_hz = -21;
+    v2.mode = (uint8_t)ATS_MODE_ECZAS_SSB;
+    v2.volume = 10u;
+    v2.backlight_pct = 80u;
+    v2.crc32 = si4732_crc32((const uint8_t *)&v2, offsetof(ats_mini_prefs_v2_t, crc32));
+    ats_ui_state_t ui;
+    ats_ui_init(&ui);
+    ui.antcap = 1234u;
+    CHECK(ats_prefs_load_blob(&v2, sizeof(v2), &ui));
+    CHECK(ui.bfo_hz == -21 && ui.mode == ATS_MODE_ECZAS_SSB && ui.volume == 10u && !ui.rotate_180);
+    CHECK(ui.antcap == 0u);
+    v2.crc32 ^= 1u;
+    CHECK(!ats_prefs_load_blob(&v2, sizeof(v2), &ui));
+    CHECK(!ats_prefs_load_blob(&v2, 19u, &ui));
+
+    /* v3 round trip keeps a manual ANTCAP, clamps out-of-range values */
+    ats_ui_state_t src;
+    ats_ui_init(&src);
+    src.antcap = 2881u;
+    ats_mini_prefs_t p;
+    ats_prefs_from_ui(&src, &p);
+    CHECK(p.antcap == 2881u);
+    ats_ui_init(&ui);
+    CHECK(ats_prefs_load_blob(&p, sizeof(p), &ui) && ui.antcap == 2881u);
+    src.antcap = 9000u;
+    ats_prefs_from_ui(&src, &p);
+    CHECK(p.antcap == SI4732_ANTCAP_MAX);
+
+    /* ANTCAP bytes 4..5 of AM / SSB AM_TUNE_FREQ + AM_TUNE_STATUS READANTCAP */
+    uint8_t b[8];
+    CHECK(si4732_build_am_tune_freq_cap(b, 225u, 2881u) == 6u);
+    CHECK(b[0] == 0x40u && b[1] == 0x00u && b[4] == 0x0Bu && b[5] == 0x41u);
+    CHECK(si4732_build_ssb_tune_freq_cap(b, 224u, true, 7000u) == 6u);
+    CHECK(b[1] == 0x80u && b[3] == 224u && b[4] == 0x17u && b[5] == 0xFFu);
+    CHECK(si4732_build_am_tune_status(b, true) == 2u && b[0] == 0x42u && b[1] == 0x01u);
+    const uint8_t ts_resp[8] = {0x81u, 0x01u, 0x00u, 0xE0u, 50u, 2u, 0x0Bu, 0x70u};
+    si4732_tune_status_t ts;
+    CHECK(si4732_parse_tune_status(ts_resp, &ts));
+    CHECK(ts.valid && ts.freq_khz == 224u && ts.rssi_dbuv == 50u && ts.read_antcap == 2928u);
+    const uint8_t ts_err[8] = {0xC0u, 0, 0, 0, 0, 0, 0, 0};
+    CHECK(!si4732_parse_tune_status(ts_err, &ts));
+
+    /* MENU PROJEKTU: Auto-strojenie ant. click semantics */
+    ats_ui_init(&ui);
+    ui.view = ATS_VIEW_MENU;
+    ui.menu_cursor = ATS_MENU_ANT_TUNE;
+    CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_ANT_TUNE), "Auto-strojenie ant.") == 0);
+    (void)ats_ui_take_actions(&ui);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_ANT_TUNE);
+    ui.ant_tune_busy = true;
+    ui.antcap = 2881u;
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_ANT_TUNE); /* cancel */
+    ui.ant_tune_busy = false;
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_RADIO_APPLY);
+    CHECK(ui.antcap == 0u && ui.dirty_radio);
+
+    /* Telemetry exposes antcap / antcap_rd; worst case still fits the 320 B line */
+    ats_ui_telemetry_t tel;
+    memset(&tel, 0, sizeof(tel));
+    tel.antcap_read = 2928u;
+    char line[320];
+    ui.antcap = 6143u;
+    CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 60u);
+    CHECK(strstr(line, " antcap=6143 antcap_rd=2928 ") != NULL);
+    ui.bfo_hz = -16000;
+    ui.view = ATS_VIEW_ANTENNA;
+    ui.usb_mode = 3u;
+    tel.vbat_mv = 65535u;
+    tel.rssi_dbuv = 255u;
+    tel.snr_db = 255u;
+    tel.wifi_sync_rem_s = 65535u;
+    memset(tel.panel_name, 'X', sizeof(tel.panel_name) - 1u);
+    size_t n = ats_format_telemetry_line(line, sizeof(line) - 2u, &ui, &tel);
+    CHECK(n < sizeof(line) - 3u && strstr(line, "usb_mode=radio_time") != NULL);
+}
+
+/* Synthetic ferrite resonance (peak at ANTCAP 2900, ~50 dBµV) for the planner */
+static uint16_t ant_model_rssi_sum(uint16_t cap, uint16_t auto_cap)
+{
+    if (cap == 0u) {
+        cap = auto_cap;
+    }
+    int d = (int)cap - 2900;
+    if (d < 0) d = -d;
+    int r = 50 - d / 20;
+    if (r < 20) r = 20;
+    return (uint16_t)(r * (int)ATS_ANT_SAMPLES);
+}
+
+static uint16_t run_ant_plan(bool ssb, uint16_t auto_cap, uint16_t *pts)
+{
+    ats_ant_tune_t t;
+    ats_ant_tune_begin(&t, ssb);
+    uint16_t planned = t.total_pts;
+    uint16_t n = 0u;
+    while (!ats_ant_tune_feed(&t, ant_model_rssi_sum(t.cap, auto_cap), 0u)) {
+        CHECK(t.cap <= SI4732_ANTCAP_MAX);
+        CHECK(ats_ant_tune_progress_pct(&t) <= 99u);
+        if (++n > 200u) {
+            break;
+        }
+    }
+    CHECK(ats_ant_tune_progress_pct(&t) == 100u);
+    CHECK(t.done_pts == t.total_pts && t.total_pts == planned);
+    *pts = t.done_pts;
+    return t.result_cap;
+}
+
+static void test_ant_tune_planner(void)
+{
+    uint16_t pts = 0u;
+    /* AUTO already on the resonance (live SI4732: READANTCAP 2892..2928) -> AUTO kept */
+    CHECK(run_ant_plan(false, 2900u, &pts) == 0u);
+    CHECK(pts == 46u);
+    CHECK(run_ant_plan(true, 2890u, &pts) == 0u);
+    CHECK(pts == 26u);
+    /* AUTO lands far off-resonance -> best manual ANTCAP within one fine step */
+    uint16_t cap = run_ant_plan(false, 500u, &pts);
+    CHECK(cap >= 2900u - ATS_ANT_AM_FINE_STEP && cap <= 2900u + ATS_ANT_AM_FINE_STEP);
+    cap = run_ant_plan(true, 6000u, &pts);
+    CHECK(cap >= 2900u - ATS_ANT_SSB_FINE_STEP && cap <= 2900u + ATS_ANT_SSB_FINE_STEP);
+
+    /* Hysteresis: +0.5 dB is not enough, +1 dB is, equal RSSI needs +2 dB SNR */
+    ats_ant_tune_t t;
+    ats_ant_tune_begin(&t, false);
+    t.phase = ATS_ANT_PH_VERIFY;
+    t.best_cap = 1000u;
+    t.cap = 0u;
+    CHECK(!ats_ant_tune_feed(&t, 200u, 0u) && t.cap == 1000u);
+    CHECK(!ats_ant_tune_feed(&t, 202u, 0u) && t.cap == 0u);
+    CHECK(!ats_ant_tune_feed(&t, 200u, 0u));
+    CHECK(ats_ant_tune_feed(&t, 202u, 0u) && t.result_cap == 0u);
+    ats_ant_tune_begin(&t, false);
+    t.phase = ATS_ANT_PH_VERIFY;
+    t.best_cap = 1000u;
+    (void)ats_ant_tune_feed(&t, 200u, 0u);
+    (void)ats_ant_tune_feed(&t, 204u, 0u);
+    (void)ats_ant_tune_feed(&t, 200u, 0u);
+    CHECK(ats_ant_tune_feed(&t, 204u, 0u) && t.result_cap == 1000u);
+    ats_ant_tune_begin(&t, false);
+    t.phase = ATS_ANT_PH_VERIFY;
+    t.best_cap = 1000u;
+    (void)ats_ant_tune_feed(&t, 200u, 4u);
+    (void)ats_ant_tune_feed(&t, 200u, 12u);
+    (void)ats_ant_tune_feed(&t, 200u, 4u);
+    CHECK(ats_ant_tune_feed(&t, 200u, 12u) && t.result_cap == 1000u);
+
+    /* Diagnostic sweep ends exactly on hi, no verify phase */
+    ats_ant_tune_begin_sweep(&t, 1u, 6143u, 1024u);
+    CHECK(t.total_pts == 7u);
+    uint16_t last = 0u;
+    while (!ats_ant_tune_feed(&t, ant_model_rssi_sum(t.cap, 0u), 0u)) {
+        last = t.cap;
+    }
+    CHECK(last == 6143u && t.result_cap == 3073u);
 }
 
 static ats_sync_input_t sync_in(bool user_on, bool has_time, uint8_t hh_unused, uint8_t mm, uint8_t ss,
@@ -1031,6 +1196,8 @@ int main(void)
     test_hourly_sync_window_scheduler();
     test_sync_window_lcd_and_hostname();
     test_usb_mode_menu_and_overlay();
+    test_prefs_v2_migration_and_antcap();
+    test_ant_tune_planner();
     printf("test_ats_mini: ALL PASSED\n");
     return 0;
 }

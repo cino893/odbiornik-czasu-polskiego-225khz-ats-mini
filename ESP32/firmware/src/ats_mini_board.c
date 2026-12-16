@@ -28,6 +28,10 @@ static const char *TAG = "ats_board";
 #define PREFS_DEBOUNCE_MS  3000u
 /* LCD "ZMIANA TRYBU USB" / "TRYB BOOTLOADER..." notice + reply flush before restart. */
 #define USB_REBOOT_DELAY_MS 400u
+/* ANTCAP scan timing: ATS_ANT_{AM,SSB}_SETTLE_MS after AM_TUNE_FREQ + STC, then
+ * ATS_ANT_SAMPLES AM_RSQ_STATUS reads spaced ANT_SAMPLE_GAP_MS apart (non-blocking steps). */
+#define ANT_SAMPLE_GAP_MS   20u
+#define ANT_MAX_RSQ_ERRORS  5u
 
 static SemaphoreHandle_t s_lock;
 static ats_ui_state_t s_ui;
@@ -71,6 +75,40 @@ static bool s_prefs_dirty;
 static uint32_t s_prefs_dirty_since_ms;
 static ats_board_ctrl_req_t s_ctrl_req;
 
+typedef enum {
+    ANT_REQ_NONE = 0,
+    ANT_REQ_TUNE = 1,
+    ANT_REQ_TUNE_VERBOSE = 2,
+    ANT_REQ_SWEEP = 3,
+    ANT_REQ_CANCEL = 4
+} ant_req_t;
+
+/* CLI -> ats_ui_task ANTCAP scan request (guarded by s_lock) */
+static uint8_t s_ant_req;
+static uint16_t s_ant_sweep_lo;
+static uint16_t s_ant_sweep_hi;
+static uint16_t s_ant_sweep_step;
+static uint16_t s_ant_sweep_settle;
+
+/* ANTCAP scan executor state: lives on the ats_ui_task stack (0 B static RAM). */
+typedef struct {
+    ats_ant_tune_t plan;
+    bool active;
+    bool verbose;
+    bool tuned;
+    uint8_t samples;
+    uint8_t rsq_errors;
+    uint16_t rssi_sum;
+    uint16_t snr_sum;
+    uint16_t point_rd;
+    uint16_t auto_rd;
+    uint16_t freq;
+    uint16_t settle_ms;
+    ats_radio_mode_t mode;
+    uint32_t next_ms;
+    uint32_t start_ms;
+} ant_exec_t;
+
 static void prefs_mark_dirty_locked(void)
 {
     s_prefs_dirty = true;
@@ -83,17 +121,20 @@ static bool prefs_load_from_nvs(void)
     if (nvs_open(PREFS_NVS_NS, NVS_READONLY, &h) != ESP_OK) {
         return false;
     }
+    /* v3 blob (24 B) or legacy v2 blob (20 B -> antcap = AUTO, BFO/rotation kept) */
     ats_mini_prefs_t prefs;
-    size_t len = sizeof(prefs);
-    bool ok = (nvs_get_blob(h, PREFS_NVS_KEY, &prefs, &len) == ESP_OK) &&
-              (len == sizeof(prefs)) &&
-              ats_prefs_apply_to_ui(&prefs, &s_ui);
+    size_t len = 0u;
+    bool ok = (nvs_get_blob(h, PREFS_NVS_KEY, NULL, &len) == ESP_OK) &&
+              (len <= sizeof(prefs)) &&
+              (nvs_get_blob(h, PREFS_NVS_KEY, &prefs, &len) == ESP_OK) &&
+              ats_prefs_load_blob(&prefs, len, &s_ui);
     nvs_close(h);
     if (ok) {
-        ESP_LOGI(TAG, "Loaded NVS prefs (mode=%s freq=%u bfo=%d vol=%u spk=%d bl=%u rot=%u)",
+        ESP_LOGI(TAG, "Loaded NVS prefs v%u (mode=%s freq=%u bfo=%d vol=%u spk=%d bl=%u rot=%u antcap=%u)",
+                 len == sizeof(prefs) ? (unsigned)ATS_PREFS_VERSION : (unsigned)ATS_PREFS_VERSION_V2,
                  ats_mode_name(s_ui.mode), (unsigned)s_ui.lw_freq_khz, (int)s_ui.bfo_hz,
                  (unsigned)s_ui.volume, s_ui.speaker_on ? 1 : 0,
-                 (unsigned)s_ui.backlight_pct, s_ui.rotate_180 ? 180u : 0u);
+                 (unsigned)s_ui.backlight_pct, s_ui.rotate_180 ? 180u : 0u, (unsigned)s_ui.antcap);
     }
     return ok;
 }
@@ -110,9 +151,9 @@ static bool prefs_save_to_nvs(const ats_ui_state_t *ui)
               (nvs_commit(h) == ESP_OK);
     nvs_close(h);
     if (ok) {
-        ESP_LOGI(TAG, "Saved NVS prefs (vol=%u bfo=%d bl=%u rot=%u)",
+        ESP_LOGI(TAG, "Saved NVS prefs (vol=%u bfo=%d bl=%u rot=%u antcap=%u)",
                  (unsigned)prefs.volume, (int)prefs.bfo_hz,
-                 (unsigned)prefs.backlight_pct, prefs.rotate_180 ? 180u : 0u);
+                 (unsigned)prefs.backlight_pct, prefs.rotate_180 ? 180u : 0u, (unsigned)prefs.antcap);
     }
     return ok;
 }
@@ -497,7 +538,7 @@ void ats_mini_emit_telemetry(void)
 {
     ats_ui_state_t ui;
     ats_ui_telemetry_t tel;
-    char line[256];
+    char line[320];
     if (!s_lock) return;
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) != pdTRUE) return;
     ui = s_ui;
@@ -648,8 +689,10 @@ static void handle_cfg_reset_locked(void)
     bool keep_wifi = s_ui.wifi_on;
     bool keep_dnr = s_ui.dnr_on;
     bool keep_usb = s_ui.usb_audio_on;
+    bool keep_ant_busy = s_ui.ant_tune_busy;
     prefs_clear_nvs();
     ats_ui_init(&s_ui);
+    s_ui.ant_tune_busy = keep_ant_busy;
     if (s_patch_len > 0u) {
         s_ui.mode = ATS_MODE_ECZAS_SSB;
         s_ui.speaker_on = false;
@@ -663,6 +706,79 @@ static void handle_cfg_reset_locked(void)
     s_prefs_dirty = false;
     s_ui_redraw_req = true;
     (void)eczas_hal_diag_write_line("CFG ok reset\n");
+}
+
+static const char *skip_ws(const char *p)
+{
+    while (*p == ' ' || *p == '\t') {
+        ++p;
+    }
+    return p;
+}
+
+static void handle_antcap_cmd_locked(const char *arg)
+{
+    char msg[96];
+    arg = skip_ws(arg);
+    if (*arg == '\0' || *arg == '\r' || *arg == '\n') {
+        snprintf(msg, sizeof(msg), "ANTCAP antcap=%u rd=%u busy=%d\n", (unsigned)s_ui.antcap,
+                 (unsigned)s_tel.antcap_read, s_ui.ant_tune_busy ? 1 : 0);
+        (void)eczas_hal_diag_write_line(msg);
+        return;
+    }
+    if (s_ui.ant_tune_busy) {
+        (void)eczas_hal_diag_write_line("ERR ANTCAP busy (ANT STOP first)\n");
+        return;
+    }
+    long v = 0;
+    if (ci_prefix(arg, "AUTO")) {
+        v = 0;
+    } else {
+        char *end = NULL;
+        v = strtol(arg, &end, 10);
+        if (end == arg || (*end != '\0' && !isspace((unsigned char)*end)) ||
+            v < 0 || v > (long)SI4732_ANTCAP_MAX) {
+            (void)eczas_hal_diag_write_line("ERR ANTCAP range AUTO|0..6143\n");
+            return;
+        }
+    }
+    s_ui.antcap = (uint16_t)v;
+    s_ui.dirty_radio = true;
+    s_ui_redraw_req = true;
+    prefs_mark_dirty_locked();
+    snprintf(msg, sizeof(msg), "ANTCAP ok antcap=%u (%s)\n", (unsigned)s_ui.antcap,
+             s_ui.antcap == 0u ? "AUTO" : "manual");
+    (void)eczas_hal_diag_write_line(msg);
+}
+
+static void handle_ant_cmd_locked(const char *arg)
+{
+    char msg[96];
+    arg = skip_ws(arg);
+    if (ci_prefix(arg, "TUNE")) {
+        const char *opt = skip_ws(arg + 4);
+        s_ant_req = (toupper((unsigned char)*opt) == 'V') ? (uint8_t)ANT_REQ_TUNE_VERBOSE
+                                                           : (uint8_t)ANT_REQ_TUNE;
+    } else if (ci_prefix(arg, "STOP") || ci_prefix(arg, "CANCEL")) {
+        s_ant_req = (uint8_t)ANT_REQ_CANCEL;
+    } else if (ci_prefix(arg, "SWEEP")) {
+        unsigned lo = 0u, hi = 0u, step = 0u, settle = 0u; /* 0 = AM/SSB default */
+        int n = sscanf(arg + 5, "%u %u %u %u", &lo, &hi, &step, &settle);
+        if (n < 3 || lo < 1u || hi > SI4732_ANTCAP_MAX || lo > hi || step < 1u || settle > 5000u) {
+            (void)eczas_hal_diag_write_line("ERR ANT SWEEP <lo 1..6143> <hi> <step> [settle_ms]\n");
+            return;
+        }
+        s_ant_sweep_lo = (uint16_t)lo;
+        s_ant_sweep_hi = (uint16_t)hi;
+        s_ant_sweep_step = (uint16_t)step;
+        s_ant_sweep_settle = (uint16_t)settle;
+        s_ant_req = (uint8_t)ANT_REQ_SWEEP;
+    } else {
+        snprintf(msg, sizeof(msg), "ANT status busy=%d antcap=%u rd=%u pct=%u\n",
+                 s_ui.ant_tune_busy ? 1 : 0, (unsigned)s_ui.antcap,
+                 (unsigned)s_tel.antcap_read, (unsigned)s_tel.ant_tune_pct);
+        (void)eczas_hal_diag_write_line(msg);
+    }
 }
 
 int ats_mini_handle_cmd(const char *raw_line)
@@ -689,6 +805,14 @@ int ats_mini_handle_cmd(const char *raw_line)
         handled = 1;
     } else if (ci_prefix(raw_line, "ROT ")) {
         handle_rot_cmd_locked(raw_line + 4);
+        handled = 1;
+    } else if (ci_prefix(raw_line, "ANTCAP") &&
+               (raw_line[6] == '\0' || isspace((unsigned char)raw_line[6]))) {
+        handle_antcap_cmd_locked(raw_line + 6);
+        handled = 1;
+    } else if (ci_prefix(raw_line, "ANT") &&
+               (raw_line[3] == '\0' || isspace((unsigned char)raw_line[3]))) {
+        handle_ant_cmd_locked(raw_line + 3);
         handled = 1;
     } else if (ci_prefix(raw_line, "RADIO MODE ")) {
         const char *m = raw_line + 11;
@@ -797,6 +921,173 @@ int ats_mini_handle_cmd(const char *raw_line)
     return handled;
 }
 
+static void ant_set_progress(uint8_t pct)
+{
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        if (s_tel.ant_tune_pct != pct) {
+            s_tel.ant_tune_pct = pct;
+            s_ui_redraw_req = true;
+        }
+        xSemaphoreGive(s_lock);
+    }
+}
+
+static void ant_start(ant_exec_t *a, uint8_t req, const ats_ui_state_t *ui, uint16_t lo, uint16_t hi,
+                      uint16_t step, uint16_t settle_ms)
+{
+    char msg[128];
+    memset(a, 0, sizeof(*a));
+    if (!ats_si4732_is_ok()) {
+        (void)eczas_hal_diag_write_line("ERR ANT TUNE si4732_not_ready\n");
+        return;
+    }
+    bool ssb = ats_si4732_is_ssb_active();
+    if (req == (uint8_t)ANT_REQ_SWEEP) {
+        ats_ant_tune_begin_sweep(&a->plan, lo, hi, step);
+    } else {
+        ats_ant_tune_begin(&a->plan, ssb);
+    }
+    a->active = true;
+    a->verbose = (req != (uint8_t)ANT_REQ_TUNE);
+    a->settle_ms = (req == (uint8_t)ANT_REQ_SWEEP && settle_ms != 0u) ? settle_ms
+                   : (ssb ? (uint16_t)ATS_ANT_SSB_SETTLE_MS : (uint16_t)ATS_ANT_AM_SETTLE_MS);
+    a->mode = ui->mode;
+    a->freq = ats_ui_tuned_freq_khz(ui, ats_si4732_is_ssb_active());
+    a->start_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+    a->next_ms = a->start_ms;
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
+        s_ui.ant_tune_busy = true;
+        s_tel.ant_tune_pct = 0u;
+        s_tel.ant_res = (uint8_t)ATS_ANT_RES_NONE;
+        s_ui_redraw_req = true;
+        xSemaphoreGive(s_lock);
+    }
+    snprintf(msg, sizeof(msg), "ANT %s start mode=%s freq=%u %s pts=%u settle_ms=%u antcap=%u\n",
+             req == (uint8_t)ANT_REQ_SWEEP ? "SWEEP" : "TUNE", ats_mode_name(a->mode),
+             (unsigned)a->freq, ssb ? "ssb" : "am", (unsigned)a->plan.total_pts,
+             (unsigned)a->settle_ms, (unsigned)ui->antcap);
+    (void)eczas_hal_diag_write_line(msg);
+}
+
+static uint8_t avg_db(uint16_t sum, uint32_t n)
+{
+    return (uint8_t)((sum + n / 2u) / n);
+}
+
+static void ant_finish(ant_exec_t *a, ats_ant_result_t res)
+{
+    char msg[200];
+    uint32_t ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS) - a->start_ms;
+    bool sweep = a->plan.sweep_only;
+    uint16_t cap = a->plan.result_cap;
+    const uint32_t n1 = ATS_ANT_SAMPLES;
+    const uint32_t nv = ATS_ANT_SAMPLES * ATS_ANT_VERIFY_ROUNDS;
+    if (res == ATS_ANT_RES_NONE) {
+        res = (sweep || cap == 0u) ? ATS_ANT_RES_AUTO : ATS_ANT_RES_MANUAL;
+    }
+    a->active = false;
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
+        s_ui.ant_tune_busy = false;
+        s_tel.ant_tune_pct = 0u;
+        if (!sweep) {
+            if (res == ATS_ANT_RES_MANUAL || res == ATS_ANT_RES_AUTO) {
+                s_ui.antcap = (res == ATS_ANT_RES_MANUAL) ? cap : 0u;
+                prefs_mark_dirty_locked();
+            }
+            s_tel.ant_res = (uint8_t)res;
+            s_tel.ant_res_cap = (res == ATS_ANT_RES_MANUAL) ? cap : 0u;
+            s_tel.ant_res_rssi = avg_db(res == ATS_ANT_RES_MANUAL ? a->plan.v_best_rssi_sum
+                                                                  : a->plan.v_auto_rssi_sum, nv);
+            s_tel.ant_res_snr = avg_db(res == ATS_ANT_RES_MANUAL ? a->plan.v_best_snr_sum
+                                                                 : a->plan.v_auto_snr_sum, nv);
+            s_tel.ant_auto_rssi = avg_db(a->plan.v_auto_rssi_sum, nv);
+            s_tel.ant_auto_snr = avg_db(a->plan.v_auto_snr_sum, nv);
+        }
+        /* Re-tune to the chosen (or restored) ANTCAP through the normal apply path */
+        s_ui.dirty_radio = true;
+        s_ui_redraw_req = true;
+        xSemaphoreGive(s_lock);
+    }
+    if (res == ATS_ANT_RES_CANCEL || res == ATS_ANT_RES_FAIL) {
+        snprintf(msg, sizeof(msg), "ANT %s %s after %u/%u pts (%lu ms), previous antcap restored\n",
+                 sweep ? "SWEEP" : "TUNE", res == ATS_ANT_RES_FAIL ? "err si4732" : "cancelled",
+                 (unsigned)a->plan.done_pts, (unsigned)a->plan.total_pts, (unsigned long)ms);
+    } else if (sweep) {
+        snprintf(msg, sizeof(msg), "ANT SWEEP done best_antcap=%u rssi=%u snr=%u pts=%u ms=%lu\n",
+                 (unsigned)a->plan.best_cap, (unsigned)avg_db(a->plan.best_rssi_sum, n1),
+                 (unsigned)avg_db(a->plan.best_snr_sum, n1), (unsigned)a->plan.done_pts, (unsigned long)ms);
+    } else {
+        snprintf(msg, sizeof(msg),
+                 "ANT TUNE done best_antcap=%u rssi=%u snr=%u (auto_rssi=%u auto_snr=%u auto_rd=%u) "
+                 "-> %s%s%u pts=%u ms=%lu\n",
+                 (unsigned)a->plan.best_cap, (unsigned)avg_db(a->plan.v_best_rssi_sum, nv),
+                 (unsigned)avg_db(a->plan.v_best_snr_sum, nv), (unsigned)avg_db(a->plan.v_auto_rssi_sum, nv),
+                 (unsigned)avg_db(a->plan.v_auto_snr_sum, nv), (unsigned)a->auto_rd,
+                 res == ATS_ANT_RES_MANUAL ? "antcap=" : "AUTO kept",
+                 res == ATS_ANT_RES_MANUAL ? "" : " rd=",
+                 res == ATS_ANT_RES_MANUAL ? (unsigned)cap : (unsigned)a->auto_rd,
+                 (unsigned)a->plan.done_pts, (unsigned long)ms);
+    }
+    (void)eczas_hal_diag_write_line(msg);
+}
+
+/* One non-blocking scan step per ats_ui_task loop: tune a point, then sample. */
+static void ant_step(ant_exec_t *a)
+{
+    char msg[112];
+    uint32_t now = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+    if (!a->active || (int32_t)(now - a->next_ms) < 0) {
+        return;
+    }
+    if (!a->tuned) {
+        uint16_t rd = 0u;
+        if (ats_si4732_tune_antcap(a->plan.cap, &rd) != 0) {
+            ant_finish(a, ATS_ANT_RES_FAIL);
+            return;
+        }
+        a->point_rd = rd;
+        if (a->plan.cap == SI4732_ANTCAP_AUTO) {
+            a->auto_rd = rd;
+        }
+        a->tuned = true;
+        a->samples = 0u;
+        a->rssi_sum = 0u;
+        a->snr_sum = 0u;
+        a->next_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS) + a->settle_ms;
+        return;
+    }
+    si4732_rsq_t rsq;
+    if (!ats_si4732_poll_rsq(&rsq)) {
+        if (++a->rsq_errors >= ANT_MAX_RSQ_ERRORS) {
+            ant_finish(a, ATS_ANT_RES_FAIL);
+        } else {
+            a->next_ms = now + ANT_SAMPLE_GAP_MS;
+        }
+        return;
+    }
+    a->rsq_errors = 0u;
+    a->rssi_sum = (uint16_t)(a->rssi_sum + rsq.rssi_dbuv);
+    a->snr_sum = (uint16_t)(a->snr_sum + rsq.snr_db);
+    if (++a->samples < ATS_ANT_SAMPLES) {
+        a->next_ms = now + ANT_SAMPLE_GAP_MS;
+        return;
+    }
+    if (a->verbose) {
+        snprintf(msg, sizeof(msg), "ANT PT ph=%u cap=%u rd=%u rssi=%u.%02u snr=%u.%02u\n",
+                 (unsigned)a->plan.phase, (unsigned)a->plan.cap, (unsigned)a->point_rd,
+                 (unsigned)(a->rssi_sum / ATS_ANT_SAMPLES), (unsigned)((a->rssi_sum % ATS_ANT_SAMPLES) * 25u),
+                 (unsigned)(a->snr_sum / ATS_ANT_SAMPLES), (unsigned)((a->snr_sum % ATS_ANT_SAMPLES) * 25u));
+        (void)eczas_hal_diag_write_line(msg);
+    }
+    a->tuned = false;
+    a->next_ms = now;
+    if (ats_ant_tune_feed(&a->plan, a->rssi_sum, a->snr_sum)) {
+        ant_finish(a, ATS_ANT_RES_NONE);
+    } else {
+        ant_set_progress(ats_ant_tune_progress_pct(&a->plan));
+    }
+}
+
 static void ats_ui_task(void *arg)
 {
     (void)arg;
@@ -804,6 +1095,8 @@ static void ats_ui_task(void *arg)
     uint32_t last_rsq_ms = 0u;
     uint32_t last_bat_ms = 0u;
     uint32_t last_tel_ms = 0u;
+    ant_exec_t ant;
+    memset(&ant, 0, sizeof(ant));
 
     for (;;) {
         uint32_t now_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
@@ -821,6 +1114,8 @@ static void ats_ui_task(void *arg)
         bool do_save_prefs = false;
         bool do_patch_clear = false;
         bool do_bootloader = false;
+        uint8_t ant_req = (uint8_t)ANT_REQ_NONE;
+        uint16_t sweep_lo = 0u, sweep_hi = 0u, sweep_step = 0u, sweep_settle = 0u;
         int do_usb_mode = -1;
         uint8_t *commit_buf = NULL;
         size_t commit_len = 0u;
@@ -857,6 +1152,16 @@ static void ats_ui_task(void *arg)
             if ((acts & (uint32_t)ATS_ACT_BOOTLOADER) != 0u) {
                 do_bootloader = true;
             }
+            if ((acts & (uint32_t)ATS_ACT_ANT_TUNE) != 0u) {
+                ant_req = ant.active ? (uint8_t)ANT_REQ_CANCEL : (uint8_t)ANT_REQ_TUNE;
+            } else if (s_ant_req != (uint8_t)ANT_REQ_NONE) {
+                ant_req = s_ant_req;
+                sweep_lo = s_ant_sweep_lo;
+                sweep_hi = s_ant_sweep_hi;
+                sweep_step = s_ant_sweep_step;
+                sweep_settle = s_ant_sweep_settle;
+            }
+            s_ant_req = (uint8_t)ANT_REQ_NONE;
             /* Reboot pending (LCD, CLI, 1200 baud, patch auto-switch): show the notice */
             {
                 usb_dev_reboot_t rb = usb_dev_pending_reboot();
@@ -910,6 +1215,7 @@ static void ats_ui_task(void *arg)
             s_tel.si4732_ok = ats_si4732_is_ok();
             s_tel.ssb_active = ats_si4732_is_ssb_active();
             s_tel.patch_loaded = (s_patch_len > 0u);
+            s_tel.antcap_read = ats_si4732_read_antcap();
             ui_snap = s_ui;
             tel_snap = s_tel;
             xSemaphoreGive(s_lock);
@@ -990,9 +1296,30 @@ static void ats_ui_task(void *arg)
             free(commit_buf);
         }
 
+        if (ant_req == (uint8_t)ANT_REQ_CANCEL) {
+            if (ant.active) {
+                ant_finish(&ant, ATS_ANT_RES_CANCEL);
+            }
+        } else if (ant_req != (uint8_t)ANT_REQ_NONE) {
+            if (ant.active) {
+                (void)eczas_hal_diag_write_line("ERR ANT busy (ANT STOP cancels)\n");
+            } else {
+                ant_start(&ant, ant_req, &ui_snap, sweep_lo, sweep_hi, sweep_step, sweep_settle);
+            }
+        }
+        if (do_radio && ant.active) {
+            /* Mode/frequency change aborts the scan; volume/BFO/speaker keep the scan's ANTCAP */
+            if (ui_snap.mode != ant.mode ||
+                ats_ui_tuned_freq_khz(&ui_snap, ats_si4732_is_ssb_active()) != ant.freq) {
+                ant_finish(&ant, ATS_ANT_RES_CANCEL);
+            } else {
+                ui_snap.antcap = ats_si4732_applied_antcap();
+            }
+        }
         if (do_radio) {
             (void)apply_si4732_with_patch(&ui_snap, NULL, 0u);
         }
+        ant_step(&ant);
         if (do_bl) {
             ats_lcd_set_backlight(ui_snap.backlight_pct);
         }

@@ -24,6 +24,7 @@ extern "C" {
 #define SI4732_CMD_PATCH_ARGS    0x15u
 #define SI4732_CMD_PATCH_DATA    0x16u
 #define SI4732_CMD_AM_TUNE_FREQ  0x40u
+#define SI4732_CMD_AM_TUNE_STATUS 0x42u
 #define SI4732_CMD_AM_RSQ_STATUS 0x43u
 
 /* Status byte bits */
@@ -64,6 +65,12 @@ extern "C" {
 #define SI4732_BFO_MAX_HZ        (16000)
 #define SI4732_VOL_MAX           63u
 
+/* AM_TUNE_FREQ ARG4/ARG5 ANTCAP (AN332): 0 = automatic varactor selection,
+ * 1..6143 = manual front-end tuning capacitor (7 pF + 95 fF x ANTCAP). The SSB
+ * patch AM_TUNE_FREQ accepts the same field; AM_TUNE_STATUS reports READANTCAP. */
+#define SI4732_ANTCAP_AUTO       0u
+#define SI4732_ANTCAP_MAX        6143u
+
 /* Optional user-supplied SSB patch bounds (NEVER bundled in repository) */
 #define SI4732_PATCH_CHUNK_BYTES 8u
 #define SI4732_MAX_PATCH_BYTES   16384u
@@ -87,6 +94,15 @@ typedef struct {
     uint8_t snr_db;
 } si4732_rsq_t;
 
+typedef struct {
+    uint8_t status;
+    bool valid;
+    uint16_t freq_khz;
+    uint8_t rssi_dbuv;
+    uint8_t snr_db;
+    uint16_t read_antcap;    /* READANTCAP: varactor really in use (AUTO -> chip's choice) */
+} si4732_tune_status_t;
+
 /* Command builders (return number of bytes written to out[]) */
 size_t si4732_build_power_up_am(uint8_t out[3]);
 size_t si4732_build_power_up_ssb_patch(uint8_t out[3]);
@@ -98,6 +114,10 @@ size_t si4732_build_am_deemphasis(uint8_t out[6], uint16_t mode);
 size_t si4732_build_am_avc_max_gain(uint8_t out[6], uint16_t gain);
 size_t si4732_build_am_tune_freq(uint8_t out[6], uint16_t freq_khz);
 size_t si4732_build_ssb_tune_freq(uint8_t out[6], uint16_t freq_khz, bool upper_sideband);
+/* Same as above with ANTCAP (0 = AUTO, values above SI4732_ANTCAP_MAX are clamped) */
+size_t si4732_build_am_tune_freq_cap(uint8_t out[6], uint16_t freq_khz, uint16_t antcap);
+size_t si4732_build_ssb_tune_freq_cap(uint8_t out[6], uint16_t freq_khz, bool upper_sideband, uint16_t antcap);
+size_t si4732_build_am_tune_status(uint8_t out[2], bool intack);
 size_t si4732_build_ssb_bfo(uint8_t out[6], int16_t bfo_hz);
 size_t si4732_build_ssb_mode(uint8_t out[6], uint8_t bw_idx, bool avc_en, bool cutoff_en);
 size_t si4732_build_volume(uint8_t out[6], uint8_t vol_0_63);
@@ -108,6 +128,7 @@ size_t si4732_build_am_rsq_status(uint8_t out[2], bool clear_int);
 bool si4732_status_has_stc(uint8_t status);
 bool si4732_parse_rev(const uint8_t resp[9], si4732_rev_t *out);
 bool si4732_parse_rsq(const uint8_t resp[8], si4732_rsq_t *out);
+bool si4732_parse_tune_status(const uint8_t resp[8], si4732_tune_status_t *out);
 
 /* Optional user-supplied SSB patch helpers (CRC32 + structural validation + hex decoder) */
 uint32_t si4732_crc32(const uint8_t *data, size_t len);

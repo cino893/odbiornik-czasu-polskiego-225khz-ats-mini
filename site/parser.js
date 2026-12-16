@@ -541,6 +541,7 @@ function parseAudLine(line) {
  * Parsuje linię telemetrii ATS-Mini V4:
  *   ATS mode=eczas|am|lw freq=224 bfo=-11 rssi=42 snr=18 vol=42 spk=0
  *       vbat=4050 pct=85 patch=1 panel=ST7789 adc=28 wifi_pause=0 sync_win=0 sync_rem=0
+ *       antcap=0 antcap_rd=2928 (ANTCAP SI4732: 0 = AUTO, 1..6143 ręcznie; READANTCAP)
  *   (freq= to rzeczywiste strojenie SI4732: 224 kHz USB z aktywnym patchem SSB,
  *    225 kHz AM w trybie PCSK-225 bez działającego patcha; sync_win=1 oznacza
  *    okno nasłuchu czasu xx:57–xx:00, sync_rem= sekundy do wznowienia Wi-Fi)
@@ -598,6 +599,9 @@ export function parseAtsLine(line) {
     usbMode: USB_MODE_TOKENS.includes(kv.usb_mode) ? kv.usb_mode : null,
     syncWindow: kv.sync_win === '1',
     syncRemS: kv.sync_rem !== undefined ? Number.parseInt(kv.sync_rem, 10) || 0 : 0,
+    // SI4732 ANTCAP (0 = AUTO, 1..6143 ręcznie) + READANTCAP; null w starszym firmware
+    antCap: kv.antcap !== undefined ? Number.parseInt(kv.antcap, 10) : null,
+    antCapRead: kv.antcap_rd !== undefined ? Number.parseInt(kv.antcap_rd, 10) : null,
     raw: line,
   };
 }
