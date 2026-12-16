@@ -528,13 +528,13 @@ function renderLcd() {
 function screenHint() {
   switch (ui.view) {
     case VIEW.CLOCK:
-      return 'ZEGAR ATOMOWY • Obrót: głośność • Klik: Menu • Długi: następny ekran';
+      return 'ZEGAR ATOMOWY • Obrót: głośność • Klik: następny ekran • Długi: Menu';
     case VIEW.RADIO:
-      return 'PR JEDYNKA 225 kHz • Obrót: głośność • Klik: Menu • Długi: następny ekran';
+      return 'PR JEDYNKA 225 kHz • Obrót: głośność • Klik: następny ekran • Długi: Menu';
     case VIEW.ANTENNA:
       return ui.mode === MODE.LW_TUNE
-        ? 'STROJENIE ANTENY • Obrót: częstotliwość LW ±1 kHz • Klik: Menu • Długi: następny ekran'
-        : 'STROJENIE ANTENY • Obrót: BFO ±5 Hz (±100 Hz) • Klik: Menu • Długi: następny ekran';
+        ? 'STROJENIE ANTENY • Obrót: częstotliwość LW ±1 kHz • Klik: następny ekran • Długi: Menu'
+        : 'STROJENIE ANTENY • Obrót: BFO ±5 Hz (±100 Hz) • Klik: następny ekran • Długi: Menu';
     case VIEW.MENU:
       return ui.menu_editing
         ? `MENU PROJEKTU • EDYCJA ${focusLabel()}: obrót zmienia wartość • Klik: OK`

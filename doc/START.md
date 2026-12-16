@@ -40,14 +40,15 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
 *(Wymaga tylko `esptool`: `pip install esptool`. Jeśli bootloader nie startuje automatycznie, przytrzymaj `BOOT / GPIO0` podczas włączania radia. Na radiu z firmware `v2.2.0+` najpierw wybierz w `MENU PROJEKTU` **`Tryb wgrywania (BOOT)`** — radio zgłosi się jako `USB JTAG/serial debug unit` i dopiero ten port wybierz do wgrywania.)*
 
 ### Krok 3 — Szybka obsługa polskiego ekranu LCD, zakładki `PCSK-225` i enkodera
-- **Obrót pokrętłem na ekranie głównym (`Zegar Atomowy` / `PR Jedynka`):** płynna regulacja głośności (`0..63`); na ekranie **`Strojenie Anteny`** reguluje `BFO ±10 Hz` (lub `LW ±1 kHz`).
-- **Krótkie kliknięcie enkodera (`< 650 ms`):** otwiera polskie **`MENU PROJEKTU`** z dedykowaną **`Zakładką PCSK-225`** na górze — w środku znajdziesz podgląd sygnału `PCSK-225` oraz graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem:
+- **Obrót pokrętłem na ekranie głównym (`Zegar Atomowy` / `PR Jedynka`):** płynna regulacja głośności (`0..63`); na ekranie **`Strojenie Anteny`** reguluje `BFO ±5 Hz` (lub `LW ±1 kHz`).
+- **Krótkie kliknięcie enkodera (`< 650 ms`) na ekranie roboczym:** przełącza 3 ekrany robocze (**`Zegar Atomowy` → `PR Jedynka 225 kHz` → `Strojenie Anteny`**); w menu/zakładce wybiera pozycję lub przełącza checkbox.
+- **Długie przytrzymanie enkodera (`>= 650 ms`) na ekranie roboczym:** otwiera polskie **`MENU PROJEKTU`** z dedykowaną **`Zakładką PCSK-225`** na górze — w środku znajdziesz podgląd sygnału `PCSK-225` oraz graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem:
   - `[ ]` **`Serwer HTTP + Wi-Fi`** (domyślnie WYŁ — uruchamia Wi-Fi + panel WWW + `/radio.wav` + serwer czasu NTP Stratum 1, bezpiecznie pauzując/wznawiając `ADC2`),
   - `[ ]` **`Wycinanie szumów (DNR)`** (domyślnie WYŁ — filtr DSP),
   - `•` **`Tryb USB`** — `Monitor` (domyślny, dla Web Monitora), `Czas (NMEA)` (zegar dla `gpsd`/`chrony`/Meinberg NTP), `Radio (Audio)` (mikrofon USB 16 kHz) lub `Radio+Czas` (oba naraz); klik → obrót → klik zapisuje i restartuje USB, szczegóły w [`ATS_MINI.md`, punkt 6b](ATS_MINI.md#6b-tryby-usb-plug--play-tinyusb-linux--windows-bez-sterowników),
   - `[✓]` **`Głośnik wewnętrzny`** (`IO10`),
   - oraz ustawienia radia: `Tryb pracy` (`PCSK-225` / `Jedynka AM` / `Fale Długie`), `Głośność`, `Strojenie BFO`, `Częstotliwość LW`, `Jasność ekranu`.
-- **Długie przytrzymanie enkodera (`>= 650 ms`):** przełącza 3 ekrany robocze (**`Zegar Atomowy` → `PR Jedynka 225 kHz` → `Strojenie Anteny`**), a w menu/zakładce natychmiast wraca krok wstecz.
+- **Długie przytrzymanie w menu/zakładce:** natychmiast wraca krok wstecz (z `MENU PROJEKTU` na ostatni ekran roboczy).
 - **Patch SSB SI4732 (wymagany do działania zegara PCSK-225 (`224 kHz USB`)):**
   - Bez tego patcha **nie działa funkcja zegara PCSK-225** (działa wyłącznie zwykłe radio **Polskie Radio Jedynka 225 kHz AM**).
   - Pobierz plik **[`patch_full.h`](https://raw.githubusercontent.com/pu2clr/SI4735/700ca41a033bb93f5f9c4cca68d2746d627c8e8a/src/patch_full.h)** (`Ctrl+S`), a następnie w zakładce **[⚡ Wgrywanie](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/#flash)** w sekcji **Patch SSB SI4732** kliknij **„Połącz przez USB”** i przeciągnij pobrany plik na pole upuszczania — przeglądarka zapisze go do pamięci **NVS** (`ssb_patch`), a radio samo uruchomi zegar i przełączy się w Plug & Play **`Czas (NMEA)`**.

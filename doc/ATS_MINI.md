@@ -169,7 +169,7 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
    - Pasek górny: tryb (`PCSK-225` / `Jedynka AM` / `Fale Długie`), pigułka synchronizacji (`SYNCHR.` / `ODBIÓR` / `SZUKAM` / `Wi-Fi WŁ` / `NASŁUCH`), znacznik `Wi-Fi` (w oknie nasłuchu odliczanie `za 2:45`) i graficzna ikona baterii z procentami.
    - Centrum: wielki zegar `HH:MM:SS`, polski dzień tygodnia i data (`Poniedziałek 01.12.2026 CET/CEST`) oraz płynny pasek 60 sekund.
    - Pasek sygnału i sieci: na żywo `CNR (dB)` + `SI4732 RSSI / SNR` oraz linia sieci (`Serwer HTTP/Wi-Fi: WYŁ (Menu → włącz)` albo po włączeniu `HTTP/NTP: 192.168.x.x` + `Synchr. :57` / `AP: eczas-ats-mini-serwer  192.168.4.1`, a w oknie nasłuchu `NASŁUCH CZASU 225 kHz (Wi-Fi za 2:45)`).
-   - Stopka: szybki podgląd `Głośn.` i `BFO` oraz podpowiedź `Klik: Menu | Długi: Ekran`.
+   - Stopka: szybki podgląd `Głośn.` i `BFO` oraz podpowiedź `Klik:Ekran | Długi:Menu` (przy wyciszonym głośniku w `PCSK-225`: `Długi:Menu`).
 2. **Ekran 2 — `PR JEDYNKA 225 kHz` (Polskie Radio Jedynka AM i streaming):**
    - Duży odczyt stacji (`PR JEDYNKA  225 kHz AM` lub bieżąca częstotliwość LW), szeroki graficzny S-meter (`RSSI dBµV` + `SNR dB`) oraz 4 kafelki stanu (`Głośnik` + `Głośność`, `Odszumianie DNR`, `Tryb USB` — np. `Radio (Audio)`, `Serwer WWW/Radio` z adresem `http://<ip>/radio.wav`).
 3. **Ekran 3 — `STROJENIE ANTENY` (ustawianie pręta ferrytowego i test lutu `IO11`):**
@@ -191,8 +191,8 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
 
 | Gdzie jesteś | Obrót pokrętłem | Krótkie kliknięcie (`< 650 ms`) | Długie przytrzymanie (`>= 650 ms`) |
 | --- | --- | --- | --- |
-| **Ekrany 1–2** (`Zegar`, `PR Jedynka`) | Szybka regulacja **Głośności** (`0..63`) | Otwiera **`MENU PROJEKTU`** | Przełącza ekran (`Zegar → Jedynka → Antena → Zegar`) |
-| **Ekran 3** (`Strojenie Anteny`) | Szybkie **BFO `±5 Hz` (zakres `±100 Hz`)** *(lub `LW ±1 kHz` w trybie LW)* | Otwiera **`MENU PROJEKTU`** | Przełącza ekran (`Antena → Zegar`) |
+| **Ekrany 1–2** (`Zegar`, `PR Jedynka`) | Szybka regulacja **Głośności** (`0..63`) | Przełącza ekran (`Zegar → Jedynka → Antena → Zegar`) | Otwiera **`MENU PROJEKTU`** |
+| **Ekran 3** (`Strojenie Anteny`) | Szybkie **BFO `±5 Hz` (zakres `±100 Hz`)** *(lub `LW ±1 kHz` w trybie LW)* | Przełącza ekran (`Antena → Zegar`) | Otwiera **`MENU PROJEKTU`** |
 | **`MENU PROJEKTU`** | Przewija listę *(lub zmienia wartość / `Tryb USB` w trybie edycji)* | Otwiera **`Zakładkę PCSK-225`**, przełącza checkbox `[✓]`/`[ ]`, wchodzi w edycję liczby lub `Tryb USB` (drugi klik zapisuje), uruchamia `Tryb wgrywania (BOOT)` | Natychmiast wraca na poprzedni ekran (anuluje edycję) |
 | **`ZAKŁADKA PCSK-225`** | Przewija checkboxy i skróty widoków *(lub wybiera `Tryb USB` w trakcie edycji)* | Natychmiast zaznacza/odznacza checkbox `[✓]`/`[ ]`, edytuje/zapisuje `Tryb USB` lub przechodzi do widoku | Wraca do **`MENU PROJEKTU`** |
 

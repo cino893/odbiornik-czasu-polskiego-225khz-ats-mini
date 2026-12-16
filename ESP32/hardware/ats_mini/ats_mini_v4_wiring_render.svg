@@ -311,7 +311,7 @@
   <text x="1496" y="1302" fill="#94a3b8" font-family="Segoe UI, Arial, sans-serif" font-size="18">10×140 mm (L ≈ 400 µH) równolegle z 1,2 nF (NP0/C0G) i podłącz do SMA (prostopadle do Solca Kuj.).</text>
 
   <text x="1468" y="1344" fill="#f8fafc" font-family="Segoe UI, Arial, sans-serif" font-size="21" font-weight="700">4. Wgraj firmware i zweryfikuj poziom ADC na ekranie LCD</text>
-  <text x="1496" y="1372" fill="#7dd3fc" font-family="Segoe UI, Arial, sans-serif" font-size="18">Przytrzymaj przycisk enkodera &gt;0,8 s → ekran diagnostyki pokaże ADC RMS oraz RSSI/SNR z SI4732.</text>
+  <text x="1496" y="1372" fill="#7dd3fc" font-family="Segoe UI, Arial, sans-serif" font-size="18">Krótko klikaj enkoder (Zegar → Jedynka → Antena) → ekran Strojenie Anteny pokaże ADC IO11 i RSSI/SNR.</text>
 
   <rect x="1468" y="1400" width="856" height="40" rx="8" fill="#1e293b"/>
   <text x="1896" y="1427" text-anchor="middle" fill="#cbd5e1" font-family="Consolas, monospace" font-size="17">

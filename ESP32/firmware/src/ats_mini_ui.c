@@ -392,15 +392,15 @@ uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev)
         return act;
     }
 
-    /* Live screens 1..3: Short click opens MENU PROJEKTU; Long press cycles live screens */
+    /* Live screens 1..3: Short click cycles live screens; Long press opens MENU PROJEKTU */
     if (ev == ATS_BTN_SHORT) {
+        ui->view = (ats_screen_view_t)(((int)ui->view + 1) % ATS_VIEW_LIVE_COUNT);
+        ui->prev_view = ui->view;
+    } else if (ev == ATS_BTN_LONG) {
         ui->prev_view = ui->view;
         ui->view = ATS_VIEW_MENU;
         ui->menu_editing = false;
         clamp_scroll(ui->menu_cursor, &ui->menu_scroll, ATS_MENU_VISIBLE_ROWS, ATS_MENU_COUNT);
-    } else if (ev == ATS_BTN_LONG) {
-        ui->view = (ats_screen_view_t)(((int)ui->view + 1) % ATS_VIEW_LIVE_COUNT);
-        ui->prev_view = ui->view;
     }
     return act;
 }

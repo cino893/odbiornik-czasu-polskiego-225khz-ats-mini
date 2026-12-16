@@ -745,14 +745,15 @@ export function uiButton(ui, ev) {
     return act;
   }
 
+  // Live screens 1..3: short click cycles live screens; long press opens MENU PROJEKTU
   if (ev === BTN.SHORT) {
+    ui.view = (ui.view + 1) % VIEW.LIVE_COUNT;
+    ui.prev_view = ui.view;
+  } else if (ev === BTN.LONG) {
     ui.prev_view = ui.view;
     ui.view = VIEW.MENU;
     ui.menu_editing = false;
     ui.menu_scroll = clampScroll(ui.menu_cursor, ui.menu_scroll, ATS_MENU_VISIBLE_ROWS, MENU.COUNT);
-  } else if (ev === BTN.LONG) {
-    ui.view = (ui.view + 1) % VIEW.LIVE_COUNT;
-    ui.prev_view = ui.view;
   }
   return act;
 }
@@ -1409,23 +1410,23 @@ function renderClockScreen(ctx, ui, tel) {
   if (ui.mode === MODE.ECZAS_SSB && tel.ssb_active && !ui.speaker_on) {
     line = snprintf(64, 'Poziom ADC stały (58) | Głośnik: WYŁ');
     drawText(ctx, 8, 152, line, 1, COL.TEXT);
-    drawTextRight(ctx, 314, 152, 'Klik:Menu', 1, COL.CYAN);
+    drawTextRight(ctx, 314, 152, 'Długi:Menu', 1, COL.CYAN);
   } else if (ui.mode === MODE.ECZAS_SSB && tel.ssb_active) {
     line = snprintf(64, 'Głośn: %2u | BFO: %+d Hz', ui.volume, ui.bfo_hz);
     drawText(ctx, 8, 152, line, 1, COL.TEXT);
-    drawTextRight(ctx, 314, 152, 'Klik:Menu | Długi:Ekran', 1, COL.CYAN);
+    drawTextRight(ctx, 314, 152, 'Klik:Ekran | Długi:Menu', 1, COL.CYAN);
   } else if (ui.mode === MODE.ECZAS_SSB) {
     line = snprintf(64, 'Głośn: %2u | %u kHz AM', ui.volume, tunedFreqKhz(ui, false));
     drawText(ctx, 8, 152, line, 1, COL.TEXT);
-    drawTextRight(ctx, 314, 152, 'Klik:Menu | Długi:Ekran', 1, COL.CYAN);
+    drawTextRight(ctx, 314, 152, 'Klik:Ekran | Długi:Menu', 1, COL.CYAN);
   } else if (ui.mode === MODE.LW_TUNE) {
     line = snprintf(64, 'Głośn: %2u | %u kHz', ui.volume, ui.lw_freq_khz);
     drawText(ctx, 8, 152, line, 1, COL.TEXT);
-    drawTextRight(ctx, 314, 152, 'Klik:Menu | Długi:Ekran', 1, COL.CYAN);
+    drawTextRight(ctx, 314, 152, 'Klik:Ekran | Długi:Menu', 1, COL.CYAN);
   } else {
     line = snprintf(64, 'Głośn: %2u | BFO: %+d Hz', ui.volume, ui.bfo_hz);
     drawText(ctx, 8, 152, line, 1, COL.TEXT);
-    drawTextRight(ctx, 314, 152, 'Klik:Menu | Długi:Ekran', 1, COL.CYAN);
+    drawTextRight(ctx, 314, 152, 'Klik:Ekran | Długi:Menu', 1, COL.CYAN);
   }
 }
 
@@ -1491,7 +1492,7 @@ function renderRadioScreen(ctx, ui, tel) {
   renderFooterBar(ctx);
   line = snprintf(64, 'Obrót: Głośność %u/63', ui.volume);
   drawText(ctx, 8, 152, line, 1, COL.TEXT);
-  drawTextRight(ctx, 314, 152, 'Klik:Menu | Długi:Ekran', 1, COL.CYAN);
+  drawTextRight(ctx, 314, 152, 'Klik:Ekran | Długi:Menu', 1, COL.CYAN);
 }
 
 function renderAntennaScreen(ctx, ui, tel) {
@@ -1559,7 +1560,7 @@ function renderAntennaScreen(ctx, ui, tel) {
     line = snprintf(64, 'Obrót: BFO %+d Hz (±%d)', ui.bfo_hz, ATS_BFO_UI_STEP_HZ);
   }
   drawText(ctx, 8, 152, line, 1, COL.AMBER);
-  drawTextRight(ctx, 314, 152, 'Klik:Menu | Długi:Ekran', 1, COL.CYAN);
+  drawTextRight(ctx, 314, 152, 'Klik:Ekran | Długi:Menu', 1, COL.CYAN);
 }
 
 function drawScrollbar(ctx, y, h, scroll, visible, total) {

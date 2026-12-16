@@ -236,26 +236,36 @@ test('boot defaults match ats_ui_init()', () => {
   assert.equal(uiTakeActions(ui), 0);
 });
 
-test('short press opens MENU PROJEKTU, long press cycles live screens / goes back', () => {
+test('short press cycles live screens, long press opens MENU PROJEKTU / goes back', () => {
   const ui = createSimState();
-  assert.equal(uiStep(ui, 0, BTN.LONG), 0);
+  assert.equal(uiStep(ui, 0, BTN.SHORT), 0);
   assert.equal(ui.view, VIEW.RADIO);
-  uiStep(ui, 0, BTN.LONG);
-  assert.equal(ui.view, VIEW.ANTENNA);
   uiStep(ui, 0, BTN.SHORT);
+  assert.equal(ui.view, VIEW.ANTENNA);
+  uiStep(ui, 0, BTN.LONG);
   assert.equal(ui.view, VIEW.MENU);
   assert.equal(ui.prev_view, VIEW.ANTENNA);
+  assert.equal(ui.menu_editing, false);
+  uiStep(ui, 0, BTN.SHORT);
+  assert.equal(ui.view, VIEW.ECZAS_TAB, 'short press in menu still selects the item');
+  uiStep(ui, 0, BTN.LONG);
+  assert.equal(ui.view, VIEW.MENU, 'long press in tab returns to menu');
   uiStep(ui, 0, BTN.LONG);
   assert.equal(ui.view, VIEW.ANTENNA, 'long press in menu returns to previous live screen');
-  uiStep(ui, 0, BTN.LONG);
+  uiStep(ui, 0, BTN.SHORT);
   assert.equal(ui.view, VIEW.CLOCK, 'live screens wrap around');
+  const w = (t) => sim.fontMeasurePx(t, 1);
+  assert.ok(8 + w('Poziom ADC stały (58) | Głośnik: WYŁ') + 6 <= 314 - w('Długi:Menu'), 'speaker-off footer hint fits');
+  for (const t of ['Głośn: 63 | BFO: -200 Hz', 'Głośn: 63 | 279 kHz AM', 'Obrót: Głośność 63/63', 'Obrót: BFO -200 Hz (±5)']) {
+    assert.ok(8 + w(t) + 6 <= 314 - w('Klik:Ekran | Długi:Menu'), `live footer hint fits: ${t}`);
+  }
   assert.equal(uiStep(ui, 3), ACT.RADIO_APPLY);
   assert.equal(ui.volume, 51, 'rotation on live screen = volume ±2');
 });
 
 test('menu scroll, numeric edit bounds and checkbox toggles', () => {
   const ui = createSimState();
-  uiStep(ui, 0, BTN.SHORT);
+  uiStep(ui, 0, BTN.LONG);
   for (let i = 0; i < 20; i++) uiRotate(ui, 1);
   assert.equal(ui.menu_cursor, MENU.BACK);
   assert.equal(ui.menu_scroll, MENU.COUNT - sim.ATS_MENU_VISIBLE_ROWS);
@@ -339,7 +349,7 @@ test('menu scroll, numeric edit bounds and checkbox toggles', () => {
 
 test('Auto-strojenie ant.: click = scan / cancel / back to AUTO; LCD texts fit; telemetry antcap fields', () => {
   const ui = createSimState();
-  uiStep(ui, 0, BTN.SHORT);
+  uiStep(ui, 0, BTN.LONG);
   for (let i = 0; i < MENU.ANT_TUNE; i++) uiRotate(ui, 1);
   assert.equal(sim.menuItemLabelPl(ui.menu_cursor), 'Auto-strojenie ant.');
   uiTakeActions(ui);
@@ -385,7 +395,7 @@ test('antenna screen rotation tunes BFO ±100 Hz (or LW kHz in LW mode)', () => 
 
 test('Zakładka PCSK-225: scroll, checkbox toggles, quick views and back', () => {
   const ui = createSimState();
-  uiStep(ui, 0, BTN.SHORT);
+  uiStep(ui, 0, BTN.LONG);
   uiStep(ui, 0, BTN.SHORT);
   assert.equal(ui.view, VIEW.ECZAS_TAB);
   assert.equal(uiStep(ui, 0, BTN.SHORT), ACT.WIFI_TOGGLE);
@@ -404,11 +414,11 @@ test('Zakładka PCSK-225: scroll, checkbox toggles, quick views and back', () =>
   uiStep(ui, -1, BTN.SHORT);
   assert.equal(ui.view, VIEW.ANTENNA, 'quick view: Strojenie Anteny');
   assert.equal(ui.prev_view, VIEW.ANTENNA);
-  uiStep(ui, 0, BTN.SHORT);
+  uiStep(ui, 0, BTN.LONG);
   uiStep(ui, 0, BTN.SHORT);
   uiStep(ui, -1, BTN.SHORT);
   assert.equal(ui.view, VIEW.CLOCK, 'quick view: Zegar Atomowy');
-  uiStep(ui, 0, BTN.SHORT);
+  uiStep(ui, 0, BTN.LONG);
   uiStep(ui, 0, BTN.SHORT);
   uiStep(ui, 0, BTN.LONG);
   assert.equal(ui.view, VIEW.MENU, 'long press in tab returns to menu');
@@ -656,57 +666,57 @@ const PARITY_SCENARIOS = [
     tel: { wifi_paused_adc: true, patch_loaded: false, ssb_active: false, f_if_hz: 988.75, panel_name: 'ST7789-HG-VERY-LONG-NAME' },
   }),
   sc('antenna_lw_mode_auto_panel', { ui: { view: VIEW.ANTENNA, mode: MODE.LW_TUNE, lw_freq_khz: 153 }, tel: { panel_name: '', cnr_db: 19.95 } }),
-  sc('menu_from_clock', { ops: [SHORT] }),
-  sc('menu_mode_no_patch', { ui: { mode: MODE.ECZAS_SSB }, tel: { patch_loaded: false, ssb_active: false }, ops: [SHORT, rot(1)] }),
-  sc('menu_mode_eczas_patch', { ui: { mode: MODE.ECZAS_SSB }, ops: [SHORT, rot(1)] }),
-  sc('menu_checkbox_toggles', { ops: [SHORT, rot(1), rot(1), SHORT, rot(1), SHORT, rot(1), SHORT, rot(1), SHORT] }),
-  sc('menu_editing_volume_max', { ops: [SHORT, ...rots(6), SHORT, ...rots(40)] }),
-  sc('menu_editing_bfo_negative', { ops: [SHORT, ...rots(7), SHORT, ...rots(30, -1)] }),
-  sc('menu_editing_lw_freq', { ops: [SHORT, ...rots(9), SHORT, ...rots(3, -1)] }),
-  sc('menu_editing_backlight_min', { ops: [SHORT, ...rots(10), SHORT, ...rots(12, -1)] }),
-  sc('menu_rotation_encoder_toggled', { ops: [SHORT, ...rots(11), SHORT, rot(1), SHORT] }),
+  sc('menu_from_clock', { ops: [LONG] }),
+  sc('menu_mode_no_patch', { ui: { mode: MODE.ECZAS_SSB }, tel: { patch_loaded: false, ssb_active: false }, ops: [LONG, rot(1)] }),
+  sc('menu_mode_eczas_patch', { ui: { mode: MODE.ECZAS_SSB }, ops: [LONG, rot(1)] }),
+  sc('menu_checkbox_toggles', { ops: [LONG, rot(1), rot(1), SHORT, rot(1), SHORT, rot(1), SHORT, rot(1), SHORT] }),
+  sc('menu_editing_volume_max', { ops: [LONG, ...rots(6), SHORT, ...rots(40)] }),
+  sc('menu_editing_bfo_negative', { ops: [LONG, ...rots(7), SHORT, ...rots(30, -1)] }),
+  sc('menu_editing_lw_freq', { ops: [LONG, ...rots(9), SHORT, ...rots(3, -1)] }),
+  sc('menu_editing_backlight_min', { ops: [LONG, ...rots(10), SHORT, ...rots(12, -1)] }),
+  sc('menu_rotation_encoder_toggled', { ops: [LONG, ...rots(11), SHORT, rot(1), SHORT] }),
   // Auto-strojenie ant. (ANTCAP scan): AUTO, live scan, results, manual -> AUTO click
-  sc('menu_ant_tune_auto_rd', { ui: { mode: MODE.ECZAS_SSB }, tel: { antcap_read: 2928 }, ops: [SHORT, ...rots(8)] }),
-  sc('menu_ant_tune_start_click', { ui: { mode: MODE.ECZAS_SSB }, ops: [SHORT, ...rots(8), SHORT] }),
+  sc('menu_ant_tune_auto_rd', { ui: { mode: MODE.ECZAS_SSB }, tel: { antcap_read: 2928 }, ops: [LONG, ...rots(8)] }),
+  sc('menu_ant_tune_start_click', { ui: { mode: MODE.ECZAS_SSB }, ops: [LONG, ...rots(8), SHORT] }),
   sc('menu_ant_tune_scanning', {
     ui: { mode: MODE.ECZAS_SSB, ant_tune_busy: true }, tel: { ant_tune_pct: 42, antcap_read: 2561, rssi_dbuv: 49 },
-    ops: [SHORT, ...rots(8)],
+    ops: [LONG, ...rots(8)],
   }),
-  sc('menu_ant_tune_cancel_click', { ui: { ant_tune_busy: true, antcap: 2881 }, ops: [SHORT, ...rots(8), SHORT] }),
+  sc('menu_ant_tune_cancel_click', { ui: { ant_tune_busy: true, antcap: 2881 }, ops: [LONG, ...rots(8), SHORT] }),
   sc('menu_ant_tune_result_manual', {
     ui: { antcap: 2881 },
     tel: { ant_res: sim.ANT_RES.MANUAL, ant_res_cap: 2881, ant_res_rssi: 51, ant_res_snr: 3, ant_auto_rssi: 22, ant_auto_snr: 0, antcap_read: 2881 },
-    ops: [SHORT, ...rots(8)],
+    ops: [LONG, ...rots(8)],
   }),
   sc('menu_ant_tune_result_auto', {
     tel: { ant_res: sim.ANT_RES.AUTO, ant_auto_rssi: 50, ant_auto_snr: 0, antcap_read: 2892 },
-    ops: [SHORT, ...rots(8)],
+    ops: [LONG, ...rots(8)],
   }),
   sc('menu_ant_tune_manual_back_to_auto', {
-    ui: { antcap: 2881 }, tel: { ant_res: sim.ANT_RES.MANUAL, ant_res_cap: 2881 }, ops: [SHORT, ...rots(8), SHORT],
+    ui: { antcap: 2881 }, tel: { ant_res: sim.ANT_RES.MANUAL, ant_res_cap: 2881 }, ops: [LONG, ...rots(8), SHORT],
   }),
-  sc('menu_ant_tune_manual_hint', { ui: { antcap: 1500, wifi_on: true }, ops: [SHORT, ...rots(8)] }),
-  sc('menu_ant_tune_cancelled', { tel: { ant_res: sim.ANT_RES.CANCEL }, ops: [SHORT, ...rots(7), rot(1)] }),
-  sc('menu_ant_tune_failed', { tel: { ant_res: sim.ANT_RES.FAIL, antcap_read: 0 }, ops: [SHORT, ...rots(9), rot(-1)] }),
-  sc('menu_scrolled_back_item', { ops: [SHORT, ...rots(20)] }),
-  sc('menu_footer_wifi_connected', { ui: { wifi_on: true }, tel: { wifi_state: WIFI.CONNECTED, wifi_ip: '192.168.1.42' }, ops: [SHORT, ...rots(3)] }),
-  sc('menu_footer_wifi_ap', { tel: { wifi_state: WIFI.AP, wifi_ssid: sim.ATS_DEFAULT_HOSTNAME, wifi_ip: '192.168.4.1' }, ops: [SHORT] }),
-  sc('menu_back_to_antenna', { ops: [LONG, LONG, SHORT, ...rots(20), SHORT] }),
-  sc('menu_long_press_back', { ops: [LONG, SHORT, rot(2), LONG] }),
-  sc('eczas_tab_open', { ui: { mode: MODE.ECZAS_SSB, speaker_on: false }, ops: [SHORT, SHORT] }),
+  sc('menu_ant_tune_manual_hint', { ui: { antcap: 1500, wifi_on: true }, ops: [LONG, ...rots(8)] }),
+  sc('menu_ant_tune_cancelled', { tel: { ant_res: sim.ANT_RES.CANCEL }, ops: [LONG, ...rots(7), rot(1)] }),
+  sc('menu_ant_tune_failed', { tel: { ant_res: sim.ANT_RES.FAIL, antcap_read: 0 }, ops: [LONG, ...rots(9), rot(-1)] }),
+  sc('menu_scrolled_back_item', { ops: [LONG, ...rots(20)] }),
+  sc('menu_footer_wifi_connected', { ui: { wifi_on: true }, tel: { wifi_state: WIFI.CONNECTED, wifi_ip: '192.168.1.42' }, ops: [LONG, ...rots(3)] }),
+  sc('menu_footer_wifi_ap', { tel: { wifi_state: WIFI.AP, wifi_ssid: sim.ATS_DEFAULT_HOSTNAME, wifi_ip: '192.168.4.1' }, ops: [LONG] }),
+  sc('menu_back_to_antenna', { ops: [SHORT, SHORT, LONG, ...rots(20), SHORT] }),
+  sc('menu_long_press_back', { ops: [SHORT, LONG, rot(2), LONG] }),
+  sc('eczas_tab_open', { ui: { mode: MODE.ECZAS_SSB, speaker_on: false }, ops: [LONG, SHORT] }),
   sc('eczas_tab_all_checkboxes_on', {
     ui: { mode: MODE.ECZAS_SSB, speaker_on: false },
     tel: { wifi_state: WIFI.CONNECTED, wifi_ip: '192.168.1.42', wifi_paused_adc: true },
-    ops: [SHORT, SHORT, SHORT, rot(1), SHORT, rot(1), SHORT, rot(1), SHORT],
+    ops: [LONG, SHORT, SHORT, rot(1), SHORT, rot(1), SHORT, rot(1), SHORT],
   }),
-  sc('eczas_tab_scrolled_bottom', { tel: { has_time: false, cnr_db: 9.95, adc_rms_pct: 7 }, ops: [SHORT, SHORT, ...rots(10)] }),
-  sc('eczas_tab_quick_antenna', { ops: [SHORT, SHORT, ...rots(5), SHORT] }),
-  sc('eczas_tab_long_to_menu', { ops: [SHORT, SHORT, rot(2), LONG] }),
-  sc('live_cycle_radio', { ops: [LONG] }),
-  sc('live_cycle_antenna', { ops: [LONG, LONG, rot(-3)] }),
-  sc('live_cycle_wrap_clock_volume', { ops: [LONG, LONG, LONG, ...rots(5, -1)] }),
+  sc('eczas_tab_scrolled_bottom', { tel: { has_time: false, cnr_db: 9.95, adc_rms_pct: 7 }, ops: [LONG, SHORT, ...rots(10)] }),
+  sc('eczas_tab_quick_antenna', { ops: [LONG, SHORT, ...rots(5), SHORT] }),
+  sc('eczas_tab_long_to_menu', { ops: [LONG, SHORT, rot(2), LONG] }),
+  sc('live_cycle_radio', { ops: [SHORT] }),
+  sc('live_cycle_antenna', { ops: [SHORT, SHORT, rot(-3)] }),
+  sc('live_cycle_wrap_clock_volume', { ops: [SHORT, SHORT, SHORT, ...rots(5, -1)] }),
   sc('rotate_180_flag', { ui: { rotate_180: true, backlight_pct: 30, enc_half_step: true } }),
-  sc('menu_after_take_actions', { ops: [['take'], SHORT, ...rots(6), SHORT, rot(1)] }),
+  sc('menu_after_take_actions', { ops: [['take'], LONG, ...rots(6), SHORT, rot(1)] }),
   // xx:57 time-listen window: Wi-Fi paused, ADC2 (IO11) live, countdown to Wi-Fi resume
   sc('clock_sync_window_listen', {
     ui: { mode: MODE.ECZAS_SSB, wifi_on: true },
@@ -731,12 +741,12 @@ const PARITY_SCENARIOS = [
   sc('eczas_tab_sync_window', {
     ui: { mode: MODE.ECZAS_SSB, wifi_on: true, speaker_on: false },
     tel: { ...SYNC_WIN, minute: 57, second: 15, wifi_sync_rem_s: 165 },
-    ops: [SHORT, SHORT],
+    ops: [LONG, SHORT],
   }),
   sc('menu_footer_sync_window', {
     ui: { wifi_on: true },
     tel: { ...SYNC_WIN, wifi_sync_rem_s: 100 },
-    ops: [SHORT, ...rots(2)],
+    ops: [LONG, ...rots(2)],
   }),
   // Wi-Fi running: "Synchr. :57" hint (shown only when it fits without overlap)
   sc('clock_wifi_synchr57_hint', {
@@ -750,7 +760,7 @@ const PARITY_SCENARIOS = [
   sc('eczas_tab_synchr57_hint', {
     ui: { mode: MODE.ECZAS_SSB, wifi_on: true, speaker_on: false },
     tel: { wifi_paused_adc: true, wifi_state: WIFI.CONNECTED, wifi_ip: '192.168.1.42', wifi_sync_auto: true },
-    ops: [SHORT, SHORT],
+    ops: [LONG, SHORT],
   }),
   // SoftAP: default network name eczas-ats-mini-serwer
   sc('clock_ap_hostname_hint_hidden', {
@@ -760,21 +770,21 @@ const PARITY_SCENARIOS = [
   sc('eczas_tab_ap_hostname', {
     ui: { mode: MODE.ECZAS_SSB, wifi_on: true },
     tel: { wifi_paused_adc: true, wifi_state: WIFI.AP, wifi_ssid: '', wifi_ip: '', wifi_sync_auto: true },
-    ops: [SHORT, SHORT],
+    ops: [LONG, SHORT],
   }),
   // TinyUSB Plug-and-Play USB modes: Tryb USB selector, BOOT entry and reboot notices
-  sc('menu_usb_mode_row', { ops: [SHORT, ...rots(4)] }),
-  sc('menu_usb_mode_editing_radio', { ops: [SHORT, ...rots(4), SHORT, rot(1), rot(1)] }),
-  sc('menu_usb_mode_applied_time', { ops: [SHORT, ...rots(4), SHORT, rot(1), SHORT] }),
-  sc('menu_bootloader_row', { ops: [SHORT, ...rots(13)] }),
-  sc('menu_bootloader_clicked', { ops: [SHORT, ...rots(13), SHORT] }),
-  sc('eczas_tab_usb_mode_row', { ui: { usb_mode: 3 }, ops: [SHORT, SHORT, ...rots(2)] }),
-  sc('eczas_tab_usb_mode_editing', { ops: [SHORT, SHORT, ...rots(2), SHORT, rot(-1)] }),
+  sc('menu_usb_mode_row', { ops: [LONG, ...rots(4)] }),
+  sc('menu_usb_mode_editing_radio', { ops: [LONG, ...rots(4), SHORT, rot(1), rot(1)] }),
+  sc('menu_usb_mode_applied_time', { ops: [LONG, ...rots(4), SHORT, rot(1), SHORT] }),
+  sc('menu_bootloader_row', { ops: [LONG, ...rots(13)] }),
+  sc('menu_bootloader_clicked', { ops: [LONG, ...rots(13), SHORT] }),
+  sc('eczas_tab_usb_mode_row', { ui: { usb_mode: 3 }, ops: [LONG, SHORT, ...rots(2)] }),
+  sc('eczas_tab_usb_mode_editing', { ops: [LONG, SHORT, ...rots(2), SHORT, rot(-1)] }),
   sc('radio_usb_uac_mode', { ui: { view: VIEW.RADIO, usb_mode: 2 }, tel: { rssi_dbuv: 45 } }),
   sc('radio_usb_time_mode', { ui: { view: VIEW.RADIO, usb_mode: 1 } }),
   sc('overlay_usb_mode_switch', { ui: { usb_mode: 3 }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
   sc('overlay_usb_mode_time_patch', { ui: { mode: MODE.ECZAS_SSB, usb_mode: 1, view: VIEW.ANTENNA }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
-  sc('overlay_bootloader', { ops: [SHORT, ...rots(13)], tel: { usb_reboot: sim.USB_REBOOT.BOOTLOADER } }),
+  sc('overlay_bootloader', { ops: [LONG, ...rots(13)], tel: { usb_reboot: sim.USB_REBOOT.BOOTLOADER } }),
   sc('radio_ap_hostname', {
     ui: { view: VIEW.RADIO, wifi_on: true },
     tel: { wifi_paused_adc: true, wifi_state: WIFI.AP, wifi_ssid: sim.ATS_DEFAULT_HOSTNAME, wifi_ip: '192.168.4.1', wifi_sync_auto: true },

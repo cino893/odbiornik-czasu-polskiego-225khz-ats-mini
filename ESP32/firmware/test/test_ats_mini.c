@@ -243,10 +243,10 @@ static void test_encoder_hardware_and_screens(void)
     CHECK((act & ATS_ACT_RADIO_APPLY) != 0u);
     CHECK(ui.volume == 51u);
 
-    /* Long press cycles live screens: CLOCK -> RADIO -> ANTENNA -> CLOCK */
-    (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
+    /* Short click cycles live screens: CLOCK -> RADIO -> ANTENNA -> CLOCK */
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.view == ATS_VIEW_RADIO);
-    (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.view == ATS_VIEW_ANTENNA);
 
     /* H3: Antenna screen adjusts BFO in +/-5 Hz steps clamped to +/-100 Hz */
@@ -262,7 +262,7 @@ static void test_encoder_hardware_and_screens(void)
     }
     CHECK(ui.bfo_hz == ATS_BFO_ANT_MIN_HZ);
 
-    (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.view == ATS_VIEW_CLOCK);
 }
 
@@ -272,8 +272,8 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     ats_ui_init(&ui);
     (void)ats_ui_take_actions(&ui);
 
-    /* Short click from Clock opens MENU PROJEKTU at item 0 (Zakładka PCSK-225) */
-    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    /* Long press from Clock opens MENU PROJEKTU at item 0 (Zakładka PCSK-225) */
+    (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
     CHECK(ui.view == ATS_VIEW_MENU);
     CHECK(ui.menu_cursor == ATS_MENU_ECZAS_TAB);
 
@@ -348,9 +348,11 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.view == ATS_VIEW_ANTENNA);
 
-    /* Re-enter Menu -> PCSK-225 tab -> Long press exits back to MENU */
-    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    /* Long press re-enters Menu -> PCSK-225 tab -> Long press exits back to MENU */
+    (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
     CHECK(ui.view == ATS_VIEW_MENU);
+    CHECK(ui.prev_view == ATS_VIEW_ANTENNA);
+    CHECK(ui.menu_editing == false);
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.view == ATS_VIEW_ECZAS_TAB);
     (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
@@ -1159,6 +1161,11 @@ static void test_usb_mode_menu_and_overlay(void)
     CHECK(ats_font_measure_px("ZMIANA TRYBU USB", 2) <= 288);
     CHECK(ats_font_measure_px("Komputer wykryje nowe urządzenie", 1) <= 288);
     CHECK(ats_font_measure_px("Tryb USB: Obrót = wybór | Klik = zapis", 1) <= 304);
+    /* Live-screen footer hints (left text + right hint) never overlap */
+    CHECK(8 + ats_font_measure_px("Poziom ADC stały (58) | Głośnik: WYŁ", 1) + 6 <=
+          314 - ats_font_measure_px("Długi:Menu", 1));
+    CHECK(8 + ats_font_measure_px("Głośn: 63 | BFO: -200 Hz", 1) + 6 <=
+          314 - ats_font_measure_px("Klik:Ekran | Długi:Menu", 1));
 
     /* MENU: Tryb USB edit shows the amber value pill */
     ui.view = ATS_VIEW_MENU;
