@@ -547,6 +547,30 @@ static void draw_scrollbar(strip_ctx_t *ctx, int y, int h, uint8_t scroll, uint8
     fill_rect(ctx, 314, thumb_y, 4, thumb_h, COL_CYAN);
 }
 
+/* Footer while a setting is being edited (draft shown, applied on the 2nd click) */
+#define EDIT_HINT     "Obrót: Zmień | Klik: Zatwierdź | Długi: Anuluj"
+#define EDIT_HINT_USB "Obrót: Zmień | Klik: Restart USB | Długi: Anuluj"
+
+/* Amber draft-value pill on the right of a Zakładka PCSK-225 row */
+static void draw_eczas_edit_pill(strip_ctx_t *ctx, int ry, const char *val)
+{
+    int vw = ats_font_measure_px(val, 1) + 10;
+    fill_rect(ctx, 307 - vw, ry + 2, vw, 14, COL_AMBER);
+    draw_text_right(ctx, 302, ry + 4, val, 1, COL_BG);
+}
+
+/* MENU PROJEKTU row value: amber draft pill while editing, plain text otherwise */
+static void draw_menu_value(strip_ctx_t *ctx, int ry, const char *val, bool editing, uint16_t idle_col)
+{
+    if (editing) {
+        int vw = ats_font_measure_px(val, 1) + 10;
+        fill_rect(ctx, 306 - vw, ry + 3, vw, 15, COL_AMBER);
+        draw_text_right(ctx, 301, ry + 6, val, 1, COL_BG);
+    } else {
+        draw_text_right(ctx, 304, ry + 6, val, 1, idle_col);
+    }
+}
+
 static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
 {
     char line[64];
@@ -596,29 +620,30 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
         }
 
         ats_eczas_tab_item_t item = (ats_eczas_tab_item_t)idx;
+        bool editing = sel && ui->eczas_editing && item <= ATS_ECZAS_SPEAKER;
+        if (editing) {
+            fill_rect(ctx, 4, ry, 3, 18, COL_AMBER);
+            draw_rect_frame(ctx, 4, ry, 306, 18, COL_AMBER);
+        }
         if (item == ATS_ECZAS_USB_MODE) {
-            bool editing = sel && ui->eczas_editing;
-            const char *val = usb_mode_label_pl((eczas_usb_mode_t)(editing ? ui->usb_mode_sel : ui->usb_mode));
-            if (editing) {
-                fill_rect(ctx, 4, ry, 3, 18, COL_AMBER);
-                draw_rect_frame(ctx, 4, ry, 306, 18, COL_AMBER);
-            }
+            const char *val = usb_mode_label_pl((eczas_usb_mode_t)(editing ? ui->edit_val : ui->usb_mode));
             draw_text(ctx, 12, ry + 4, "•", 1, COL_CYAN);
             draw_text(ctx, 28, ry + 4, ats_eczas_tab_label_pl(item), 1, sel ? COL_TEXT : COL_MUTED);
             if (editing) {
-                int vw = ats_font_measure_px(val, 1) + 10;
-                fill_rect(ctx, 307 - vw, ry + 2, vw, 14, COL_AMBER);
-                draw_text_right(ctx, 302, ry + 4, val, 1, COL_BG);
+                draw_eczas_edit_pill(ctx, ry, val);
             } else {
                 draw_text_right(ctx, 304, ry + 4, val, 1, sel ? COL_AMBER : COL_TEXT);
             }
         } else if (item <= ATS_ECZAS_SPEAKER) {
-            bool checked = (item == ATS_ECZAS_HTTP_WIFI) ? ui->wifi_on :
+            bool checked = editing                       ? (ui->edit_val != 0) :
+                           (item == ATS_ECZAS_HTTP_WIFI) ? ui->wifi_on :
                            (item == ATS_ECZAS_DNR)       ? ui->dnr_on :
                                                            ui->speaker_on;
             draw_checkbox(ctx, 10, ry + 3, checked, sel);
             draw_text(ctx, 28, ry + 4, ats_eczas_tab_label_pl(item), 1, sel ? COL_TEXT : COL_MUTED);
-            if (item == ATS_ECZAS_HTTP_WIFI && checked && tel->wifi_sync_window) {
+            if (editing) {
+                draw_eczas_edit_pill(ctx, ry, checked ? "WŁ" : "WYŁ");
+            } else if (item == ATS_ECZAS_HTTP_WIFI && checked && tel->wifi_sync_window) {
                 draw_text_right(ctx, 304, ry + 4, "NASŁUCH", 1, COL_CYAN);
             } else {
                 draw_text_right(ctx, 304, ry + 4, checked ? "WŁ" : "WYŁ", 1,
@@ -636,9 +661,10 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
     if (ui->eczas_editing) {
-        draw_text(ctx, 8, 152, "Tryb USB: Obrót = wybór | Klik = zapis", 1, COL_AMBER);
+        draw_text(ctx, 8, 152, (ui->eczas_cursor == (uint8_t)ATS_ECZAS_USB_MODE) ? EDIT_HINT_USB : EDIT_HINT,
+                  1, COL_AMBER);
     } else {
-        draw_text(ctx, 8, 152, "Klik: zaznacz / otwórz", 1, COL_TEXT);
+        draw_text(ctx, 8, 152, "Klik: edytuj / otwórz", 1, COL_TEXT);
         draw_text_right(ctx, 314, 152, "Długi: Menu", 1, COL_CYAN);
     }
 }
@@ -698,32 +724,35 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
 
         bool is_chk = (item == ATS_MENU_WIFI || item == ATS_MENU_DNR || item == ATS_MENU_SPEAKER);
         if (is_chk) {
-            bool checked = (item == ATS_MENU_WIFI)      ? ui->wifi_on :
-                           (item == ATS_MENU_DNR)       ? ui->dnr_on :
-                                                          ui->speaker_on;
+            bool checked = editing                  ? (ui->edit_val != 0) :
+                           (item == ATS_MENU_WIFI)  ? ui->wifi_on :
+                           (item == ATS_MENU_DNR)   ? ui->dnr_on :
+                                                      ui->speaker_on;
             draw_checkbox(ctx, 10, ry + 4, checked, sel);
             draw_text(ctx, 28, ry + 6, ats_menu_item_label_pl(item), 1, sel ? COL_TEXT : COL_MUTED);
-            fill_rect(ctx, 260, ry + 3, 44, 15, checked ? COL_GREEN : COL_OFF_PILL);
+            fill_rect(ctx, 260, ry + 3, 44, 15, editing ? COL_AMBER : (checked ? COL_GREEN : COL_OFF_PILL));
             draw_text_centered(ctx, 282, ry + 6, checked ? "WŁ" : "WYŁ", 1,
-                               checked ? COL_BG : COL_TEXT);
+                               (editing || checked) ? COL_BG : COL_TEXT);
         } else {
             uint16_t lbl_col = (item == ATS_MENU_ECZAS_TAB) ? COL_CYAN : (sel ? COL_TEXT : COL_MUTED);
+            uint16_t idle_col = sel ? COL_AMBER : COL_TEXT;
             draw_text(ctx, 12, ry + 6, ats_menu_item_label_pl(item), 1, lbl_col);
             if (item == ATS_MENU_ECZAS_TAB) {
                 draw_text_right(ctx, 304, ry + 6, "OTWÓRZ →", 1, COL_CYAN);
             } else if (item == ATS_MENU_MODE) {
-                const char *mlbl = (ui->mode == ATS_MODE_ECZAS_SSB && !tel->patch_loaded)
+                ats_radio_mode_t m = editing ? (ats_radio_mode_t)ui->edit_val : ui->mode;
+                const char *mlbl = (m == ATS_MODE_ECZAS_SSB && !tel->patch_loaded)
                                        ? "PCSK-225 (brak patcha)"
-                                       : ats_mode_label_pl(ui->mode);
-                uint16_t mcol = (ui->mode == ATS_MODE_ECZAS_SSB && tel->patch_loaded)
+                                       : ats_mode_label_pl(m);
+                uint16_t mcol = (m == ATS_MODE_ECZAS_SSB && tel->patch_loaded)
                                     ? COL_CYAN : COL_AMBER;
-                draw_text_right(ctx, 304, ry + 6, mlbl, 1, mcol);
+                draw_menu_value(ctx, ry, mlbl, editing, mcol);
             } else if (item == ATS_MENU_ROTATION) {
-                draw_text_right(ctx, 304, ry + 6, ui->rotate_180 ? "180°" : "0°", 1,
-                                sel ? COL_AMBER : COL_TEXT);
+                bool r180 = editing ? (ui->edit_val != 0) : ui->rotate_180;
+                draw_menu_value(ctx, ry, r180 ? "180°" : "0°", editing, idle_col);
             } else if (item == ATS_MENU_ENCODER) {
-                draw_text_right(ctx, 304, ry + 6, ui->enc_half_step ? "Półkrok" : "Pełny", 1,
-                                sel ? COL_AMBER : COL_TEXT);
+                bool half = editing ? (ui->edit_val != 0) : ui->enc_half_step;
+                draw_menu_value(ctx, ry, half ? "Półkrok" : "Pełny", editing, idle_col);
             } else if (item == ATS_MENU_BOOTLOADER) {
                 draw_text_right(ctx, 304, ry + 6, "WEJDŹ →", 1, sel ? COL_AMBER : COL_MUTED);
             } else if (item == ATS_MENU_BACK) {
@@ -745,23 +774,19 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
             } else {
                 if (item == ATS_MENU_USB_MODE) {
                     snprintf(val_buf, sizeof(val_buf), "%s",
-                             usb_mode_label_pl((eczas_usb_mode_t)(editing ? ui->usb_mode_sel : ui->usb_mode)));
+                             usb_mode_label_pl((eczas_usb_mode_t)(editing ? ui->edit_val : ui->usb_mode)));
                 } else if (item == ATS_MENU_VOLUME) {
-                    snprintf(val_buf, sizeof(val_buf), "%u/63", (unsigned)ui->volume);
+                    snprintf(val_buf, sizeof(val_buf), "%u/63", (unsigned)(editing ? ui->edit_val : ui->volume));
                 } else if (item == ATS_MENU_BFO) {
-                    snprintf(val_buf, sizeof(val_buf), "%+d Hz", (int)ui->bfo_hz);
+                    snprintf(val_buf, sizeof(val_buf), "%+d Hz", (int)(editing ? ui->edit_val : ui->bfo_hz));
                 } else if (item == ATS_MENU_LW_FREQ) {
-                    snprintf(val_buf, sizeof(val_buf), "%u kHz", (unsigned)ui->lw_freq_khz);
+                    snprintf(val_buf, sizeof(val_buf), "%u kHz",
+                             (unsigned)(editing ? ui->edit_val : ui->lw_freq_khz));
                 } else {
-                    snprintf(val_buf, sizeof(val_buf), "%u%%", (unsigned)ui->backlight_pct);
+                    snprintf(val_buf, sizeof(val_buf), "%u%%",
+                             (unsigned)(editing ? ui->edit_val : ui->backlight_pct));
                 }
-                if (editing) {
-                    int vw = ats_font_measure_px(val_buf, 1) + 10;
-                    fill_rect(ctx, 306 - vw, ry + 3, vw, 15, COL_AMBER);
-                    draw_text_right(ctx, 301, ry + 6, val_buf, 1, COL_BG);
-                } else {
-                    draw_text_right(ctx, 304, ry + 6, val_buf, 1, sel ? COL_AMBER : COL_TEXT);
-                }
+                draw_menu_value(ctx, ry, val_buf, editing, idle_col);
             }
         }
     }
@@ -770,10 +795,9 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
-    if (ui->menu_editing && ui->menu_cursor == (uint8_t)ATS_MENU_USB_MODE) {
-        draw_text(ctx, 8, 152, "Tryb USB: Klik = zapis + restart USB", 1, COL_AMBER);
-    } else if (ui->menu_editing) {
-        draw_text(ctx, 8, 152, "EDYCJA: Obrót = zmiana | Klik = OK", 1, COL_AMBER);
+    if (ui->menu_editing) {
+        draw_text(ctx, 8, 152, (ui->menu_cursor == (uint8_t)ATS_MENU_USB_MODE) ? EDIT_HINT_USB : EDIT_HINT,
+                  1, COL_AMBER);
     } else if (ui->menu_cursor == (uint8_t)ATS_MENU_ANT_TUNE) {
         render_ant_tune_footer(ctx, ui, tel);
     } else if (ui->wifi_on || tel->wifi_state != ATS_WIFI_OFF) {
@@ -784,7 +808,7 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
                       (tel->wifi_state == ATS_WIFI_AP ? COL_PURPLE : COL_AMBER);
         draw_text(ctx, 8, 152, net_line, 1, nc);
     } else {
-        draw_text(ctx, 8, 152, "Klik: otwórz/zaznacz | Długi: powrót", 1, COL_MUTED);
+        draw_text(ctx, 8, 152, "Klik: edytuj/otwórz | Długi: powrót", 1, COL_MUTED);
     }
 }
 

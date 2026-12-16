@@ -495,7 +495,7 @@ export function classifyPress(durationMs) {
 
 export const UI_FIELDS = Object.freeze([
   'mode', 'view', 'prev_view', 'menu_cursor', 'menu_scroll', 'eczas_cursor', 'eczas_scroll',
-  'menu_editing', 'eczas_editing', 'usb_mode', 'usb_mode_sel', 'lw_freq_khz', 'bfo_hz', 'volume',
+  'menu_editing', 'eczas_editing', 'usb_mode', 'edit_val', 'lw_freq_khz', 'bfo_hz', 'volume',
   'speaker_on', 'backlight_pct', 'rotate_180',
   'enc_half_step', 'wifi_on', 'dnr_on', 'usb_audio_on', 'antcap', 'ant_tune_busy', 'dirty_radio', 'dirty_backlight',
   'dirty_rotation', 'pending_actions',
@@ -514,7 +514,7 @@ export function createSimState() {
     menu_editing: false,
     eczas_editing: false,
     usb_mode: USB_MODE.MONITOR,
-    usb_mode_sel: USB_MODE.MONITOR,
+    edit_val: 0,
     lw_freq_khz: SI4732_ECZAS_AM_KHZ,
     bfo_hz: SI4732_ECZAS_BFO_DEFAULT,
     volume: 45,
@@ -545,40 +545,176 @@ function clampScroll(cursor, scroll, visible, total) {
   return scroll;
 }
 
+function clampInt(v, lo, hi) {
+  if (v < lo) return lo;
+  if (v > hi) return hi;
+  return v;
+}
+
+const stepVolume = (v, delta) => clampInt(v + delta * 2, 0, SI4732_VOL_MAX);
+const stepBfo = (b, delta, minHz, maxHz) => clampInt(b + delta * ATS_BFO_UI_STEP_HZ, minHz, maxHz);
+const stepLwFreq = (f, delta) => clampInt(f + delta, 153, 279);
+const stepBacklight = (bl, delta) => clampInt(bl + delta * 10, 10, 100);
+
+// Live screens (Clock / Radio / Antenna) still apply rotation immediately.
 function adjustVolume(ui, delta) {
-  let v = ui.volume + delta * 2;
-  if (v < 0) v = 0;
-  if (v > SI4732_VOL_MAX) v = SI4732_VOL_MAX;
-  ui.volume = v;
+  ui.volume = stepVolume(ui.volume, delta);
   ui.dirty_radio = true;
   return ACT.RADIO_APPLY;
 }
 
 function adjustBfo(ui, delta, minHz, maxHz) {
-  let b = ui.bfo_hz + delta * ATS_BFO_UI_STEP_HZ;
-  if (b < minHz) b = minHz;
-  if (b > maxHz) b = maxHz;
-  ui.bfo_hz = i16(b);
+  ui.bfo_hz = i16(stepBfo(ui.bfo_hz, delta, minHz, maxHz));
   ui.dirty_radio = true;
   return ACT.RADIO_APPLY;
 }
 
 function adjustLwFreq(ui, delta) {
-  let f = ui.lw_freq_khz + delta;
-  if (f < 153) f = 153;
-  if (f > 279) f = 279;
-  ui.lw_freq_khz = f;
+  ui.lw_freq_khz = stepLwFreq(ui.lw_freq_khz, delta);
   ui.dirty_radio = true;
   return ACT.RADIO_APPLY;
 }
 
-function adjustBacklight(ui, delta) {
-  let bl = ui.backlight_pct + delta * 10;
-  if (bl < 10) bl = 10;
-  if (bl > 100) bl = 100;
-  ui.backlight_pct = bl;
-  ui.dirty_backlight = true;
-  return ACT.BACKLIGHT_APPLY;
+/* ---- Uniform two-click editing (draft in ui.edit_val), port of ats_mini_ui.c ---- */
+
+const EDITABLE_MENU_ITEMS = new Set([
+  MENU.MODE, MENU.WIFI, MENU.DNR, MENU.USB_MODE, MENU.SPEAKER, MENU.VOLUME,
+  MENU.BFO, MENU.LW_FREQ, MENU.BACKLIGHT, MENU.ROTATION, MENU.ENCODER,
+]);
+
+/** True for settings edited with click -> rotate -> click (actions run on one click). */
+export const menuItemEditable = (item) => EDITABLE_MENU_ITEMS.has(item);
+
+/** Zakładka PCSK-225 settings share the MENU PROJEKTU editors (MENU.COUNT = none). */
+export function eczasEditItem(item) {
+  switch (item) {
+    case ECZAS.HTTP_WIFI: return MENU.WIFI;
+    case ECZAS.DNR: return MENU.DNR;
+    case ECZAS.USB_MODE: return MENU.USB_MODE;
+    case ECZAS.SPEAKER: return MENU.SPEAKER;
+    default: return MENU.COUNT;
+  }
+}
+
+function editCommittedValue(ui, item) {
+  switch (item) {
+    case MENU.MODE: return ui.mode;
+    case MENU.WIFI: return ui.wifi_on ? 1 : 0;
+    case MENU.DNR: return ui.dnr_on ? 1 : 0;
+    case MENU.USB_MODE: return usbModeSanitize(ui.usb_mode);
+    case MENU.SPEAKER: return ui.speaker_on ? 1 : 0;
+    case MENU.VOLUME: return ui.volume;
+    case MENU.BFO: return ui.bfo_hz;
+    case MENU.LW_FREQ: return ui.lw_freq_khz;
+    case MENU.BACKLIGHT: return ui.backlight_pct;
+    case MENU.ROTATION: return ui.rotate_180 ? 1 : 0;
+    case MENU.ENCODER: return ui.enc_half_step ? 1 : 0;
+    default: return 0;
+  }
+}
+
+// Next draft value: lists wrap around, numbers clamp at min/max.
+function editStepValue(item, val, delta) {
+  const dir = delta > 0 ? 1 : -1;
+  switch (item) {
+    case MENU.MODE: return (val + dir + MODE.COUNT) % MODE.COUNT;
+    case MENU.WIFI:
+    case MENU.DNR:
+    case MENU.SPEAKER:
+    case MENU.ROTATION:
+    case MENU.ENCODER:
+      return val !== 0 ? 0 : 1;
+    case MENU.USB_MODE: return usbModeNext(val, dir);
+    case MENU.VOLUME: return stepVolume(val, delta);
+    case MENU.BFO: return stepBfo(val, delta, ATS_BFO_UI_MIN_HZ, ATS_BFO_UI_MAX_HZ);
+    case MENU.LW_FREQ: return stepLwFreq(val, delta);
+    case MENU.BACKLIGHT: return stepBacklight(val, delta);
+    default: return val;
+  }
+}
+
+// 2nd click: apply the draft only if it differs from the committed value.
+function editCommit(ui, item) {
+  const v = ui.edit_val;
+  if (v === editCommittedValue(ui, item)) return ACT.NONE;
+  switch (item) {
+    case MENU.MODE:
+      ui.mode = clampInt(v, 0, MODE.COUNT - 1);
+      if (ui.mode === MODE.ECZAS_SSB) ui.speaker_on = false; // H2
+      ui.dirty_radio = true;
+      return ACT.RADIO_APPLY | ACT.MODE_CHANGED;
+    case MENU.WIFI:
+      ui.wifi_on = v !== 0;
+      return ACT.WIFI_TOGGLE;
+    case MENU.DNR:
+      ui.dnr_on = v !== 0;
+      return ACT.DNR_TOGGLE;
+    case MENU.USB_MODE:
+      ui.usb_mode = usbModeSanitize(v);
+      return ACT.USB_MODE_APPLY;
+    case MENU.SPEAKER:
+      ui.speaker_on = v !== 0;
+      ui.dirty_radio = true;
+      return ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE;
+    case MENU.VOLUME:
+      ui.volume = stepVolume(v, 0);
+      ui.dirty_radio = true;
+      return ACT.RADIO_APPLY;
+    case MENU.BFO:
+      ui.bfo_hz = i16(stepBfo(v, 0, ATS_BFO_UI_MIN_HZ, ATS_BFO_UI_MAX_HZ));
+      ui.dirty_radio = true;
+      return ACT.RADIO_APPLY;
+    case MENU.LW_FREQ:
+      ui.lw_freq_khz = stepLwFreq(v, 0);
+      ui.dirty_radio = true;
+      return ACT.RADIO_APPLY;
+    case MENU.BACKLIGHT:
+      ui.backlight_pct = stepBacklight(v, 0);
+      ui.dirty_backlight = true;
+      return ACT.BACKLIGHT_APPLY;
+    case MENU.ROTATION:
+      ui.rotate_180 = v !== 0;
+      ui.dirty_rotation = true;
+      return ACT.ROTATION_APPLY;
+    case MENU.ENCODER:
+      ui.enc_half_step = v !== 0;
+      return ACT.ENCODER_APPLY;
+    default:
+      return ACT.NONE;
+  }
+}
+
+// 1st click starts editing (no action), 2nd click commits and leaves edit mode.
+function editClick(ui, item, editKey) {
+  if (!ui[editKey]) {
+    ui[editKey] = true;
+    ui.edit_val = editCommittedValue(ui, item);
+    return ACT.NONE;
+  }
+  ui[editKey] = false;
+  return editCommit(ui, item);
+}
+
+/** Simulator helper: Polish text of the draft value being edited ('' when not editing). */
+export function editDraftLabelPl(ui) {
+  let item = MENU.COUNT;
+  if (ui.view === VIEW.MENU && ui.menu_editing) item = ui.menu_cursor;
+  else if (ui.view === VIEW.ECZAS_TAB && ui.eczas_editing) item = eczasEditItem(ui.eczas_cursor);
+  const v = ui.edit_val;
+  switch (item) {
+    case MENU.MODE: return modeLabelPl(v);
+    case MENU.WIFI:
+    case MENU.DNR:
+    case MENU.SPEAKER: return v ? 'WŁ' : 'WYŁ';
+    case MENU.USB_MODE: return usbModeLabelPl(v);
+    case MENU.VOLUME: return `${v}/63`;
+    case MENU.BFO: return `${v > 0 ? '+' : ''}${v} Hz`;
+    case MENU.LW_FREQ: return `${v} kHz`;
+    case MENU.BACKLIGHT: return `${v}%`;
+    case MENU.ROTATION: return v ? '180°' : '0°';
+    case MENU.ENCODER: return v ? 'Półkrok' : 'Pełny';
+    default: return '';
+  }
 }
 
 /** Port of ats_ui_on_rotate(): returns the newly emitted ACT bitmask. */
@@ -588,30 +724,21 @@ export function uiRotate(ui, delta) {
   if (!ui || delta === 0) return act;
 
   if (ui.view === VIEW.ECZAS_TAB && ui.eczas_editing) {
-    ui.usb_mode_sel = usbModeNext(ui.usb_mode_sel, delta > 0 ? 1 : -1);
+    ui.edit_val = i16(editStepValue(eczasEditItem(ui.eczas_cursor), ui.edit_val, delta));
   } else if (ui.view === VIEW.ECZAS_TAB) {
     let next = ui.eczas_cursor + (delta > 0 ? 1 : -1);
     if (next < 0) next = 0;
     if (next >= ECZAS.COUNT) next = ECZAS.COUNT - 1;
     ui.eczas_cursor = next;
     ui.eczas_scroll = clampScroll(ui.eczas_cursor, ui.eczas_scroll, ATS_ECZAS_VISIBLE_ROWS, ECZAS.COUNT);
+  } else if (ui.view === VIEW.MENU && ui.menu_editing) {
+    ui.edit_val = i16(editStepValue(ui.menu_cursor, ui.edit_val, delta));
   } else if (ui.view === VIEW.MENU) {
-    if (!ui.menu_editing) {
-      let next = ui.menu_cursor + (delta > 0 ? 1 : -1);
-      if (next < 0) next = 0;
-      if (next >= MENU.COUNT) next = MENU.COUNT - 1;
-      ui.menu_cursor = next;
-      ui.menu_scroll = clampScroll(ui.menu_cursor, ui.menu_scroll, ATS_MENU_VISIBLE_ROWS, MENU.COUNT);
-    } else {
-      switch (ui.menu_cursor) {
-        case MENU.VOLUME: act = adjustVolume(ui, delta); break;
-        case MENU.BFO: act = adjustBfo(ui, delta, ATS_BFO_UI_MIN_HZ, ATS_BFO_UI_MAX_HZ); break;
-        case MENU.LW_FREQ: act = adjustLwFreq(ui, delta); break;
-        case MENU.BACKLIGHT: act = adjustBacklight(ui, delta); break;
-        case MENU.USB_MODE: ui.usb_mode_sel = usbModeNext(ui.usb_mode_sel, delta > 0 ? 1 : -1); break;
-        default: break;
-      }
-    }
+    let next = ui.menu_cursor + (delta > 0 ? 1 : -1);
+    if (next < 0) next = 0;
+    if (next >= MENU.COUNT) next = MENU.COUNT - 1;
+    ui.menu_cursor = next;
+    ui.menu_scroll = clampScroll(ui.menu_cursor, ui.menu_scroll, ATS_MENU_VISIBLE_ROWS, MENU.COUNT);
   } else if (ui.view === VIEW.ANTENNA) {
     act = ui.mode === MODE.LW_TUNE
       ? adjustLwFreq(ui, delta)
@@ -623,34 +750,11 @@ export function uiRotate(ui, delta) {
   return act;
 }
 
-/** Port of usb_mode_click(): 1st click starts the Tryb USB selection, 2nd applies it. */
-function usbModeClick(ui, editKey) {
-  if (!ui[editKey]) {
-    ui[editKey] = true;
-    ui.usb_mode_sel = usbModeSanitize(ui.usb_mode);
-    return ACT.NONE;
-  }
-  ui[editKey] = false;
-  ui.usb_mode_sel = usbModeSanitize(ui.usb_mode_sel);
-  if (ui.usb_mode_sel === ui.usb_mode) return ACT.NONE;
-  ui.usb_mode = ui.usb_mode_sel;
-  return ACT.USB_MODE_APPLY;
-}
-
 function handleEczasTabClick(ui) {
+  const editItem = eczasEditItem(ui.eczas_cursor);
+  if (editItem !== MENU.COUNT) return editClick(ui, editItem, 'eczas_editing');
+  ui.eczas_editing = false;
   switch (ui.eczas_cursor) {
-    case ECZAS.HTTP_WIFI:
-      ui.wifi_on = !ui.wifi_on;
-      return ACT.WIFI_TOGGLE;
-    case ECZAS.DNR:
-      ui.dnr_on = !ui.dnr_on;
-      return ACT.DNR_TOGGLE;
-    case ECZAS.USB_MODE:
-      return usbModeClick(ui, 'eczas_editing');
-    case ECZAS.SPEAKER:
-      ui.speaker_on = !ui.speaker_on;
-      ui.dirty_radio = true;
-      return ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE;
     case ECZAS.OPEN_CLOCK:
       ui.view = VIEW.CLOCK;
       ui.prev_view = VIEW.CLOCK;
@@ -666,28 +770,15 @@ function handleEczasTabClick(ui) {
 }
 
 function handleMenuClick(ui) {
-  switch (ui.menu_cursor) {
+  const item = ui.menu_cursor;
+  if (menuItemEditable(item)) return editClick(ui, item, 'menu_editing');
+  ui.menu_editing = false;
+  switch (item) {
     case MENU.ECZAS_TAB:
       ui.view = VIEW.ECZAS_TAB;
+      ui.eczas_editing = false;
       ui.eczas_scroll = clampScroll(ui.eczas_cursor, ui.eczas_scroll, ATS_ECZAS_VISIBLE_ROWS, ECZAS.COUNT);
       return ACT.NONE;
-    case MENU.MODE:
-      ui.mode = (ui.mode + 1) % MODE.COUNT;
-      if (ui.mode === MODE.ECZAS_SSB) ui.speaker_on = false;
-      ui.dirty_radio = true;
-      return ACT.RADIO_APPLY | ACT.MODE_CHANGED;
-    case MENU.WIFI:
-      ui.wifi_on = !ui.wifi_on;
-      return ACT.WIFI_TOGGLE;
-    case MENU.DNR:
-      ui.dnr_on = !ui.dnr_on;
-      return ACT.DNR_TOGGLE;
-    case MENU.USB_MODE:
-      return usbModeClick(ui, 'menu_editing');
-    case MENU.SPEAKER:
-      ui.speaker_on = !ui.speaker_on;
-      ui.dirty_radio = true;
-      return ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE;
     case MENU.ANT_TUNE:
       // AUTO -> start scan; running scan -> cancel; manual ANTCAP -> back to AUTO
       if (!ui.ant_tune_busy && ui.antcap !== 0) {
@@ -696,23 +787,9 @@ function handleMenuClick(ui) {
         return ACT.RADIO_APPLY;
       }
       return ACT.ANT_TUNE;
-    case MENU.VOLUME:
-    case MENU.BFO:
-    case MENU.LW_FREQ:
-    case MENU.BACKLIGHT:
-      ui.menu_editing = !ui.menu_editing;
-      return ACT.NONE;
-    case MENU.ROTATION:
-      ui.rotate_180 = !ui.rotate_180;
-      ui.dirty_rotation = true;
-      return ACT.ROTATION_APPLY;
-    case MENU.ENCODER:
-      ui.enc_half_step = !ui.enc_half_step;
-      return ACT.ENCODER_APPLY;
     case MENU.BOOTLOADER:
       return ACT.BOOTLOADER;
     default:
-      ui.menu_editing = false;
       ui.view = ui.prev_view < VIEW.LIVE_COUNT ? ui.prev_view : VIEW.CLOCK;
       return ACT.NONE;
   }
@@ -725,8 +802,9 @@ export function uiButton(ui, ev) {
 
   if (ui.view === VIEW.ECZAS_TAB) {
     if (ev === BTN.LONG) {
-      ui.eczas_editing = false;
-      ui.view = VIEW.MENU;
+      // Long press: cancel a running edit (stay), otherwise back to the menu
+      if (ui.eczas_editing) ui.eczas_editing = false;
+      else ui.view = VIEW.MENU;
       return act;
     }
     act = handleEczasTabClick(ui);
@@ -736,8 +814,8 @@ export function uiButton(ui, ev) {
 
   if (ui.view === VIEW.MENU) {
     if (ev === BTN.LONG) {
-      ui.menu_editing = false;
-      ui.view = ui.prev_view < VIEW.LIVE_COUNT ? ui.prev_view : VIEW.CLOCK;
+      if (ui.menu_editing) ui.menu_editing = false;
+      else ui.view = ui.prev_view < VIEW.LIVE_COUNT ? ui.prev_view : VIEW.CLOCK;
       return act;
     }
     act = handleMenuClick(ui);
@@ -753,6 +831,7 @@ export function uiButton(ui, ev) {
     ui.prev_view = ui.view;
     ui.view = VIEW.MENU;
     ui.menu_editing = false;
+    ui.eczas_editing = false;
     ui.menu_scroll = clampScroll(ui.menu_cursor, ui.menu_scroll, ATS_MENU_VISIBLE_ROWS, MENU.COUNT);
   }
   return act;
@@ -1576,6 +1655,28 @@ function drawScrollbar(ctx, y, h, scroll, visible, total) {
   fillRect(ctx, 314, thumbY, 4, thumbH, COL.CYAN);
 }
 
+// Footer while a setting is being edited (draft shown, applied on the 2nd click)
+export const EDIT_HINT = 'Obrót: Zmień | Klik: Zatwierdź | Długi: Anuluj';
+export const EDIT_HINT_USB = 'Obrót: Zmień | Klik: Restart USB | Długi: Anuluj';
+
+/** Amber draft-value pill on the right of a Zakładka PCSK-225 row. */
+function drawEczasEditPill(ctx, ry, val) {
+  const vw = fontMeasurePx(val, 1) + 10;
+  fillRect(ctx, 307 - vw, ry + 2, vw, 14, COL.AMBER);
+  drawTextRight(ctx, 302, ry + 4, val, 1, COL.BG);
+}
+
+/** MENU PROJEKTU row value: amber draft pill while editing, plain text otherwise. */
+function drawMenuValue(ctx, ry, val, editing, idleCol) {
+  if (editing) {
+    const vw = fontMeasurePx(val, 1) + 10;
+    fillRect(ctx, 306 - vw, ry + 3, vw, 15, COL.AMBER);
+    drawTextRight(ctx, 301, ry + 6, val, 1, COL.BG);
+  } else {
+    drawTextRight(ctx, 304, ry + 6, val, 1, idleCol);
+  }
+}
+
 function renderEczasTabScreen(ctx, ui, tel) {
   let line;
   const cnr = f32(tel.cnr_db);
@@ -1619,28 +1720,29 @@ function renderEczasTabScreen(ctx, ui, tel) {
       drawRectFrame(ctx, 4, ry, 306, 18, COL.CYAN);
     }
     const item = idx;
+    const editing = sel && !!ui.eczas_editing && item <= ECZAS.SPEAKER;
+    if (editing) {
+      fillRect(ctx, 4, ry, 3, 18, COL.AMBER);
+      drawRectFrame(ctx, 4, ry, 306, 18, COL.AMBER);
+    }
     if (item === ECZAS.USB_MODE) {
-      const editing = sel && !!ui.eczas_editing;
-      const val = usbModeLabelPl(u8(editing ? ui.usb_mode_sel : ui.usb_mode));
-      if (editing) {
-        fillRect(ctx, 4, ry, 3, 18, COL.AMBER);
-        drawRectFrame(ctx, 4, ry, 306, 18, COL.AMBER);
-      }
+      const val = usbModeLabelPl(u8(editing ? ui.edit_val : ui.usb_mode));
       drawText(ctx, 12, ry + 4, '•', 1, COL.CYAN);
       drawText(ctx, 28, ry + 4, eczasTabLabelPl(item), 1, sel ? COL.TEXT : COL.MUTED);
       if (editing) {
-        const vw = fontMeasurePx(val, 1) + 10;
-        fillRect(ctx, 307 - vw, ry + 2, vw, 14, COL.AMBER);
-        drawTextRight(ctx, 302, ry + 4, val, 1, COL.BG);
+        drawEczasEditPill(ctx, ry, val);
       } else {
         drawTextRight(ctx, 304, ry + 4, val, 1, sel ? COL.AMBER : COL.TEXT);
       }
     } else if (item <= ECZAS.SPEAKER) {
-      const checked = item === ECZAS.HTTP_WIFI ? ui.wifi_on
-        : item === ECZAS.DNR ? ui.dnr_on : ui.speaker_on;
+      const checked = editing ? ui.edit_val !== 0
+        : item === ECZAS.HTTP_WIFI ? ui.wifi_on
+          : item === ECZAS.DNR ? ui.dnr_on : ui.speaker_on;
       drawCheckbox(ctx, 10, ry + 3, checked, sel);
       drawText(ctx, 28, ry + 4, eczasTabLabelPl(item), 1, sel ? COL.TEXT : COL.MUTED);
-      if (item === ECZAS.HTTP_WIFI && checked && tel.wifi_sync_window) {
+      if (editing) {
+        drawEczasEditPill(ctx, ry, checked ? 'WŁ' : 'WYŁ');
+      } else if (item === ECZAS.HTTP_WIFI && checked && tel.wifi_sync_window) {
         drawTextRight(ctx, 304, ry + 4, 'NASŁUCH', 1, COL.CYAN);
       } else {
         drawTextRight(ctx, 304, ry + 4, checked ? 'WŁ' : 'WYŁ', 1, checked ? COL.GREEN : COL.MUTED);
@@ -1656,9 +1758,9 @@ function renderEczasTabScreen(ctx, ui, tel) {
 
   renderFooterBar(ctx);
   if (ui.eczas_editing) {
-    drawText(ctx, 8, 152, 'Tryb USB: Obrót = wybór | Klik = zapis', 1, COL.AMBER);
+    drawText(ctx, 8, 152, ui.eczas_cursor === ECZAS.USB_MODE ? EDIT_HINT_USB : EDIT_HINT, 1, COL.AMBER);
   } else {
-    drawText(ctx, 8, 152, 'Klik: zaznacz / otwórz', 1, COL.TEXT);
+    drawText(ctx, 8, 152, 'Klik: edytuj / otwórz', 1, COL.TEXT);
     drawTextRight(ctx, 314, 152, 'Długi: Menu', 1, COL.CYAN);
   }
 }
@@ -1711,25 +1813,30 @@ function renderMenuScreen(ctx, ui, tel) {
 
     const isChk = item === MENU.WIFI || item === MENU.DNR || item === MENU.SPEAKER;
     if (isChk) {
-      const checked = item === MENU.WIFI ? ui.wifi_on
-        : item === MENU.DNR ? ui.dnr_on : ui.speaker_on;
+      const checked = editing ? ui.edit_val !== 0
+        : item === MENU.WIFI ? ui.wifi_on
+          : item === MENU.DNR ? ui.dnr_on : ui.speaker_on;
       drawCheckbox(ctx, 10, ry + 4, checked, sel);
       drawText(ctx, 28, ry + 6, menuItemLabelPl(item), 1, sel ? COL.TEXT : COL.MUTED);
-      fillRect(ctx, 260, ry + 3, 44, 15, checked ? COL.GREEN : COL.OFF_PILL);
-      drawTextCentered(ctx, 282, ry + 6, checked ? 'WŁ' : 'WYŁ', 1, checked ? COL.BG : COL.TEXT);
+      fillRect(ctx, 260, ry + 3, 44, 15, editing ? COL.AMBER : checked ? COL.GREEN : COL.OFF_PILL);
+      drawTextCentered(ctx, 282, ry + 6, checked ? 'WŁ' : 'WYŁ', 1, editing || checked ? COL.BG : COL.TEXT);
     } else {
       const lblCol = item === MENU.ECZAS_TAB ? COL.CYAN : sel ? COL.TEXT : COL.MUTED;
+      const idleCol = sel ? COL.AMBER : COL.TEXT;
       drawText(ctx, 12, ry + 6, menuItemLabelPl(item), 1, lblCol);
       if (item === MENU.ECZAS_TAB) {
         drawTextRight(ctx, 304, ry + 6, 'OTWÓRZ →', 1, COL.CYAN);
       } else if (item === MENU.MODE) {
-        const mlbl = ui.mode === MODE.ECZAS_SSB && !tel.patch_loaded ? 'PCSK-225 (brak patcha)' : modeLabelPl(ui.mode);
-        const mcol = ui.mode === MODE.ECZAS_SSB && tel.patch_loaded ? COL.CYAN : COL.AMBER;
-        drawTextRight(ctx, 304, ry + 6, mlbl, 1, mcol);
+        const m = editing ? ui.edit_val : ui.mode;
+        const mlbl = m === MODE.ECZAS_SSB && !tel.patch_loaded ? 'PCSK-225 (brak patcha)' : modeLabelPl(m);
+        const mcol = m === MODE.ECZAS_SSB && tel.patch_loaded ? COL.CYAN : COL.AMBER;
+        drawMenuValue(ctx, ry, mlbl, editing, mcol);
       } else if (item === MENU.ROTATION) {
-        drawTextRight(ctx, 304, ry + 6, ui.rotate_180 ? '180°' : '0°', 1, sel ? COL.AMBER : COL.TEXT);
+        const r180 = editing ? ui.edit_val !== 0 : ui.rotate_180;
+        drawMenuValue(ctx, ry, r180 ? '180°' : '0°', editing, idleCol);
       } else if (item === MENU.ENCODER) {
-        drawTextRight(ctx, 304, ry + 6, ui.enc_half_step ? 'Półkrok' : 'Pełny', 1, sel ? COL.AMBER : COL.TEXT);
+        const half = editing ? ui.edit_val !== 0 : ui.enc_half_step;
+        drawMenuValue(ctx, ry, half ? 'Półkrok' : 'Pełny', editing, idleCol);
       } else if (item === MENU.BOOTLOADER) {
         drawTextRight(ctx, 304, ry + 6, 'WEJDŹ →', 1, sel ? COL.AMBER : COL.MUTED);
       } else if (item === MENU.BACK) {
@@ -1751,18 +1858,12 @@ function renderMenuScreen(ctx, ui, tel) {
         drawTextRight(ctx, 304, ry + 6, val, 1, acol);
       } else {
         let valBuf;
-        if (item === MENU.USB_MODE) valBuf = snprintf(32, '%s', usbModeLabelPl(u8(editing ? ui.usb_mode_sel : ui.usb_mode)));
-        else if (item === MENU.VOLUME) valBuf = snprintf(32, '%u/63', ui.volume);
-        else if (item === MENU.BFO) valBuf = snprintf(32, '%+d Hz', ui.bfo_hz);
-        else if (item === MENU.LW_FREQ) valBuf = snprintf(32, '%u kHz', ui.lw_freq_khz);
-        else valBuf = snprintf(32, '%u%%', ui.backlight_pct);
-        if (editing) {
-          const vw = fontMeasurePx(valBuf, 1) + 10;
-          fillRect(ctx, 306 - vw, ry + 3, vw, 15, COL.AMBER);
-          drawTextRight(ctx, 301, ry + 6, valBuf, 1, COL.BG);
-        } else {
-          drawTextRight(ctx, 304, ry + 6, valBuf, 1, sel ? COL.AMBER : COL.TEXT);
-        }
+        if (item === MENU.USB_MODE) valBuf = snprintf(32, '%s', usbModeLabelPl(u8(editing ? ui.edit_val : ui.usb_mode)));
+        else if (item === MENU.VOLUME) valBuf = snprintf(32, '%u/63', editing ? ui.edit_val : ui.volume);
+        else if (item === MENU.BFO) valBuf = snprintf(32, '%+d Hz', editing ? ui.edit_val : ui.bfo_hz);
+        else if (item === MENU.LW_FREQ) valBuf = snprintf(32, '%u kHz', editing ? ui.edit_val : ui.lw_freq_khz);
+        else valBuf = snprintf(32, '%u%%', editing ? ui.edit_val : ui.backlight_pct);
+        drawMenuValue(ctx, ry, valBuf, editing, idleCol);
       }
     }
   }
@@ -1770,10 +1871,8 @@ function renderMenuScreen(ctx, ui, tel) {
   drawScrollbar(ctx, 26, 113, ui.menu_scroll, ATS_MENU_VISIBLE_ROWS, MENU.COUNT);
 
   renderFooterBar(ctx);
-  if (ui.menu_editing && ui.menu_cursor === MENU.USB_MODE) {
-    drawText(ctx, 8, 152, 'Tryb USB: Klik = zapis + restart USB', 1, COL.AMBER);
-  } else if (ui.menu_editing) {
-    drawText(ctx, 8, 152, 'EDYCJA: Obrót = zmiana | Klik = OK', 1, COL.AMBER);
+  if (ui.menu_editing) {
+    drawText(ctx, 8, 152, ui.menu_cursor === MENU.USB_MODE ? EDIT_HINT_USB : EDIT_HINT, 1, COL.AMBER);
   } else if (ui.menu_cursor === MENU.ANT_TUNE) {
     renderAntTuneFooter(ctx, ui, tel);
   } else if (ui.wifi_on || tel.wifi_state !== WIFI.OFF) {
@@ -1782,7 +1881,7 @@ function renderMenuScreen(ctx, ui, tel) {
       : tel.wifi_state === WIFI.CONNECTED ? COL.GREEN : tel.wifi_state === WIFI.AP ? COL.PURPLE : COL.AMBER;
     drawText(ctx, 8, 152, netLine, 1, nc);
   } else {
-    drawText(ctx, 8, 152, 'Klik: otwórz/zaznacz | Długi: powrót', 1, COL.MUTED);
+    drawText(ctx, 8, 152, 'Klik: edytuj/otwórz | Długi: powrót', 1, COL.MUTED);
   }
 }
 

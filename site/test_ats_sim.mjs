@@ -230,7 +230,7 @@ test('boot defaults match ats_ui_init()', () => {
   assert.equal(ui.lw_freq_khz, 225);
   assert.equal(ui.speaker_on, true);
   assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.rotate_180, ui.enc_half_step], [false, false, false, false, false]);
-  assert.deepEqual([ui.usb_mode, ui.usb_mode_sel, ui.eczas_editing], [sim.USB_MODE.MONITOR, sim.USB_MODE.MONITOR, false],
+  assert.deepEqual([ui.usb_mode, ui.edit_val, ui.menu_editing, ui.eczas_editing], [sim.USB_MODE.MONITOR, 0, false, false],
     'fresh flash boots in USB Monitor mode');
   assert.equal(uiTakeActions(ui), ACT.RADIO_APPLY | ACT.BACKLIGHT_APPLY | ACT.ROTATION_APPLY);
   assert.equal(uiTakeActions(ui), 0);
@@ -273,74 +273,107 @@ test('menu scroll, numeric edit bounds and checkbox toggles', () => {
   assert.deepEqual([ui.menu_cursor, ui.menu_scroll], [0, 0]);
 
   const goto = (item) => { while (ui.menu_cursor < item) uiRotate(ui, 1); while (ui.menu_cursor > item) uiRotate(ui, -1); };
-  goto(MENU.VOLUME);
-  uiButton(ui, BTN.SHORT);
-  assert.equal(ui.menu_editing, true);
-  for (let i = 0; i < 40; i++) uiRotate(ui, 1);
-  assert.equal(ui.volume, 63);
+  // Uniform two-click model: 1st click = edit (no action), rotation = draft only,
+  // 2nd click = commit (action only if the value changed), long press = cancel (stay).
+  const edit = (item, ...deltas) => {
+    goto(item);
+    uiTakeActions(ui);
+    assert.equal(uiButton(ui, BTN.SHORT), ACT.NONE, `${sim.menuItemLabelPl(item)}: 1st click only starts editing`);
+    assert.equal(ui.menu_editing, true);
+    for (const d of deltas) assert.equal(uiRotate(ui, d), ACT.NONE, 'rotation never applies to hardware');
+    assert.equal(ui.menu_cursor, item, 'rotation edits the value, not the cursor');
+    assert.equal(uiTakeActions(ui), ACT.NONE);
+  };
+  const commit = () => {
+    const act = uiButton(ui, BTN.SHORT);
+    assert.equal(ui.menu_editing, false);
+    return act;
+  };
+
+  assert.ok(sim.menuItemEditable(MENU.MODE) && sim.menuItemEditable(MENU.ENCODER) && sim.menuItemEditable(MENU.USB_MODE));
+  for (const m of [MENU.ECZAS_TAB, MENU.ANT_TUNE, MENU.BOOTLOADER, MENU.BACK]) assert.ok(!sim.menuItemEditable(m));
+
+  const vol0 = ui.volume;
+  ui.dirty_radio = false;
+  edit(MENU.VOLUME, ...Array(40).fill(1));
+  assert.deepEqual([ui.edit_val, ui.volume, ui.dirty_radio], [63, vol0, false], 'draft clamps at 63, volume untouched');
   for (let i = 0; i < 40; i++) uiRotate(ui, -1);
-  assert.equal(ui.volume, 0);
-  uiButton(ui, BTN.SHORT);
-  assert.equal(ui.menu_editing, false);
+  assert.equal(ui.edit_val, 0);
+  assert.equal(uiButton(ui, BTN.LONG), ACT.NONE, 'long press cancels');
+  assert.deepEqual([ui.view, ui.menu_editing, ui.volume, ui.dirty_radio], [VIEW.MENU, false, vol0, false]);
+  edit(MENU.VOLUME, -1);
+  assert.equal(commit(), ACT.RADIO_APPLY);
+  assert.deepEqual([ui.volume, ui.dirty_radio], [vol0 - 2, true]);
+  edit(MENU.VOLUME, 1, -1);
+  assert.equal(commit(), ACT.NONE, 'unchanged draft: no action');
 
-  goto(MENU.BFO);
-  uiButton(ui, BTN.SHORT);
-  for (let i = 0; i < 100; i++) uiRotate(ui, 1);
-  assert.equal(ui.bfo_hz, 200);
+  edit(MENU.BFO, ...Array(100).fill(1));
+  assert.equal(ui.edit_val, 200);
   for (let i = 0; i < 100; i++) uiRotate(ui, -1);
+  assert.deepEqual([ui.edit_val, ui.bfo_hz], [-200, -11]);
+  assert.equal(commit(), ACT.RADIO_APPLY);
   assert.equal(ui.bfo_hz, -200);
-  uiButton(ui, BTN.SHORT);
 
-  goto(MENU.LW_FREQ);
-  uiButton(ui, BTN.SHORT);
-  for (let i = 0; i < 100; i++) uiRotate(ui, -1);
-  assert.equal(ui.lw_freq_khz, 153);
+  edit(MENU.LW_FREQ, ...Array(100).fill(-1));
+  assert.equal(ui.edit_val, 153);
   for (let i = 0; i < 200; i++) uiRotate(ui, 1);
+  assert.deepEqual([ui.edit_val, ui.lw_freq_khz], [279, 225]);
+  assert.equal(commit(), ACT.RADIO_APPLY);
   assert.equal(ui.lw_freq_khz, 279);
-  uiButton(ui, BTN.SHORT);
 
-  goto(MENU.BACKLIGHT);
-  uiButton(ui, BTN.SHORT);
-  uiTakeActions(ui);
-  for (let i = 0; i < 20; i++) uiRotate(ui, -1);
-  assert.equal(ui.backlight_pct, 10);
-  assert.equal(uiTakeActions(ui), ACT.BACKLIGHT_APPLY);
-  uiButton(ui, BTN.SHORT);
+  ui.dirty_backlight = false;
+  edit(MENU.BACKLIGHT, ...Array(20).fill(-1));
+  assert.deepEqual([ui.edit_val, ui.backlight_pct, ui.dirty_backlight], [10, 80, false]);
+  assert.equal(commit(), ACT.BACKLIGHT_APPLY);
+  assert.deepEqual([ui.backlight_pct, ui.dirty_backlight], [10, true]);
 
-  goto(MENU.ROTATION);
-  assert.equal(uiButton(ui, BTN.SHORT), ACT.ROTATION_APPLY);
-  assert.equal(ui.rotate_180, true);
-  goto(MENU.ENCODER);
-  assert.equal(uiButton(ui, BTN.SHORT), ACT.ENCODER_APPLY);
+  ui.dirty_rotation = false;
+  edit(MENU.ROTATION, 1);
+  assert.deepEqual([ui.rotate_180, ui.dirty_rotation], [false, false], 'LCD does not flip while rotating');
+  assert.equal(commit(), ACT.ROTATION_APPLY);
+  assert.deepEqual([ui.rotate_180, ui.dirty_rotation], [true, true]);
+  edit(MENU.ENCODER, -1);
+  assert.equal(ui.enc_half_step, false);
+  assert.equal(commit(), ACT.ENCODER_APPLY);
   assert.equal(ui.enc_half_step, true);
 
-  goto(MENU.WIFI);
-  assert.equal(uiButton(ui, BTN.SHORT), ACT.WIFI_TOGGLE);
-  goto(MENU.DNR);
-  assert.equal(uiButton(ui, BTN.SHORT), ACT.DNR_TOGGLE);
-  goto(MENU.USB_MODE);
-  assert.equal(uiButton(ui, BTN.SHORT), ACT.NONE, '1st click: edit Tryb USB');
-  assert.equal(ui.menu_editing, true);
-  uiRotate(ui, -1);
-  assert.equal(ui.menu_cursor, MENU.USB_MODE, 'rotation edits the value');
-  assert.equal(ui.usb_mode_sel, sim.USB_MODE.RADIO_TIME, 'Monitor wraps back to Radio+Czas');
-  assert.equal(uiButton(ui, BTN.SHORT), ACT.USB_MODE_APPLY, '2nd click: persist + reboot');
-  assert.deepEqual([ui.usb_mode, ui.menu_editing], [sim.USB_MODE.RADIO_TIME, false]);
-  uiButton(ui, BTN.SHORT);
-  assert.equal(uiButton(ui, BTN.SHORT), ACT.NONE, 'unchanged mode: no reboot');
+  edit(MENU.WIFI, 1);
+  assert.equal(ui.wifi_on, false, 'Wi-Fi does not start while rotating');
+  assert.equal(commit(), ACT.WIFI_TOGGLE);
+  edit(MENU.DNR, 1, 1, 1);
+  assert.equal(commit(), ACT.DNR_TOGGLE, 'odd number of detents toggles');
+  edit(MENU.WIFI, 1, 1);
+  assert.equal(commit(), ACT.NONE, 'even number of detents: back to the committed value');
+  edit(MENU.USB_MODE, -1);
+  assert.equal(ui.edit_val, sim.USB_MODE.RADIO_TIME, 'Monitor wraps back to Radio+Czas');
+  assert.equal(ui.usb_mode, sim.USB_MODE.MONITOR);
+  assert.equal(commit(), ACT.USB_MODE_APPLY, '2nd click: persist + reboot');
+  assert.equal(ui.usb_mode, sim.USB_MODE.RADIO_TIME);
+  edit(MENU.USB_MODE);
+  assert.equal(commit(), ACT.NONE, 'unchanged mode: no reboot');
   goto(MENU.BOOTLOADER);
-  assert.equal(uiButton(ui, BTN.SHORT), ACT.BOOTLOADER);
-  assert.equal(ui.view, VIEW.MENU);
-  goto(MENU.SPEAKER);
-  assert.equal(uiButton(ui, BTN.SHORT), ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE);
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.BOOTLOADER, 'actions still run on a single click');
+  assert.deepEqual([ui.view, ui.menu_editing], [VIEW.MENU, false]);
+  edit(MENU.SPEAKER, 1);
+  assert.equal(ui.speaker_on, true);
+  assert.equal(commit(), ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE);
   assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.speaker_on], [true, true, false, false]);
 
   ui.speaker_on = true;
-  goto(MENU.MODE);
   ui.mode = MODE.LW_TUNE;
-  assert.equal(uiButton(ui, BTN.SHORT), ACT.RADIO_APPLY | ACT.MODE_CHANGED);
+  edit(MENU.MODE, 1);
+  assert.deepEqual([ui.edit_val, ui.mode], [MODE.ECZAS_SSB, MODE.LW_TUNE], 'mode list wraps, radio not retuned yet');
+  assert.equal(commit(), ACT.RADIO_APPLY | ACT.MODE_CHANGED);
   assert.equal(ui.mode, MODE.ECZAS_SSB);
   assert.equal(ui.speaker_on, false, 'entering PCSK-225 mode mutes the speaker (H2)');
+  edit(MENU.MODE, 1, 1, 1);
+  assert.equal(commit(), ACT.NONE, 'full cycle: same mode, no retune');
+
+  const w = (t) => sim.fontMeasurePx(t, 1);
+  for (const t of [sim.EDIT_HINT, sim.EDIT_HINT_USB, 'Klik: edytuj/otwórz | Długi: powrót']) {
+    assert.ok(8 + w(t) <= 314, `footer fits: ${t}`);
+  }
+  assert.ok(12 + w('Tryb pracy') + 12 <= 306 - (w('PCSK-225 (brak patcha)') + 10), 'mode draft pill fits');
 
   goto(MENU.BACK);
   uiButton(ui, BTN.SHORT);
@@ -398,14 +431,30 @@ test('Zakładka PCSK-225: scroll, checkbox toggles, quick views and back', () =>
   uiStep(ui, 0, BTN.LONG);
   uiStep(ui, 0, BTN.SHORT);
   assert.equal(ui.view, VIEW.ECZAS_TAB);
+  assert.equal(uiStep(ui, 0, BTN.SHORT), ACT.NONE, 'Wi-Fi: 1st click only starts editing');
+  assert.equal(ui.eczas_editing, true);
+  assert.equal(uiRotate(ui, 1), ACT.NONE);
+  assert.deepEqual([ui.eczas_cursor, ui.edit_val, ui.wifi_on], [ECZAS.HTTP_WIFI, 1, false]);
   assert.equal(uiStep(ui, 0, BTN.SHORT), ACT.WIFI_TOGGLE);
+  assert.deepEqual([ui.eczas_editing, ui.wifi_on], [false, true]);
+  // Long press cancels the draft and stays in the tab
+  uiStep(ui, 0, BTN.SHORT);
+  uiRotate(ui, 1);
+  assert.equal(uiStep(ui, 0, BTN.LONG), ACT.NONE);
+  assert.deepEqual([ui.view, ui.eczas_editing, ui.wifi_on], [VIEW.ECZAS_TAB, false, true]);
+  assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.NONE, 'DNR: edit');
   assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.DNR_TOGGLE);
   assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.NONE, 'Tryb USB: start selection');
   assert.equal(ui.eczas_editing, true);
   assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.USB_MODE_APPLY, 'Monitor -> Czas (NMEA)');
   assert.deepEqual([ui.eczas_cursor, ui.usb_mode, ui.eczas_editing], [ECZAS.USB_MODE, sim.USB_MODE.TIME_NMEA, false]);
-  assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE);
+  assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.NONE, 'Głośnik: edit');
+  assert.equal(uiRotate(ui, 1), ACT.NONE);
+  assert.equal(ui.speaker_on, true, 'speaker unchanged while rotating');
+  assert.equal(uiStep(ui, 0, BTN.SHORT), ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE);
   assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.speaker_on], [true, true, false, false]);
+  const w = (t) => sim.fontMeasurePx(t, 1);
+  assert.ok(8 + w('Klik: edytuj / otwórz') + 6 <= 314 - w('Długi: Menu'), 'tab footer fits');
   for (let i = 0; i < 10; i++) uiRotate(ui, 1);
   assert.deepEqual([ui.eczas_cursor, ui.eczas_scroll], [ECZAS.BACK, ECZAS.COUNT - sim.ATS_ECZAS_VISIBLE_ROWS]);
   uiStep(ui, 0, BTN.SHORT);
@@ -675,6 +724,25 @@ const PARITY_SCENARIOS = [
   sc('menu_editing_lw_freq', { ops: [LONG, ...rots(9), SHORT, ...rots(3, -1)] }),
   sc('menu_editing_backlight_min', { ops: [LONG, ...rots(10), SHORT, ...rots(12, -1)] }),
   sc('menu_rotation_encoder_toggled', { ops: [LONG, ...rots(11), SHORT, rot(1), SHORT] }),
+  // Uniform two-click editing: draft previews (nothing applied yet) and long-press cancel
+  sc('menu_wifi_draft_editing', { ops: [LONG, rot(1), rot(1), SHORT, rot(1)] }),
+  sc('menu_dnr_draft_off', { ui: { dnr_on: true }, ops: [LONG, ...rots(3), SHORT, rot(-1)] }),
+  sc('menu_speaker_draft_editing', { ops: [LONG, ...rots(5), SHORT, rot(1)] }),
+  sc('menu_mode_draft_lw', { ops: [LONG, rot(1), SHORT, rot(1)] }),
+  sc('menu_mode_draft_pcsk_no_patch', { tel: { patch_loaded: false, ssb_active: false }, ops: [LONG, rot(1), SHORT, rot(-1)] }),
+  sc('menu_mode_draft_pcsk_patch', { ops: [LONG, rot(1), SHORT, rot(-1)] }),
+  sc('menu_mode_committed_pcsk', { ops: [LONG, rot(1), SHORT, rot(-1), SHORT] }),
+  sc('menu_rotation_draft_editing', { ops: [LONG, ...rots(11), SHORT, rot(1)] }),
+  sc('menu_encoder_draft_editing', { ops: [LONG, ...rots(12), SHORT, rot(-1)] }),
+  sc('menu_edit_long_cancel', { ops: [LONG, ...rots(6), SHORT, ...rots(5), LONG] }),
+  sc('eczas_tab_wifi_draft_editing', { ops: [LONG, SHORT, SHORT, rot(1)] }),
+  sc('eczas_tab_wifi_draft_sync_window', {
+    ui: { mode: MODE.ECZAS_SSB, wifi_on: true, speaker_on: false },
+    tel: { ...SYNC_WIN, minute: 57, second: 40, wifi_sync_rem_s: 140 },
+    ops: [LONG, SHORT, SHORT, rot(1)],
+  }),
+  sc('eczas_tab_speaker_draft_editing', { ops: [LONG, SHORT, ...rots(3), SHORT, rot(1)] }),
+  sc('eczas_tab_edit_long_cancel', { ops: [LONG, SHORT, rot(1), SHORT, rot(1), LONG] }),
   // Auto-strojenie ant. (ANTCAP scan): AUTO, live scan, results, manual -> AUTO click
   sc('menu_ant_tune_auto_rd', { ui: { mode: MODE.ECZAS_SSB }, tel: { antcap_read: 2928 }, ops: [LONG, ...rots(8)] }),
   sc('menu_ant_tune_start_click', { ui: { mode: MODE.ECZAS_SSB }, ops: [LONG, ...rots(8), SHORT] }),
@@ -707,7 +775,7 @@ const PARITY_SCENARIOS = [
   sc('eczas_tab_all_checkboxes_on', {
     ui: { mode: MODE.ECZAS_SSB, speaker_on: false },
     tel: { wifi_state: WIFI.CONNECTED, wifi_ip: '192.168.1.42', wifi_paused_adc: true },
-    ops: [LONG, SHORT, SHORT, rot(1), SHORT, rot(1), SHORT, rot(1), SHORT],
+    ops: [LONG, SHORT, SHORT, rot(1), SHORT, rot(1), SHORT, rot(1), SHORT, rot(1), rot(1), SHORT, rot(1), SHORT],
   }),
   sc('eczas_tab_scrolled_bottom', { tel: { has_time: false, cnr_db: 9.95, adc_rms_pct: 7 }, ops: [LONG, SHORT, ...rots(10)] }),
   sc('eczas_tab_quick_antenna', { ops: [LONG, SHORT, ...rots(5), SHORT] }),
@@ -823,7 +891,7 @@ function runJs(s) {
   const state = `state ${s.name} mode=${ui.mode} view=${ui.view} prev_view=${ui.prev_view} ` +
     `menu_cursor=${ui.menu_cursor} menu_scroll=${ui.menu_scroll} eczas_cursor=${ui.eczas_cursor} ` +
     `eczas_scroll=${ui.eczas_scroll} menu_editing=${b(ui.menu_editing)} eczas_editing=${b(ui.eczas_editing)} ` +
-    `usb_mode=${ui.usb_mode} usb_mode_sel=${ui.usb_mode_sel} lw_freq_khz=${ui.lw_freq_khz} ` +
+    `usb_mode=${ui.usb_mode} edit_val=${ui.edit_val} lw_freq_khz=${ui.lw_freq_khz} ` +
     `bfo_hz=${ui.bfo_hz} volume=${ui.volume} speaker_on=${b(ui.speaker_on)} backlight_pct=${ui.backlight_pct} ` +
     `rotate_180=${b(ui.rotate_180)} enc_half_step=${b(ui.enc_half_step)} wifi_on=${b(ui.wifi_on)} ` +
     `dnr_on=${b(ui.dnr_on)} usb_audio_on=${b(ui.usb_audio_on)} antcap=${ui.antcap} ant_tune_busy=${b(ui.ant_tune_busy)} ` +

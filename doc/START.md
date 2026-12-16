@@ -41,8 +41,8 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
 
 ### Krok 3 — Szybka obsługa polskiego ekranu LCD, zakładki `PCSK-225` i enkodera
 - **Obrót pokrętłem na ekranie głównym (`Zegar Atomowy` / `PR Jedynka`):** płynna regulacja głośności (`0..63`); na ekranie **`Strojenie Anteny`** reguluje `BFO ±5 Hz` (lub `LW ±1 kHz`).
-- **Krótkie kliknięcie enkodera (`< 650 ms`) na ekranie roboczym:** przełącza 3 ekrany robocze (**`Zegar Atomowy` → `PR Jedynka 225 kHz` → `Strojenie Anteny`**); w menu/zakładce wybiera pozycję lub przełącza checkbox.
-- **Długie przytrzymanie enkodera (`>= 650 ms`) na ekranie roboczym:** otwiera polskie **`MENU PROJEKTU`** z dedykowaną **`Zakładką PCSK-225`** na górze — w środku znajdziesz podgląd sygnału `PCSK-225` oraz graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem:
+- **Krótkie kliknięcie enkodera (`< 650 ms`) na ekranie roboczym:** przełącza 3 ekrany robocze (**`Zegar Atomowy` → `PR Jedynka 225 kHz` → `Strojenie Anteny`**); w menu/zakładce ustawienie edytujesz: klik → obrót (podgląd) → klik zatwierdza (długie przytrzymanie anuluje).
+- **Długie przytrzymanie enkodera (`>= 650 ms`) na ekranie roboczym:** otwiera polskie **`MENU PROJEKTU`** z dedykowaną **`Zakładką PCSK-225`** na górze — w środku znajdziesz podgląd sygnału `PCSK-225` oraz graficzne checkboxy `[✓]` / `[ ]` (klik → obrót → klik):
   - `[ ]` **`Serwer HTTP + Wi-Fi`** (domyślnie WYŁ — uruchamia Wi-Fi + panel WWW + `/radio.wav` + serwer czasu NTP Stratum 1, bezpiecznie pauzując/wznawiając `ADC2`),
   - `[ ]` **`Wycinanie szumów (DNR)`** (domyślnie WYŁ — filtr DSP),
   - `•` **`Tryb USB`** — `Monitor` (domyślny, dla Web Monitora), `Czas (NMEA)` (zegar dla `gpsd`/`chrony`/Meinberg NTP), `Radio (Audio)` (mikrofon USB 16 kHz) lub `Radio+Czas` (oba naraz); klik → obrót → klik zapisuje i restartuje USB, szczegóły w [`ATS_MINI.md`, punkt 6b](ATS_MINI.md#6b-tryby-usb-plug--play-tinyusb-linux--windows-bez-sterowników),

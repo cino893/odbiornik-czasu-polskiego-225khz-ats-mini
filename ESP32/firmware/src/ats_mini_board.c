@@ -701,7 +701,6 @@ static void handle_cfg_reset_locked(void)
     s_ui.dnr_on = keep_dnr;
     s_ui.usb_audio_on = keep_usb;
     s_ui.usb_mode = (uint8_t)usb_dev_mode();
-    s_ui.usb_mode_sel = s_ui.usb_mode;
     __atomic_store_n(&s_enc_isr_half_step, s_ui.enc_half_step ? 1 : 0, __ATOMIC_RELAXED);
     s_prefs_dirty = false;
     s_ui_redraw_req = true;
@@ -896,6 +895,9 @@ int ats_mini_handle_cmd(const char *raw_line)
         handled = 1;
     } else if (ci_prefix(raw_line, "VIEW ")) {
         const char *v = raw_line + 5;
+        /* Leaving the current screen discards any unconfirmed draft value */
+        s_ui.menu_editing = false;
+        s_ui.eczas_editing = false;
         if (ci_prefix(v, "RADIO")) {
             s_ui.view = ATS_VIEW_RADIO;
             s_ui.prev_view = ATS_VIEW_RADIO;
@@ -906,7 +908,6 @@ int ats_mini_handle_cmd(const char *raw_line)
             s_ui.view = ATS_VIEW_ECZAS_TAB;
         } else if (ci_prefix(v, "MENU")) {
             s_ui.view = ATS_VIEW_MENU;
-            s_ui.menu_editing = false;
         } else {
             s_ui.view = ATS_VIEW_CLOCK;
             s_ui.prev_view = ATS_VIEW_CLOCK;
@@ -1414,7 +1415,6 @@ int ats_mini_board_start(void)
     s_ui.dnr_on = false;
     s_ui.usb_audio_on = false;
     s_ui.usb_mode = (uint8_t)usb_dev_mode();
-    s_ui.usb_mode_sel = s_ui.usb_mode;
     __atomic_store_n(&s_radio_mode_atomic, (uint32_t)s_ui.mode, __ATOMIC_RELAXED);
 
     /* Power on rail + SI4732 first so LCD LDO is active before LCD init */

@@ -282,17 +282,51 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(ui.view == ATS_VIEW_ECZAS_TAB);
     CHECK(ui.eczas_cursor == ATS_ECZAS_HTTP_WIFI);
 
-    /* Checkbox 0: Serwer HTTP + Wi-Fi -> ON then OFF */
+    /* Every setting uses the same two-click model: 1st click = edit (no action),
+     * rotation = draft only, 2nd click = commit, long press = cancel (stay). */
     uint32_t act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(act == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.eczas_editing == true);
+    CHECK(ui.wifi_on == false);
+    CHECK(ui.edit_val == 0);
+    act = ats_ui_on_rotate(&ui, 1);
+    CHECK(act == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.eczas_cursor == ATS_ECZAS_HTTP_WIFI); /* rotation edits the value, not the cursor */
+    CHECK(ui.edit_val == 1);
+    CHECK(ui.wifi_on == false);                    /* nothing applied while rotating */
+    CHECK(ats_ui_take_actions(&ui) == (uint32_t)ATS_ACT_NONE);
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.eczas_editing == false);
     CHECK(ui.wifi_on == true);
     CHECK(act == (uint32_t)ATS_ACT_WIFI_TOGGLE);
+    /* Long press cancels the draft and stays in the tab */
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, -1);
+    CHECK(ui.edit_val == 0);
+    act = ats_ui_on_button(&ui, ATS_BTN_LONG);
+    CHECK(act == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.eczas_editing == false);
+    CHECK(ui.wifi_on == true);
+    CHECK(ui.view == ATS_VIEW_ECZAS_TAB);
+    /* Rotating back to the committed value: confirm emits nothing */
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, 1);
+    (void)ats_ui_on_rotate(&ui, 1);
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(act == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.wifi_on == true);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, 1);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.wifi_on == false);
     CHECK(act == (uint32_t)ATS_ACT_WIFI_TOGGLE);
 
-    /* Checkbox 1: Wycinanie szumów (DNR) */
+    /* Item 1: Wycinanie szumów (DNR) */
     (void)ats_ui_on_rotate(&ui, 1);
     CHECK(ui.eczas_cursor == ATS_ECZAS_DNR);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.dnr_on == false);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.dnr_on == true);
     CHECK(act == (uint32_t)ATS_ACT_DNR_TOGGLE);
@@ -306,8 +340,8 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(act == (uint32_t)ATS_ACT_NONE);
     (void)ats_ui_on_rotate(&ui, 1);
     (void)ats_ui_on_rotate(&ui, 1);
-    CHECK(ui.eczas_cursor == ATS_ECZAS_USB_MODE); /* rotation edits the value, not the cursor */
-    CHECK(ui.usb_mode_sel == 2u);
+    CHECK(ui.eczas_cursor == ATS_ECZAS_USB_MODE);
+    CHECK(ui.edit_val == 2);
     CHECK(ui.usb_mode == 0u);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.eczas_editing == false);
@@ -321,22 +355,26 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     ui.usb_mode = 0u;
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     (void)ats_ui_on_rotate(&ui, -1);
-    CHECK(ui.usb_mode_sel == 3u);
-    /* Long press cancels the selection and leaves the tab */
+    CHECK(ui.edit_val == 3);
+    /* Long press cancels the selection and stays in the tab */
     (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
     CHECK(ui.eczas_editing == false);
     CHECK(ui.usb_mode == 0u);
-    CHECK(ui.view == ATS_VIEW_MENU);
-    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.view == ATS_VIEW_ECZAS_TAB);
     CHECK(ui.eczas_cursor == ATS_ECZAS_USB_MODE);
     (void)ats_ui_take_actions(&ui);
 
-    /* Checkbox 3: Głośnik wewnętrzny */
+    /* Item 3: Głośnik wewnętrzny (speaker stays ON until the 2nd click) */
     (void)ats_ui_on_rotate(&ui, 1);
     CHECK(ui.eczas_cursor == ATS_ECZAS_SPEAKER);
+    ui.dirty_radio = false;
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ats_ui_on_rotate(&ui, 1) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.speaker_on == true);
+    CHECK(ui.dirty_radio == false);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.speaker_on == false);
+    CHECK(ui.dirty_radio == true);
     CHECK((act & ATS_ACT_SPEAKER_TOGGLE) != 0u);
     CHECK((act & ATS_ACT_RADIO_APPLY) != 0u);
 
@@ -358,35 +396,83 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
     CHECK(ui.view == ATS_VIEW_MENU);
 
-    /* In MENU: cycle Tryb pracy (AM -> LW -> PCSK-225 defaults speaker OFF — H2!) */
+    /* In MENU: Tryb pracy draft (AM -> LW -> PCSK-225 defaults speaker OFF — H2!) */
     (void)ats_ui_on_rotate(&ui, 1); /* ATS_MENU_MODE */
     ui.speaker_on = true;
+    ui.dirty_radio = false;
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.menu_editing == true);
+    CHECK(ats_ui_on_rotate(&ui, 1) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.menu_cursor == ATS_MENU_MODE);
+    CHECK(ui.edit_val == (int16_t)ATS_MODE_LW_TUNE);
+    CHECK(ui.mode == ATS_MODE_JEDYNKA_AM); /* not retuned while rotating */
+    CHECK(ui.dirty_radio == false);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.menu_editing == false);
     CHECK(ui.mode == ATS_MODE_LW_TUNE);
     CHECK(ui.speaker_on == true);
-    CHECK((act & ATS_ACT_MODE_CHANGED) != 0u);
+    CHECK(act == (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_MODE_CHANGED));
+    /* Draft cycles through all modes and wraps */
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.edit_val == (int16_t)ATS_MODE_ECZAS_SSB);
+    (void)ats_ui_on_rotate(&ui, -1);
+    (void)ats_ui_on_rotate(&ui, 1);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.mode == ATS_MODE_ECZAS_SSB);
     CHECK(ui.speaker_on == false); /* H2: entering PCSK-225 turns speaker off by default */
+    CHECK((act & ATS_ACT_MODE_CHANGED) != 0u);
+    /* Long press in edit mode cancels and stays in the menu */
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_LONG) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.view == ATS_VIEW_MENU);
+    CHECK(ui.menu_editing == false);
+    CHECK(ui.mode == ATS_MODE_ECZAS_SSB);
 
     (void)ats_ui_on_rotate(&ui, 1); /* ATS_MENU_WIFI */
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.wifi_on == false);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.wifi_on == true);
     CHECK(act == (uint32_t)ATS_ACT_WIFI_TOGGLE);
 
+    /* Głośność (ATS_MENU_VOLUME = 6): draft clamps 0..63, cancel keeps the old value */
+    for (int i = 0; i < 4; ++i) {
+        (void)ats_ui_on_rotate(&ui, 1);
+    }
+    CHECK(ui.menu_cursor == ATS_MENU_VOLUME);
+    uint8_t vol0 = ui.volume;
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    for (int i = 0; i < 40; ++i) {
+        CHECK(ats_ui_on_rotate(&ui, 1) == (uint32_t)ATS_ACT_NONE);
+    }
+    CHECK(ui.edit_val == 63);
+    CHECK(ui.volume == vol0);
+    (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
+    CHECK(ui.volume == vol0);
+    CHECK(ui.view == ATS_VIEW_MENU);
+
     /* Scroll down to Jasność ekranu (ATS_MENU_BACKLIGHT = 10) and edit */
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 4; ++i) {
         (void)ats_ui_on_rotate(&ui, 1);
     }
     CHECK(ui.menu_cursor == ATS_MENU_BACKLIGHT);
     CHECK(ui.menu_scroll == 6u);
+    ui.dirty_backlight = false;
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT); /* enter edit */
     CHECK(ui.menu_editing == true);
-    act = ats_ui_on_rotate(&ui, 2); /* 80% -> 100% */
-    CHECK(ui.backlight_pct == 100u);
-    CHECK(act == (uint32_t)ATS_ACT_BACKLIGHT_APPLY);
-    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT); /* exit edit */
+    act = ats_ui_on_rotate(&ui, 2); /* draft 80% -> 100% */
+    CHECK(act == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.edit_val == 100);
+    CHECK(ui.backlight_pct == 80u);
+    CHECK(ui.dirty_backlight == false);
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT); /* commit */
     CHECK(ui.menu_editing == false);
+    CHECK(ui.backlight_pct == 100u);
+    CHECK(ui.dirty_backlight == true);
+    CHECK(act == (uint32_t)ATS_ACT_BACKLIGHT_APPLY);
 
     /* Move to Obrót ekranu (ATS_MENU_ROTATION = 11) and toggle 0° <-> 180° */
     (void)ats_ui_on_rotate(&ui, 1);
@@ -394,11 +480,17 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_ROTATION), "Obrót ekranu") == 0);
     ui.dirty_rotation = false;
     CHECK(ui.rotate_180 == false);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.rotate_180 == false); /* the LCD does not flip while rotating */
+    CHECK(ui.dirty_rotation == false);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.rotate_180 == true);
     CHECK(ui.dirty_rotation == true);
     CHECK(act == (uint32_t)ATS_ACT_ROTATION_APPLY);
     ui.dirty_rotation = false;
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, -1);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.rotate_180 == false);
     CHECK(ui.dirty_rotation == true);
@@ -409,11 +501,17 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(ui.menu_cursor == ATS_MENU_ENCODER);
     CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_ENCODER), "Enkoder") == 0);
     CHECK(ui.enc_half_step == false);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.enc_half_step == false);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.enc_half_step == true);
     CHECK(act == (uint32_t)ATS_ACT_ENCODER_APPLY);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, 1);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.enc_half_step == false);
+    CHECK(act == (uint32_t)ATS_ACT_ENCODER_APPLY);
 
     /* Tryb wgrywania (BOOT): one click requests the ROM USB download bootloader */
     (void)ats_ui_on_rotate(&ui, 1);
@@ -577,6 +675,7 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     ui.menu_cursor = ATS_MENU_BACKLIGHT;
     ui.menu_scroll = 6u;
     ui.menu_editing = true;
+    ui.edit_val = 30;
     uint32_t h_menu_edit = render_full_frame_checksum(&ui, &tel, false, &non_bg);
     CHECK(h_menu_top != h_menu_edit);
 
@@ -1160,7 +1259,9 @@ static void test_usb_mode_menu_and_overlay(void)
     CHECK(ats_font_measure_px("TRYB BOOTLOADER...", 2) <= 288);
     CHECK(ats_font_measure_px("ZMIANA TRYBU USB", 2) <= 288);
     CHECK(ats_font_measure_px("Komputer wykryje nowe urządzenie", 1) <= 288);
-    CHECK(ats_font_measure_px("Tryb USB: Obrót = wybór | Klik = zapis", 1) <= 304);
+    CHECK(8 + ats_font_measure_px("Obrót: Zmień | Klik: Zatwierdź | Długi: Anuluj", 1) <= 314);
+    CHECK(8 + ats_font_measure_px("Obrót: Zmień | Klik: Restart USB | Długi: Anuluj", 1) <= 314);
+    CHECK(12 + ats_font_measure_px("Tryb pracy", 1) + 12 <= 306 - (ats_font_measure_px("PCSK-225 (brak patcha)", 1) + 10));
     /* Live-screen footer hints (left text + right hint) never overlap */
     CHECK(8 + ats_font_measure_px("Poziom ADC stały (58) | Głośnik: WYŁ", 1) + 6 <=
           314 - ats_font_measure_px("Długi:Menu", 1));
@@ -1173,7 +1274,7 @@ static void test_usb_mode_menu_and_overlay(void)
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.menu_editing == true);
     (void)ats_ui_on_rotate(&ui, 1);
-    CHECK(ui.usb_mode_sel == 1u);
+    CHECK(ui.edit_val == 1);
     ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
     CHECK(frame_count_color(frame, 200, 26 + 4 * 23 + 3, 100, 15, amber) > 200);
     uint32_t act = ats_ui_on_button(&ui, ATS_BTN_SHORT);

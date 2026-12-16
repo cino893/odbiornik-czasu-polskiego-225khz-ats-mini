@@ -42,6 +42,7 @@ import {
   USB_REBOOT,
   ECZAS_USB_VID,
   usbModeInfo,
+  editDraftLabelPl,
 } from './ats_sim.js';
 
 const $ = (id) => document.getElementById(id);
@@ -302,8 +303,9 @@ function applyRotate(delta) {
   const act = uiRotate(ui, delta);
   const dir = delta > 0 ? 'prawo (+1)' : 'lewo (-1)';
   let what = '';
-  if (ui.view === VIEW.MENU && !ui.menu_editing) what = ` → ${focusLabel()}`;
-  else if (ui.view === VIEW.ECZAS_TAB) what = ` → ${focusLabel()}`;
+  const draft = editDraftLabelPl(ui);
+  if (draft) what = ` → ${focusLabel()}: wybór ${draft} (klik zatwierdza, długi anuluje)`;
+  else if (ui.view === VIEW.MENU || ui.view === VIEW.ECZAS_TAB) what = ` → ${focusLabel()}`;
   else if (act & ACT.BACKLIGHT_APPLY) {
     what = ` → LEDC PWM 31,25 kHz ${ui.backlight_pct}% (duty ${Math.floor((ui.backlight_pct * 255) / 100)}/255)`;
   } else if (act & ACT.RADIO_APPLY) {
@@ -322,11 +324,16 @@ function applyRotate(delta) {
 function applyButton(ev, source = '') {
   const before = ui.view;
   const label = focusLabel();
-  uiButton(ui, ev);
+  const wasEditing = (ui.view === VIEW.MENU && ui.menu_editing) || (ui.view === VIEW.ECZAS_TAB && ui.eczas_editing);
+  const act = uiButton(ui, ev);
+  const draft = editDraftLabelPl(ui);
   const name = ev === BTN.LONG ? `Długi klik (≥ ${ATS_ENC_LONG_PRESS_MS} ms)` : 'Krótki klik';
   let msg = `${name}${source ? ` [${source}]` : ''}`;
   if (before !== ui.view) msg += ` → ekran ${VIEW_NAMES[ui.view]}`;
-  else if (label && ev === BTN.SHORT) msg += ` → ${label}${ui.view === VIEW.MENU && ui.menu_editing ? ' (EDYCJA)' : ''}`;
+  else if (label && draft) msg += ` → ${label} (EDYCJA: ${draft})`;
+  else if (label && wasEditing && ev === BTN.LONG) msg += ` → ${label}: edycja anulowana`;
+  else if (label && wasEditing) msg += ` → ${label}: ${act ? 'zatwierdzono' : 'bez zmian'}`;
+  else if (label && ev === BTN.SHORT) msg += ` → ${label}`;
   log('ui', msg);
   processActions();
   pressAnim();
@@ -537,10 +544,12 @@ function screenHint() {
         : 'STROJENIE ANTENY • Obrót: BFO ±5 Hz (±100 Hz) • Klik: następny ekran • Długi: Menu';
     case VIEW.MENU:
       return ui.menu_editing
-        ? `MENU PROJEKTU • EDYCJA ${focusLabel()}: obrót zmienia wartość • Klik: OK`
-        : `MENU PROJEKTU • ${focusLabel()} • Obrót: wybór • Klik: otwórz/zaznacz • Długi: powrót`;
+        ? `MENU PROJEKTU • EDYCJA ${focusLabel()}: ${editDraftLabelPl(ui)} • Obrót: zmień • Klik: zatwierdź • Długi: anuluj`
+        : `MENU PROJEKTU • ${focusLabel()} • Obrót: wybór • Klik: edytuj/otwórz • Długi: powrót`;
     default:
-      return `ZAKŁADKA PCSK-225 • ${focusLabel()} • Klik: zaznacz [✓]/[ ] lub otwórz • Długi: Menu`;
+      return ui.eczas_editing
+        ? `ZAKŁADKA PCSK-225 • EDYCJA ${focusLabel()}: ${editDraftLabelPl(ui)} • Obrót: zmień • Klik: zatwierdź • Długi: anuluj`
+        : `ZAKŁADKA PCSK-225 • ${focusLabel()} • Klik: edytuj lub otwórz • Długi: Menu`;
   }
 }
 
@@ -718,6 +727,7 @@ function applyPreset(key) {
   const wasWifi = ui.wifi_on;
   Object.assign(ui, p.ui);
   ui.menu_editing = false;
+  ui.eczas_editing = false;
   ui.prev_view = ui.view;
   Object.assign(params, p.params);
   sim.acq = p.acq;
@@ -796,6 +806,7 @@ function bindControls() {
     if (v < VIEW.LIVE_COUNT) ui.prev_view = v;
     ui.view = v;
     ui.menu_editing = false;
+    ui.eczas_editing = false;
     log('ui', `Skok do ekranu ${VIEW_NAMES[v]}`);
     sim.dirty = true;
   }));

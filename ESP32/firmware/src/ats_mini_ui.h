@@ -38,13 +38,15 @@ typedef enum {
     ATS_VIEW_COUNT = 5
 } ats_screen_view_t;
 
+/* Settings (Tryb pracy .. Enkoder, except Auto-strojenie ant.) are edited with
+ * click -> rotate -> click; actions/navigation items run on a single click. */
 typedef enum {
     ATS_MENU_ECZAS_TAB = 0,  /* Zakładka PCSK-225 -> */
     ATS_MENU_MODE = 1,       /* Tryb pracy */
-    ATS_MENU_WIFI = 2,       /* Serwer HTTP + Wi-Fi (checkbox) */
-    ATS_MENU_DNR = 3,        /* Filtr szumów USB (checkbox) */
+    ATS_MENU_WIFI = 2,       /* Serwer HTTP + Wi-Fi (WYŁ / WŁ) */
+    ATS_MENU_DNR = 3,        /* Filtr szumów USB (WYŁ / WŁ) */
     ATS_MENU_USB_MODE = 4,   /* Tryb USB: Monitor / Czas (NMEA) / Radio (Audio) / Radio+Czas */
-    ATS_MENU_SPEAKER = 5,    /* Głośnik wewnętrzny (checkbox) */
+    ATS_MENU_SPEAKER = 5,    /* Głośnik wewnętrzny (WYŁ / WŁ) */
     ATS_MENU_VOLUME = 6,     /* Głośność (0..63) */
     ATS_MENU_BFO = 7,        /* Strojenie BFO (-200..+200 Hz, krok 5 Hz) */
     ATS_MENU_ANT_TUNE = 8,   /* Auto-strojenie anteny (skan ANTCAP SI4732 / powrót do AUTO) */
@@ -58,10 +60,10 @@ typedef enum {
 } ats_menu_item_t;
 
 typedef enum {
-    ATS_ECZAS_HTTP_WIFI = 0,     /* [ ] Serwer HTTP + Wi-Fi */
-    ATS_ECZAS_DNR = 1,           /* [ ] Wycinanie szumów (DNR) */
-    ATS_ECZAS_USB_MODE = 2,      /* • Tryb USB (edycja: obrót + klik) */
-    ATS_ECZAS_SPEAKER = 3,       /* [x] Głośnik wewnętrzny */
+    ATS_ECZAS_HTTP_WIFI = 0,     /* [ ] Serwer HTTP + Wi-Fi (edycja: klik, obrót, klik) */
+    ATS_ECZAS_DNR = 1,           /* [ ] Wycinanie szumów (DNR) (edycja) */
+    ATS_ECZAS_USB_MODE = 2,      /* • Tryb USB (edycja) */
+    ATS_ECZAS_SPEAKER = 3,       /* [x] Głośnik wewnętrzny (edycja) */
     ATS_ECZAS_OPEN_CLOCK = 4,    /* -> Widok Zegara Atomowego */
     ATS_ECZAS_OPEN_ANTENNA = 5,  /* -> Strojenie Anteny 225 kHz */
     ATS_ECZAS_BACK = 6,          /* <- Powrót do Menu */
@@ -124,10 +126,14 @@ typedef struct {
     uint8_t menu_scroll;
     uint8_t eczas_cursor;
     uint8_t eczas_scroll;
+    /* Uniform two-click editing of every setting (MENU PROJEKTU + Zakładka PCSK-225):
+     * 1st click copies the committed value into edit_val, rotation changes only the
+     * draft (nothing is applied to the hardware), the 2nd click commits a changed
+     * value and emits its ATS_ACT_*, a long press cancels and keeps the old value. */
     bool menu_editing;
-    bool eczas_editing;      /* Zakładka PCSK-225: Tryb USB selection in progress */
+    bool eczas_editing;
     uint8_t usb_mode;        /* active eczas_usb_mode_t (NVS key "usb_mode", not in ats_mini_prefs_t) */
-    uint8_t usb_mode_sel;    /* Tryb USB value shown while editing (applied on click) */
+    int16_t edit_val;        /* draft value of the item being edited (shown, not applied) */
     uint16_t lw_freq_khz;    /* 153..279 kHz when mode == ATS_MODE_LW_TUNE */
     int16_t bfo_hz;          /* -200..+200 Hz in UI, default -11 Hz */
     uint8_t volume;          /* 0..63, default 45 */

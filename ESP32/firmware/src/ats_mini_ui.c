@@ -162,51 +162,209 @@ void ats_ui_init(ats_ui_state_t *ui)
     ui->dnr_on = false;
     ui->usb_audio_on = false;
     ui->usb_mode = (uint8_t)USB_MODE_DEFAULT;
-    ui->usb_mode_sel = (uint8_t)USB_MODE_DEFAULT;
     ui->dirty_radio = true;
     ui->dirty_backlight = true;
     ui->dirty_rotation = true;
     ui->pending_actions = (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_BACKLIGHT_APPLY | ATS_ACT_ROTATION_APPLY);
 }
 
+static int clamp_int(int v, int lo, int hi)
+{
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+static int step_volume(int v, int8_t delta)
+{
+    return clamp_int(v + (int)delta * 2, 0, (int)SI4732_VOL_MAX);
+}
+
+static int step_bfo(int b, int8_t delta, int min_hz, int max_hz)
+{
+    return clamp_int(b + (int)delta * ATS_BFO_UI_STEP_HZ, min_hz, max_hz);
+}
+
+static int step_lw_freq(int f, int8_t delta)
+{
+    return clamp_int(f + (int)delta, 153, 279);
+}
+
+static int step_backlight(int bl, int8_t delta)
+{
+    return clamp_int(bl + (int)delta * 10, 10, 100);
+}
+
+/* Live screens (Clock / Radio / Antenna) still apply rotation immediately. */
 static uint32_t adjust_volume(ats_ui_state_t *ui, int8_t delta)
 {
-    int v = (int)ui->volume + (int)delta * 2;
-    if (v < 0) v = 0;
-    if (v > (int)SI4732_VOL_MAX) v = (int)SI4732_VOL_MAX;
-    ui->volume = (uint8_t)v;
+    ui->volume = (uint8_t)step_volume((int)ui->volume, delta);
     ui->dirty_radio = true;
     return (uint32_t)ATS_ACT_RADIO_APPLY;
 }
 
 static uint32_t adjust_bfo(ats_ui_state_t *ui, int8_t delta, int16_t min_hz, int16_t max_hz)
 {
-    int b = (int)ui->bfo_hz + (int)delta * ATS_BFO_UI_STEP_HZ;
-    if (b < (int)min_hz) b = (int)min_hz;
-    if (b > (int)max_hz) b = (int)max_hz;
-    ui->bfo_hz = (int16_t)b;
+    ui->bfo_hz = (int16_t)step_bfo((int)ui->bfo_hz, delta, (int)min_hz, (int)max_hz);
     ui->dirty_radio = true;
     return (uint32_t)ATS_ACT_RADIO_APPLY;
 }
 
 static uint32_t adjust_lw_freq(ats_ui_state_t *ui, int8_t delta)
 {
-    int f = (int)ui->lw_freq_khz + (int)delta;
-    if (f < 153) f = 153;
-    if (f > 279) f = 279;
-    ui->lw_freq_khz = (uint16_t)f;
+    ui->lw_freq_khz = (uint16_t)step_lw_freq((int)ui->lw_freq_khz, delta);
     ui->dirty_radio = true;
     return (uint32_t)ATS_ACT_RADIO_APPLY;
 }
 
-static uint32_t adjust_backlight(ats_ui_state_t *ui, int8_t delta)
+/* ---- Uniform two-click editing (draft in ui->edit_val) ---- */
+
+static bool menu_item_editable(ats_menu_item_t item)
 {
-    int bl = (int)ui->backlight_pct + (int)delta * 10;
-    if (bl < 10) bl = 10;
-    if (bl > 100) bl = 100;
-    ui->backlight_pct = (uint8_t)bl;
-    ui->dirty_backlight = true;
-    return (uint32_t)ATS_ACT_BACKLIGHT_APPLY;
+    switch (item) {
+        case ATS_MENU_MODE:
+        case ATS_MENU_WIFI:
+        case ATS_MENU_DNR:
+        case ATS_MENU_USB_MODE:
+        case ATS_MENU_SPEAKER:
+        case ATS_MENU_VOLUME:
+        case ATS_MENU_BFO:
+        case ATS_MENU_LW_FREQ:
+        case ATS_MENU_BACKLIGHT:
+        case ATS_MENU_ROTATION:
+        case ATS_MENU_ENCODER:
+            return true;
+        default:
+            return false;
+    }
+}
+
+/* Zakładka PCSK-225 settings share the MENU PROJEKTU editors (ATS_MENU_COUNT = none). */
+static ats_menu_item_t eczas_edit_item(ats_eczas_tab_item_t item)
+{
+    switch (item) {
+        case ATS_ECZAS_HTTP_WIFI: return ATS_MENU_WIFI;
+        case ATS_ECZAS_DNR:       return ATS_MENU_DNR;
+        case ATS_ECZAS_USB_MODE:  return ATS_MENU_USB_MODE;
+        case ATS_ECZAS_SPEAKER:   return ATS_MENU_SPEAKER;
+        default:                  return ATS_MENU_COUNT;
+    }
+}
+
+static int16_t edit_committed_value(const ats_ui_state_t *ui, ats_menu_item_t item)
+{
+    switch (item) {
+        case ATS_MENU_MODE:      return (int16_t)ui->mode;
+        case ATS_MENU_WIFI:      return ui->wifi_on ? 1 : 0;
+        case ATS_MENU_DNR:       return ui->dnr_on ? 1 : 0;
+        case ATS_MENU_USB_MODE:  return (int16_t)usb_mode_sanitize((int)ui->usb_mode);
+        case ATS_MENU_SPEAKER:   return ui->speaker_on ? 1 : 0;
+        case ATS_MENU_VOLUME:    return (int16_t)ui->volume;
+        case ATS_MENU_BFO:       return ui->bfo_hz;
+        case ATS_MENU_LW_FREQ:   return (int16_t)ui->lw_freq_khz;
+        case ATS_MENU_BACKLIGHT: return (int16_t)ui->backlight_pct;
+        case ATS_MENU_ROTATION:  return ui->rotate_180 ? 1 : 0;
+        case ATS_MENU_ENCODER:   return ui->enc_half_step ? 1 : 0;
+        default:                 return 0;
+    }
+}
+
+/* Next draft value: lists wrap around, numbers clamp at min/max. */
+static int16_t edit_step_value(ats_menu_item_t item, int16_t val, int8_t delta)
+{
+    int dir = (delta > 0) ? 1 : -1;
+    switch (item) {
+        case ATS_MENU_MODE:
+            return (int16_t)(((int)val + dir + ATS_MODE_COUNT) % ATS_MODE_COUNT);
+        case ATS_MENU_WIFI:
+        case ATS_MENU_DNR:
+        case ATS_MENU_SPEAKER:
+        case ATS_MENU_ROTATION:
+        case ATS_MENU_ENCODER:
+            return (val != 0) ? 0 : 1;
+        case ATS_MENU_USB_MODE:
+            return (int16_t)usb_mode_next(usb_mode_sanitize((int)val), dir);
+        case ATS_MENU_VOLUME:
+            return (int16_t)step_volume((int)val, delta);
+        case ATS_MENU_BFO:
+            return (int16_t)step_bfo((int)val, delta, ATS_BFO_UI_MIN_HZ, ATS_BFO_UI_MAX_HZ);
+        case ATS_MENU_LW_FREQ:
+            return (int16_t)step_lw_freq((int)val, delta);
+        case ATS_MENU_BACKLIGHT:
+            return (int16_t)step_backlight((int)val, delta);
+        default:
+            return val;
+    }
+}
+
+/* 2nd click: apply the draft only if it differs from the committed value. */
+static uint32_t edit_commit(ats_ui_state_t *ui, ats_menu_item_t item)
+{
+    int16_t v = ui->edit_val;
+    if (v == edit_committed_value(ui, item)) {
+        return (uint32_t)ATS_ACT_NONE;
+    }
+    switch (item) {
+        case ATS_MENU_MODE:
+            ui->mode = (ats_radio_mode_t)clamp_int((int)v, 0, ATS_MODE_COUNT - 1);
+            /* H2: Default speaker OFF when entering PCSK-225 mode to keep RF quiet */
+            if (ui->mode == ATS_MODE_ECZAS_SSB) {
+                ui->speaker_on = false;
+            }
+            ui->dirty_radio = true;
+            return (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_MODE_CHANGED);
+        case ATS_MENU_WIFI:
+            ui->wifi_on = (v != 0);
+            return (uint32_t)ATS_ACT_WIFI_TOGGLE;
+        case ATS_MENU_DNR:
+            ui->dnr_on = (v != 0);
+            return (uint32_t)ATS_ACT_DNR_TOGGLE;
+        case ATS_MENU_USB_MODE:
+            /* Applied by the board: NVS + esp_restart -> new USB PID */
+            ui->usb_mode = (uint8_t)usb_mode_sanitize((int)v);
+            return (uint32_t)ATS_ACT_USB_MODE_APPLY;
+        case ATS_MENU_SPEAKER:
+            ui->speaker_on = (v != 0);
+            ui->dirty_radio = true;
+            return (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_SPEAKER_TOGGLE);
+        case ATS_MENU_VOLUME:
+            ui->volume = (uint8_t)step_volume((int)v, 0);
+            ui->dirty_radio = true;
+            return (uint32_t)ATS_ACT_RADIO_APPLY;
+        case ATS_MENU_BFO:
+            ui->bfo_hz = (int16_t)step_bfo((int)v, 0, ATS_BFO_UI_MIN_HZ, ATS_BFO_UI_MAX_HZ);
+            ui->dirty_radio = true;
+            return (uint32_t)ATS_ACT_RADIO_APPLY;
+        case ATS_MENU_LW_FREQ:
+            ui->lw_freq_khz = (uint16_t)step_lw_freq((int)v, 0);
+            ui->dirty_radio = true;
+            return (uint32_t)ATS_ACT_RADIO_APPLY;
+        case ATS_MENU_BACKLIGHT:
+            ui->backlight_pct = (uint8_t)step_backlight((int)v, 0);
+            ui->dirty_backlight = true;
+            return (uint32_t)ATS_ACT_BACKLIGHT_APPLY;
+        case ATS_MENU_ROTATION:
+            ui->rotate_180 = (v != 0);
+            ui->dirty_rotation = true;
+            return (uint32_t)ATS_ACT_ROTATION_APPLY;
+        case ATS_MENU_ENCODER:
+            ui->enc_half_step = (v != 0);
+            return (uint32_t)ATS_ACT_ENCODER_APPLY;
+        default:
+            return (uint32_t)ATS_ACT_NONE;
+    }
+}
+
+/* 1st click starts editing (no action), 2nd click commits and leaves edit mode. */
+static uint32_t edit_click(ats_ui_state_t *ui, ats_menu_item_t item, bool *editing)
+{
+    if (!*editing) {
+        *editing = true;
+        ui->edit_val = edit_committed_value(ui, item);
+        return (uint32_t)ATS_ACT_NONE;
+    }
+    *editing = false;
+    return edit_commit(ui, item);
 }
 
 uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta)
@@ -217,33 +375,22 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta)
     }
 
     if (ui->view == ATS_VIEW_ECZAS_TAB && ui->eczas_editing) {
-        ui->usb_mode_sel = (uint8_t)usb_mode_next((eczas_usb_mode_t)ui->usb_mode_sel, delta > 0 ? 1 : -1);
+        ats_menu_item_t item = eczas_edit_item((ats_eczas_tab_item_t)ui->eczas_cursor);
+        ui->edit_val = edit_step_value(item, ui->edit_val, delta);
     } else if (ui->view == ATS_VIEW_ECZAS_TAB) {
         int next = (int)ui->eczas_cursor + (delta > 0 ? 1 : -1);
         if (next < 0) next = 0;
         if (next >= ATS_ECZAS_TAB_COUNT) next = ATS_ECZAS_TAB_COUNT - 1;
         ui->eczas_cursor = (uint8_t)next;
         clamp_scroll(ui->eczas_cursor, &ui->eczas_scroll, ATS_ECZAS_VISIBLE_ROWS, ATS_ECZAS_TAB_COUNT);
+    } else if (ui->view == ATS_VIEW_MENU && ui->menu_editing) {
+        ui->edit_val = edit_step_value((ats_menu_item_t)ui->menu_cursor, ui->edit_val, delta);
     } else if (ui->view == ATS_VIEW_MENU) {
-        if (!ui->menu_editing) {
-            int next = (int)ui->menu_cursor + (delta > 0 ? 1 : -1);
-            if (next < 0) next = 0;
-            if (next >= ATS_MENU_COUNT) next = ATS_MENU_COUNT - 1;
-            ui->menu_cursor = (uint8_t)next;
-            clamp_scroll(ui->menu_cursor, &ui->menu_scroll, ATS_MENU_VISIBLE_ROWS, ATS_MENU_COUNT);
-        } else {
-            switch ((ats_menu_item_t)ui->menu_cursor) {
-                case ATS_MENU_VOLUME:    act = adjust_volume(ui, delta); break;
-                case ATS_MENU_BFO:       act = adjust_bfo(ui, delta, ATS_BFO_UI_MIN_HZ, ATS_BFO_UI_MAX_HZ); break;
-                case ATS_MENU_LW_FREQ:   act = adjust_lw_freq(ui, delta); break;
-                case ATS_MENU_BACKLIGHT: act = adjust_backlight(ui, delta); break;
-                case ATS_MENU_USB_MODE:
-                    ui->usb_mode_sel = (uint8_t)usb_mode_next((eczas_usb_mode_t)ui->usb_mode_sel,
-                                                              delta > 0 ? 1 : -1);
-                    break;
-                default: break;
-            }
-        }
+        int next = (int)ui->menu_cursor + (delta > 0 ? 1 : -1);
+        if (next < 0) next = 0;
+        if (next >= ATS_MENU_COUNT) next = ATS_MENU_COUNT - 1;
+        ui->menu_cursor = (uint8_t)next;
+        clamp_scroll(ui->menu_cursor, &ui->menu_scroll, ATS_MENU_VISIBLE_ROWS, ATS_MENU_COUNT);
     } else if (ui->view == ATS_VIEW_ANTENNA) {
         act = (ui->mode == ATS_MODE_LW_TUNE)
                   ? adjust_lw_freq(ui, delta)
@@ -257,39 +404,15 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta)
     return act;
 }
 
-/* First click starts the Tryb USB selection, the second one confirms it. A
- * changed mode is applied by the board (NVS + esp_restart -> new USB PID). */
-static uint32_t usb_mode_click(ats_ui_state_t *ui, bool *editing)
-{
-    if (!*editing) {
-        *editing = true;
-        ui->usb_mode_sel = (uint8_t)usb_mode_sanitize((int)ui->usb_mode);
-        return (uint32_t)ATS_ACT_NONE;
-    }
-    *editing = false;
-    ui->usb_mode_sel = (uint8_t)usb_mode_sanitize((int)ui->usb_mode_sel);
-    if (ui->usb_mode_sel == ui->usb_mode) {
-        return (uint32_t)ATS_ACT_NONE;
-    }
-    ui->usb_mode = ui->usb_mode_sel;
-    return (uint32_t)ATS_ACT_USB_MODE_APPLY;
-}
-
 static uint32_t handle_eczas_tab_click(ats_ui_state_t *ui)
 {
-    switch ((ats_eczas_tab_item_t)ui->eczas_cursor) {
-        case ATS_ECZAS_HTTP_WIFI:
-            ui->wifi_on = !ui->wifi_on;
-            return (uint32_t)ATS_ACT_WIFI_TOGGLE;
-        case ATS_ECZAS_DNR:
-            ui->dnr_on = !ui->dnr_on;
-            return (uint32_t)ATS_ACT_DNR_TOGGLE;
-        case ATS_ECZAS_USB_MODE:
-            return usb_mode_click(ui, &ui->eczas_editing);
-        case ATS_ECZAS_SPEAKER:
-            ui->speaker_on = !ui->speaker_on;
-            ui->dirty_radio = true;
-            return (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_SPEAKER_TOGGLE);
+    ats_eczas_tab_item_t item = (ats_eczas_tab_item_t)ui->eczas_cursor;
+    ats_menu_item_t edit_item = eczas_edit_item(item);
+    if (edit_item != ATS_MENU_COUNT) {
+        return edit_click(ui, edit_item, &ui->eczas_editing);
+    }
+    ui->eczas_editing = false;
+    switch (item) {
         case ATS_ECZAS_OPEN_CLOCK:
             ui->view = ATS_VIEW_CLOCK;
             ui->prev_view = ATS_VIEW_CLOCK;
@@ -307,31 +430,17 @@ static uint32_t handle_eczas_tab_click(ats_ui_state_t *ui)
 
 static uint32_t handle_menu_click(ats_ui_state_t *ui)
 {
-    switch ((ats_menu_item_t)ui->menu_cursor) {
+    ats_menu_item_t item = (ats_menu_item_t)ui->menu_cursor;
+    if (menu_item_editable(item)) {
+        return edit_click(ui, item, &ui->menu_editing);
+    }
+    ui->menu_editing = false;
+    switch (item) {
         case ATS_MENU_ECZAS_TAB:
             ui->view = ATS_VIEW_ECZAS_TAB;
+            ui->eczas_editing = false;
             clamp_scroll(ui->eczas_cursor, &ui->eczas_scroll, ATS_ECZAS_VISIBLE_ROWS, ATS_ECZAS_TAB_COUNT);
             return (uint32_t)ATS_ACT_NONE;
-        case ATS_MENU_MODE:
-            ui->mode = (ats_radio_mode_t)(((int)ui->mode + 1) % ATS_MODE_COUNT);
-            /* H2: Default speaker OFF when entering PCSK-225 mode to keep RF quiet */
-            if (ui->mode == ATS_MODE_ECZAS_SSB) {
-                ui->speaker_on = false;
-            }
-            ui->dirty_radio = true;
-            return (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_MODE_CHANGED);
-        case ATS_MENU_WIFI:
-            ui->wifi_on = !ui->wifi_on;
-            return (uint32_t)ATS_ACT_WIFI_TOGGLE;
-        case ATS_MENU_DNR:
-            ui->dnr_on = !ui->dnr_on;
-            return (uint32_t)ATS_ACT_DNR_TOGGLE;
-        case ATS_MENU_USB_MODE:
-            return usb_mode_click(ui, &ui->menu_editing);
-        case ATS_MENU_SPEAKER:
-            ui->speaker_on = !ui->speaker_on;
-            ui->dirty_radio = true;
-            return (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_SPEAKER_TOGGLE);
         case ATS_MENU_ANT_TUNE:
             /* Click: AUTO -> start scan; running scan -> cancel; manual ANTCAP -> back to AUTO */
             if (!ui->ant_tune_busy && ui->antcap != 0u) {
@@ -340,24 +449,10 @@ static uint32_t handle_menu_click(ats_ui_state_t *ui)
                 return (uint32_t)ATS_ACT_RADIO_APPLY;
             }
             return (uint32_t)ATS_ACT_ANT_TUNE;
-        case ATS_MENU_VOLUME:
-        case ATS_MENU_BFO:
-        case ATS_MENU_LW_FREQ:
-        case ATS_MENU_BACKLIGHT:
-            ui->menu_editing = !ui->menu_editing;
-            return (uint32_t)ATS_ACT_NONE;
-        case ATS_MENU_ROTATION:
-            ui->rotate_180 = !ui->rotate_180;
-            ui->dirty_rotation = true;
-            return (uint32_t)ATS_ACT_ROTATION_APPLY;
-        case ATS_MENU_ENCODER:
-            ui->enc_half_step = !ui->enc_half_step;
-            return (uint32_t)ATS_ACT_ENCODER_APPLY;
         case ATS_MENU_BOOTLOADER:
             return (uint32_t)ATS_ACT_BOOTLOADER;
         case ATS_MENU_BACK:
         default:
-            ui->menu_editing = false;
             ui->view = (ui->prev_view < ATS_VIEW_LIVE_COUNT) ? ui->prev_view : ATS_VIEW_CLOCK;
             return (uint32_t)ATS_ACT_NONE;
     }
@@ -372,8 +467,12 @@ uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev)
 
     if (ui->view == ATS_VIEW_ECZAS_TAB) {
         if (ev == ATS_BTN_LONG) {
-            ui->eczas_editing = false;
-            ui->view = ATS_VIEW_MENU;
+            /* Long press: cancel a running edit (stay), otherwise back to the menu */
+            if (ui->eczas_editing) {
+                ui->eczas_editing = false;
+            } else {
+                ui->view = ATS_VIEW_MENU;
+            }
             return act;
         }
         act = handle_eczas_tab_click(ui);
@@ -383,8 +482,11 @@ uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev)
 
     if (ui->view == ATS_VIEW_MENU) {
         if (ev == ATS_BTN_LONG) {
-            ui->menu_editing = false;
-            ui->view = (ui->prev_view < ATS_VIEW_LIVE_COUNT) ? ui->prev_view : ATS_VIEW_CLOCK;
+            if (ui->menu_editing) {
+                ui->menu_editing = false;
+            } else {
+                ui->view = (ui->prev_view < ATS_VIEW_LIVE_COUNT) ? ui->prev_view : ATS_VIEW_CLOCK;
+            }
             return act;
         }
         act = handle_menu_click(ui);
@@ -400,6 +502,7 @@ uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev)
         ui->prev_view = ui->view;
         ui->view = ATS_VIEW_MENU;
         ui->menu_editing = false;
+        ui->eczas_editing = false;
         clamp_scroll(ui->menu_cursor, &ui->menu_scroll, ATS_MENU_VISIBLE_ROWS, ATS_MENU_COUNT);
     }
     return act;
