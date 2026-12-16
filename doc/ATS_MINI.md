@@ -5,8 +5,8 @@
 
 > [!IMPORTANT]
 > **✅ Status: przetestowane na prawdziwym ATS-Mini V4 (16 grudnia 2026).** Egzemplarz ze zdjęć poniżej zdekodował czas atomowy PCSK-225 z Solca Kujawskiego (`FRM,…,OK_RS,1,…,2026-12-16T20:20:09Z` → `EVT,STEP` → `EVT,FIX on`), pokazuje go na LCD i wystawia aktywne zdania NMEA (`$GPZDA` + `$GPRMC,…,A,…`) przez USB.
-> - **Zweryfikowane na sprzęcie:** moduł `ESP32-S3-N16R8` (opis `SGFK`), LCD `ST7789` (autodetekcja, domyślny obrót `MADCTL 0xA0`), `SI4732-A10` + patch SSB w NVS (`patch=1`, `224 kHz USB`, `BFO -21` → `f_if ≈ 989 Hz`), **Wariant B (⭐ zalecany: rezystor `1 kΩ` z Pin 1 `LOUT` do Pin 19 `IO11`)**, próbkowanie `ADC2` 8 kS/s z `ovf=0` i `adc_miss=0`, odbiór 225 kHz na ferrytowej cewce DCF77 (`CNR 11–20 dB`, `phase_rms 7–8,5°`), TinyUSB `Monitor` (`303A:4001`) i `Czas (NMEA)` (`303A:4002` — aktywne `$GPZDA` + `$GPRMC,…,A,…` z poprawną sumą kontrolną co 1,000 s na Windows 11), komenda `BOOTLOADER` (`303A:1001`) oraz `WIFI ON` → `WIFI OFF`.
-> - **Jeszcze nie testowane na sprzęcie:** USB `Radio (Audio UAC1)` i `Radio + Czas (Composite)`, Linux, panele `ST7789-HG` / `GC9307`, **Wariant A** (gniazdo 3,5 mm) i płytka **XIAO ESP32-S3 Rev 2.2**.
+> - **Zweryfikowane na sprzęcie:** moduł `ESP32-S3-N16R8` (opis `SGFK`), LCD `ST7789` (autodetekcja, domyślny obrót `MADCTL 0xA0`), `SI4732-A10` + patch SSB w NVS (`patch=1`, `224 kHz USB`, `BFO -21` → `f_if ≈ 989 Hz`), **Wariant B (⭐ zalecany: rezystor `1 kΩ` z Pin 1 `LOUT` do Pin 19 `IO11`)**, próbkowanie `ADC2` 8 kS/s z `ovf=0` i `adc_miss=0`, odbiór 225 kHz na ferrytowej cewce DCF77 (`CNR 11–20 dB`, `phase_rms 7–8,5°`), TinyUSB `Monitor` (`303A:4001`) i `Zegar NTP` (USB-NCM `303A:4002`, `192.168.7.1` — `UsbNcm Host Device`, `ping` 0% strat, `w32tm` Stratum 1 ~2 ms na Windows 11 ARM64), komenda `BOOTLOADER` (`303A:1001`) oraz `WIFI ON` → `WIFI OFF`.
+> - **Jeszcze nie testowane na sprzęcie:** `Zegar NTP` na Linux / macOS, panele `ST7789-HG` / `GC9307`, **Wariant A** (gniazdo 3,5 mm). **Zweryfikowane:** `Zegar NTP` (USB-NCM `303A:4002`, `192.168.7.1`) na Windows 11 ARM64 z `w32tm` (Stratum 1, ~2 ms).
 
 > [!WARNING]
 > **Głośnik wewnętrzny zakłóca odbiór 225 kHz — do dekodowania czasu ustaw `SPK OFF`** (menu `[ ] Głośnik wewnętrzny` albo komenda `SPK OFF`). Wzmacniacz klasy D (`AMP_EN = IO10`) podnosi tło szumu RF przy 225 kHz i potrafi zerwać synchronizację PLL demodulatora. Do testów słuchaj po cichu (`VOL 10`) albo przez słuchawki.
@@ -180,7 +180,7 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
      - **Graficzne checkboxy `[✓]` / `[ ]` ustawiane tak samo jak każda inna opcja: klik → obrót → klik** (wszystkie opcje sieciowe i DSP są **domyślnie WYŁĄCZONE `[ ]`** przy starcie!):
        - `[ ]` **`Serwer HTTP + Wi-Fi`** — włącza/wyłącza Wi-Fi + panel WWW (`/`) + serwer czasu NTP (`UDP:123`), bezpiecznie wstrzymując i wznawiając `ADC2`; przy włączonym serwerze co godzinę o `xx:57` automatycznie nasłuchuje czasu (do 3 min, stan `NASŁUCH`)!
        - `[ ]` **`Odszumianie (USB/PCM)`** — włącza/wyłącza filtr redukcji szumów impulsowych w strumieniu cyfrowym USB/PCM,
-       - `•` **`Tryb USB`** — obrót wybiera `Monitor` / `Czas (NMEA)` / `Radio (Audio)` / `Radio+Czas`, drugi klik zapisuje tryb w NVS i restartuje USB (ekran `ZMIANA TRYBU USB` z nowym PID),
+       - `•` **`Tryb USB`** — obrót przełącza `Monitor` ↔ `Zegar NTP`, drugi klik zapisuje tryb w NVS i restartuje USB (ekran `ZMIANA TRYBU USB`, nowy PID). W trybie `Zegar NTP` przy wyłączonym Wi-Fi linia sieci na ekranie `Zegar Atomowy` / `Zakładka PCSK-225` pokazuje **`USB NTP: 192.168.7.1`**, a ekran radia kafelek `Serwer HTTP/NTP: USB` + `http://192.168.7.1`.
        - `[✓]` **`Głośnik wewnętrzny`** — włącza/wyłącza wzmacniacz `AMP_EN (IO10)` *(w trybie `PCSK-225` domyślnie WYŁ dla najniższych zakłóceń RF)*,
      - Szybkie skróty: **`Widok Zegara Atomowego`**, **`Strojenie Anteny 225 kHz`** i **`← Powrót do Menu`**.
    - **Jednolity model edycji (wszystkie ustawienia w `MENU PROJEKTU` i `ZAKŁADCE PCSK-225`):** **1. klik** wchodzi w edycję (pomarańczowa ramka i pomarańczowe pole wartości), **obrót** zmienia tylko proponowaną wartość (listy i `WYŁ ↔ WŁ` cyklicznie, liczby z ograniczeniem min/max) — **nic nie jest jeszcze stosowane** (Wi-Fi nie startuje, głośnik/ekran/USB/radio się nie zmieniają), **2. klik** zatwierdza i dopiero wtedy stosuje zmianę (bez zmiany wartości: nic się nie dzieje, brak zapisu NVS i restartu), **długie przytrzymanie** anuluje edycję i zostawia poprzednią wartość. Stopka podczas edycji: `Obrót: Zmień | Klik: Zatwierdź | Długi: Anuluj` (dla `Tryb USB`: `Klik: Restart USB`). Pozycje-akcje (`Zakładka PCSK-225 →`, `Auto-strojenie ant.`, `Tryb wgrywania (BOOT)`, skróty widoków, `Powrót`) działają jednym kliknięciem.
@@ -208,27 +208,25 @@ Patch wgrywasz z **własnego lokalnego pliku**, w 100% po stronie przeglądarki,
 
 1. **Pobierz `patch_full.h`** — otwórz bezpośredni link **[`patch_full.h` (PU2CLR SI4735)](https://raw.githubusercontent.com/pu2clr/SI4735/700ca41a033bb93f5f9c4cca68d2746d627c8e8a/src/patch_full.h)** i zapisz plik na dysku (`Ctrl+S` jako `patch_full.h`). Firmware akceptuje również nieskompresowany `patch_init.h` lub surowy `.bin` (nie używaj `patch_ssb_compressed.h`).
 2. **Połącz radio przez USB i upuść plik** — w zakładce **[⚡ Wgrywanie](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/#flash)** w sekcji **Patch SSB SI4732** kliknij **„Połącz przez USB”** (po wgraniu firmware radio startuje w trybie USB **`Monitor`**), a następnie przeciągnij zapisany `patch_full.h` na pole upuszczania (lub kliknij, aby wybrać plik). Poprawny patch (`CRC-32`) trafia przez USB (`PATCH BEGIN / DATA / END`) do pamięci `nvs` (`ssb_patch`).
-3. **Gotowe — Plug & Play `Czas (NMEA)`** — po poprawnej weryfikacji firmware odpowiada `PATCH ok saved_and_active`, ustawia tryb `PCSK-225` (zapis w NVS) i — **jeśli radio było w trybie USB `Monitor`** — wysyła `USB MODE TIME (auto after patch; rebooting)`, po ok. 0,4 s restartuje USB i zgłasza się jako **„PCSK-225 Czas NMEA”** (`303A:4002`). Web Serial nie jest już potrzebny. Tryb możesz w każdej chwili przełączyć z powrotem (`Monitor`, `Radio`, `Radio+Czas`) w menu LCD (`Tryb USB`) lub komendą `USB MODE ...`.
+3. **Gotowe — Plug & Play `Zegar NTP`** — po poprawnej weryfikacji firmware odpowiada `PATCH ok saved_and_active`, ustawia tryb `PCSK-225` (zapis w NVS) i automatycznie przełącza USB z `Monitor` w **`Zegar NTP`** (USB-NCM `303A:4002`, `192.168.7.1`, linia `USB MODE NTP (auto after patch; ...)`). Web Serial nie jest już potrzebny; panel radia: `http://192.168.7.1/`.
 
 Usunięcie patcha: przycisk **„Usuń patch z NVS”** lub komenda `PATCH CLEAR` (w trybie `Monitor`).
 
 ---
 
-## 6b. Tryby USB Plug & Play (TinyUSB, Linux + Windows bez sterowników)
+## 6b. Tryby USB Plug & Play (TinyUSB, Windows + Linux + macOS bez sterowników)
 
 | Tryb na LCD | Komenda | VID:PID / nazwa urządzenia | Co widzi komputer |
 | --- | --- | --- | --- |
-| **`Monitor`** (domyślny) | `USB MODE MONITOR` | `303A:4001` „PCSK-225 Monitor” | Port CDC-ACM: CLI, telemetria (`ATS`, `STS`, `FRM`, `NET`, `CFG`), patch SSB, Web Serial `AUD` — 100% zgodny z Web Monitorem |
-| **`Czas (NMEA)`** | `USB MODE TIME` | `303A:4002` „PCSK-225 Czas NMEA” | Port CDC-ACM z czystym NMEA 0183: `$GPZDA` (tylko przy ważnej synchronizacji) + `$GPRMC` co 1 s, wysyłane na krawędzi sekundy; bez `ESP_LOG`/`STS`/`FRM`/`ATS` |
-| **`Radio (Audio)`** | `USB MODE RADIO` | `303A:4003` „PCSK-225 Radio” | Mikrofon USB Audio Class 1.0: 16 kHz, 16 bit, mono (32 B/ms, `wMaxPacketSize` 34 B); **brak portu COM** |
-| **`Radio+Czas`** | `USB MODE RADIO_TIME` | `303A:4004` „PCSK-225 Radio+Czas” | Urządzenie złożone z IAD: UAC1 (interfejsy 0+1) + CDC NMEA (2+3) jednym kablem |
+| **`Monitor`** (domyślny) | `USB MODE MONITOR` | `303A:4001` „PCSK-225 Monitor” | Port CDC-ACM: CLI, telemetria (`ATS`, `STS`, `FRM`, `NET`, `CFG`), patch SSB, strumień `AUD` |
+| **`Zegar NTP`** | `USB MODE NTP` (alias `USB MODE TIME`) | `303A:4002` „PCSK-225 Zegar NTP” | **Karta sieciowa USB-NCM** (`UsbNcm Host Device` w Windows 10/11 — MS OS 2.0 `WINNCM`, bez sterowników; `cdc_ncm` w Linux) z radiem pod **`192.168.7.1`**: NTP Stratum 1 (`UDP:123`) i panel `http://192.168.7.1/` |
 
-- **Audio:** w `Jedynka AM` / `LW` do UAC1 trafia czyste AM z `IO11` (z opcjonalnym DNR); w `PCSK-225` (224 kHz USB) dodatkowo filtr **notch 988,7 Hz** (Q = 4) usuwa gwizd nośnej PCSK-225, żeby dało się słuchać Jedynki — demodulator fazy zawsze dostaje surowe, niefiltrowane próbki. Upsampler ×2 (interpolacja liniowa) zamienia 8 kS/s na 16 kS/s; między DSP a przerwaniem USB pracuje bezalokacyjny bufor lock-free (2048 próbek).
-- **Komendy w trybach NMEA:** port `Czas` / `Radio+Czas` nadal przyjmuje `USB MODE MONITOR`, `USB STATUS`, `BOOTLOADER`, `STATUS` i inne — odpowiada wyłącznie na jawne komendy (linie bez `$`), więc `gpsd` / `chrony` / NMEATime2 nie widzą żadnego szumu.
-- **Linux:** `gpsd -n /dev/ttyACM0` + `refclock SHM 0 refid ECZ` w `chrony.conf`; zalecana reguła udev `ENV{ID_MM_DEVICE_IGNORE}="1"` dla `303a:4001|4002|4004`, żeby ModemManager nie sondował portu (gotowy fragment w [`README.md`](../README.md#-tryby-usb-plug--play-linux--windows)).
-- **Windows:** `Czas (NMEA)` → `COMx` (`usbser.sys`) dla Meinberg NTP (`server 127.127.20.x mode 0`) lub NMEATime2; `Radio` → *Ustawienia dźwięku → Wejście → PCSK-225 Radio → Właściwości → Nasłuchuj → „Nasłuchuj tego urządzenia”*.
-- **Powrót do wgrywania:** `Tryb wgrywania (BOOT)` w `MENU PROJEKTU` (działa w każdym trybie, także `Radio` bez portu COM), komenda `BOOTLOADER`, „dotknięcie” portu prędkością 1200 baud (otwórz i zamknij — np. `stty -F /dev/ttyACM0 1200`), w trybie `Monitor` także sekwencja resetu esptool (DTR/RTS) z Web Flashera, a w ostateczności przycisk `BOOT` przy włączaniu zasilania. Przytrzymane pokrętło przy włączaniu zawsze przywraca `Monitor`.
-- **Uwaga sprzętowa (uczciwie):** na fizycznym ATS-Mini V4 z Windows 11 sprawdzone są tryby `Monitor` (`303A:4001`) i `Czas (NMEA)` (`303A:4002`), przełączanie między nimi oraz wejście w bootloader (`303A:1001`). Enumeracja UAC1 (`Radio`, `Radio + Czas`) i praca pod Linuksem nie były jeszcze testowane na sprzęcie — dla nich są tylko testy hosta, kompilacja CI i symulator.
+- **Windows Time:** `w32tm /config /manualpeerlist:192.168.7.1 /syncfromflags:manual /update` + `w32tm /resync`; test `w32tm /stripchart /computer:192.168.7.1 /dataonly /samples:3`. **Linux:** `server 192.168.7.1 iburst` w `chrony.conf`.
+- **Bez przejęcia internetu:** DHCP radia (`192.168.7.2…9/24`) nie wysyła bramy (router) ani DNS — komputer nie dostaje trasy domyślnej przez radio.
+- **Wi-Fi WYŁ:** USB-NCM nie włącza radia Wi-Fi, więc `ADC2`/`IO11` odbiera 225 kHz bez przerw (`ovf=0`). Po `WIFI ON` (menu LCD lub `POST /api/wifi?on=1`) działają oba interfejsy; `WIFI OFF` nie zatrzymuje serwera USB. Wolna sterta (sprzęt): ~61 KB przy USB-NCM + Wi-Fi WYŁ, ~26 KB przy USB-NCM + SoftAP.
+- **Panel / API:** `GET /api/status` (`fix`, `stratum`, `ntp`, `cnr_db`, `rssi_dbuv`, `adc_ovf`, `heap_free`, `usb_ip`…), `GET /api/usb`, `POST /api/usb?mode=monitor|ntp|boot`, `POST /api/wifi?on=0|1`.
+- **Powrót do `Monitor`:** przycisk na panelu, `curl -X POST "http://192.168.7.1/api/usb?mode=monitor"`, `Tryb USB` w menu LCD lub pokrętło wciśnięte przy włączaniu. **BOOT:** `POST /api/usb?mode=boot` albo `Tryb wgrywania (BOOT)` w `MENU PROJEKTU` (ROM `303A:1001`).
+- **Starsze ustawienie z v2.2 w NVS** (`Czas NMEA` / `Radio+Czas`) uruchamia się jako `Zegar NTP`, `Radio (Audio)` jako `Monitor`.
 
 ---
 
@@ -253,8 +251,8 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 | `ANTCAP AUTO\|<0..6143>` | Ręczne `ANTCAP` (`0`/`AUTO` = automatyczny dobór przez `SI4732`, `1..6143` = `7 pF + 95 fF × N`); zapis w NVS (`ats_cfg` v3, stare v2 wczytują się z `AUTO`) |
 | `VIEW [CLOCK\|RADIO\|ANT\|ECZAS\|MENU]` | Przełączenie ekranu LCD (`Zegar Atomowy`, `PR Jedynka`, `Strojenie Anteny`, `Zakładka PCSK-225`, `Menu Projektu`) |
 | `PATCH STATUS` / `PATCH CLEAR` | Sprawdzenie stanu lub usunięcie patcha SSB z NVS |
-| `USB MODE MONITOR\|TIME\|RADIO\|RADIO_TIME` | Zmiana trybu USB Plug & Play (zapis w NVS + restart USB z nowym PID) |
-| `USB STATUS` | `USB mode=... pid=0x400x vid=0x303A profile=... cdc=0\|1 uac=0\|1 product="..."` |
+| `USB MODE MONITOR\|NTP` (alias `TIME`) | Zmiana trybu USB Plug & Play (zapis w NVS + restart USB z nowym PID) |
+| `USB STATUS` | `USB mode=monitor\|ntp pid=0x400x vid=0x303A profile=CDC-ACM\|CDC-NCM cdc=0\|1 ncm=0\|1 ip=192.168.7.1\|- product="..."` |
 | `BOOTLOADER` | Restart do bootloadera ROM USB (`303A:1001`) — wgrywanie w Web Flasherze |
 
 ---

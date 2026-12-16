@@ -6,7 +6,7 @@
  *   ESP32/firmware/src/ats_mini_font.{h,c}   — 5×10 UTF-8 bitmap font (Polish diacritics)
  *   ESP32/firmware/src/ats_mini_ui.{h,c}     — encoder + UI state machine, labels, helpers
  *   ESP32/firmware/src/ats_mini_render.c     — RGB565 strip renderer (all 5 screens)
- *   ESP32/firmware/src/usb_mode_proto.{h,c}  — 4 TinyUSB Plug-and-Play USB modes (PID table)
+ *   ESP32/firmware/src/usb_mode_proto.{h,c}  — 2 TinyUSB Plug-and-Play USB modes (Monitor / Zegar NTP)
  *
  * Pure ES module: no DOM access, importable from Node (tests) and the browser.
  * UI state / telemetry objects use the exact C struct field names.
@@ -66,13 +66,13 @@ export const USB_REBOOT = Object.freeze({ NONE: 0, MODE: 1, BOOTLOADER: 2 });
 
 /* ===================== TinyUSB Plug-and-Play USB modes (usb_mode_proto.c) ===================== */
 
-export const USB_MODE = Object.freeze({ MONITOR: 0, TIME_NMEA: 1, RADIO_UAC: 2, RADIO_TIME: 3, COUNT: 4 });
+export const USB_MODE = Object.freeze({ MONITOR: 0, NTP: 1, COUNT: 2 });
 export const ECZAS_USB_VID = 0x303a;
+/** USB-NCM network of the Zegar NTP mode (no router / DNS in the DHCP offer). */
+export const ECZAS_USB_NET_IP = '192.168.7.1';
 export const USB_MODES = Object.freeze([
-  Object.freeze({ mode: 0, token: 'monitor', cmd: 'MONITOR', label_pl: 'Monitor', product: 'PCSK-225 Monitor', profile: 'CDC-ACM', pid: 0x4001, has_cdc: true, has_uac: false, cdc_is_nmea: false }),
-  Object.freeze({ mode: 1, token: 'time', cmd: 'TIME', label_pl: 'Czas (NMEA)', product: 'PCSK-225 Czas NMEA', profile: 'CDC-ACM-NMEA', pid: 0x4002, has_cdc: true, has_uac: false, cdc_is_nmea: true }),
-  Object.freeze({ mode: 2, token: 'radio', cmd: 'RADIO', label_pl: 'Radio (Audio)', product: 'PCSK-225 Radio', profile: 'UAC1', pid: 0x4003, has_cdc: false, has_uac: true, cdc_is_nmea: false }),
-  Object.freeze({ mode: 3, token: 'radio_time', cmd: 'RADIO_TIME', label_pl: 'Radio+Czas', product: 'PCSK-225 Radio+Czas', profile: 'UAC1+CDC-IAD', pid: 0x4004, has_cdc: true, has_uac: true, cdc_is_nmea: true }),
+  Object.freeze({ mode: 0, token: 'monitor', cmd: 'MONITOR', label_pl: 'Monitor', product: 'PCSK-225 Monitor', profile: 'CDC-ACM', serial_suffix: '', pid: 0x4001, has_cdc: true, has_ncm: false }),
+  Object.freeze({ mode: 1, token: 'ntp', cmd: 'NTP', label_pl: 'Zegar NTP', product: 'PCSK-225 Zegar NTP', profile: 'CDC-NCM', serial_suffix: 'NCM', pid: 0x4002, has_cdc: false, has_ncm: true }),
 ]);
 
 export const usbModeSanitize = (m) => (Number.isInteger(m) && m >= 0 && m < USB_MODE.COUNT ? m : USB_MODE.MONITOR);
@@ -1364,11 +1364,15 @@ function formatWifiSummary(cap, ui, tel) {
   if (tel.wifi_state === WIFI.CONNECTING || ui.wifi_on) {
     return snprintf(cap, 'Wi-Fi: Łączenie / start serwera...');
   }
+  if (usbModeInfo(u8(ui.usb_mode)).has_ncm) {
+    return snprintf(cap, 'USB NTP: %s', ECZAS_USB_NET_IP);
+  }
   return snprintf(cap, 'Serwer HTTP/Wi-Fi: WYŁ (Menu → włącz)');
 }
 
 function netColor(ui, tel) {
   if (tel.wifi_sync_window) return COL.CYAN;
+  if (tel.wifi_state === WIFI.OFF && !ui.wifi_on && usbModeInfo(u8(ui.usb_mode)).has_ncm) return COL.GREEN;
   return tel.wifi_state === WIFI.CONNECTED ? COL.GREEN
     : tel.wifi_state === WIFI.AP ? COL.PURPLE
       : ui.wifi_on ? COL.AMBER : COL.MUTED;
@@ -1540,16 +1544,17 @@ function renderRadioScreen(ctx, ui, tel) {
   drawText(ctx, 169, 87, 'Filtr szumów USB', 1, COL.MUTED);
   drawText(ctx, 169, 99, ui.dnr_on ? 'DNR (USB): WŁ' : 'DNR (USB): WYŁ', 1, ui.dnr_on ? COL.GREEN : COL.TEXT);
 
-  const usbUac = usbModeInfo(u8(ui.usb_mode)).has_uac;
+  const usbNcm = usbModeInfo(u8(ui.usb_mode)).has_ncm;
   fillRect(ctx, 6, 114, 151, 26, COL.CARD);
-  drawRectFrame(ctx, 6, 114, 151, 26, usbUac ? COL.CYAN : COL.BORDER);
+  drawRectFrame(ctx, 6, 114, 151, 26, usbNcm ? COL.CYAN : COL.BORDER);
   drawText(ctx, 12, 116, 'Tryb USB', 1, COL.MUTED);
-  drawText(ctx, 12, 128, usbModeLabelPl(u8(ui.usb_mode)), 1, usbUac ? COL.CYAN : COL.TEXT);
+  drawText(ctx, 12, 128, usbModeLabelPl(u8(ui.usb_mode)), 1, usbNcm ? COL.CYAN : COL.TEXT);
 
   const syncWin = !!tel.wifi_sync_window;
   const srvOn = !syncWin && (tel.wifi_state === WIFI.CONNECTED || tel.wifi_state === WIFI.AP);
+  const usbSrv = usbNcm && !ui.wifi_on;
   fillRect(ctx, 163, 114, 151, 26, COL.CARD);
-  drawRectFrame(ctx, 163, 114, 151, 26, syncWin ? COL.CYAN : srvOn ? COL.PURPLE : COL.BORDER);
+  drawRectFrame(ctx, 163, 114, 151, 26, syncWin ? COL.CYAN : srvOn ? COL.PURPLE : usbSrv ? COL.GREEN : COL.BORDER);
   if (syncWin) {
     drawText(ctx, 169, 116, 'NASŁUCH CZASU', 1, COL.CYAN);
     line = snprintf(64, 'Wi-Fi za %u:%02u', syncMin(tel), syncSec(tel));
@@ -1559,6 +1564,9 @@ function renderRadioScreen(ctx, ui, tel) {
     drawText(ctx, 169, 116, 'Serwer HTTP/NTP: WŁ', 1, COL.PURPLE);
     line = snprintf(64, 'http://%s', ipB.length ? ipB : '192.168.4.1');
     drawText(ctx, 169, 128, line, 1, COL.GREEN);
+  } else if (usbSrv) {
+    drawText(ctx, 169, 116, 'Serwer HTTP/NTP: USB', 1, COL.GREEN);
+    drawText(ctx, 169, 128, `http://${ECZAS_USB_NET_IP}`, 1, COL.GREEN);
   } else {
     drawText(ctx, 169, 116, 'Serwer HTTP/NTP', 1, COL.MUTED);
     if (ui.wifi_on) {

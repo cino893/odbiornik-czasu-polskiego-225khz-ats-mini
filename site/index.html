@@ -446,7 +446,7 @@
 
         <ul class="hwv-checks">
           <li data-i18n="hwv_chk_sync">Zegar PCSK-225 <strong>SYNCHR.</strong> — <code>21:26:51</code>, Środa 16.12.2026 CET, <code>CNR +14,7 dB</code></li>
-          <li data-i18n="hwv_chk_nmea">Aktywne NMEA <code>$GPZDA</code> + <code>$GPRMC</code> na USB (tryb Czas <code>303A:4002</code>, Windows 11)</li>
+          <li data-i18n="hwv_chk_nmea">Zegar NTP po kablu USB (USB-NCM <code>303A:4002</code>, <code>192.168.7.1</code>): Windows 11 ARM64 <code>UsbNcm</code>, <code>w32tm</code> Stratum 1</li>
           <li data-i18n="hwv_chk_mod">⭐ Wariant B: SI4732 Pin 1 <code>LOUT</code> → sam rezystor <code>1 kΩ</code> → ESP32 Pin 19 <code>IO11</code></li>
           <li data-i18n="hwv_chk_ant">Auto-strojenie anteny <code>ANTCAP</code>: <code>AUTO</code> trafia w rezonans cewki DCF77 (<code>READANTCAP ≈ 2900</code>)</li>
         </ul>
@@ -497,7 +497,7 @@
           🔇 <strong>Do odbioru czasu PCSK-225 wyłącz głośnik wewnętrzny (<code>SPK OFF</code>).</strong> Wzmacniacz klasy D silnie zakłóca odbiór 225 kHz; przy <code>SPK OFF</code> firmware utrzymuje optymalny poziom <code>RX_VOLUME = 58/63</code> na <code>IO11</code>.
         </p>
         <p class="hwv-untested" data-i18n="hwv_untested">
-          <strong>Jeszcze nie testowane na sprzęcie:</strong> tryby USB <code>Radio (Audio UAC1)</code> i <code>Radio + Czas (Composite)</code>, Linux (<code>gpsd</code> / <code>chrony</code>), Wariant A (gniazdo 3,5 mm) oraz płytka XIAO ESP32-S3 Rev 2.2 (<code>HEAD</code> + <code>MAIN</code>) — dla nich są na razie testy hosta, CI i symulator.
+          <strong>Jeszcze nie testowane na sprzęcie:</strong> tryb Zegar NTP na Linux (<code>cdc_ncm</code> + <code>chrony</code>) i macOS, Wariant A (gniazdo 3,5 mm) oraz płytka XIAO ESP32-S3 Rev 2.2 (<code>HEAD</code> + <code>MAIN</code>) — dla nich są na razie testy hosta, CI i symulator.
         </p>
       </section>
     </section>
@@ -665,7 +665,7 @@
           </div>
         </div>
 
-        <!-- PANEL: TRYB USB — 4 profile TinyUSB Plug & Play (Linux + Windows) -->
+        <!-- PANEL: TRYB USB — 2 profile TinyUSB Plug & Play: Monitor (CDC-ACM) + Zegar NTP (USB-NCM) -->
         <div id="mon-panel-usb" class="panel subpanel usb-card" role="tabpanel" aria-labelledby="mon-tab-usb" hidden>
           <div class="panel-head">
             <div>
@@ -682,24 +682,15 @@
               <span class="usb-mode-pid">303A:4001 • CDC-ACM</span>
               <span class="muted-sm" data-i18n="usb_m_monitor_d">Ta strona: CLI, telemetria, patch SSB, audio AUD.</span>
             </button>
-            <button class="usb-mode" type="button" role="radio" aria-checked="false" data-usb-mode="time" disabled>
-              <span class="usb-mode-name" data-i18n="usb_m_time">Czas (NMEA)</span>
-              <span class="usb-mode-pid">303A:4002 • CDC NMEA</span>
-              <span class="muted-sm" data-i18n="usb_m_time_d">Czyste $GPZDA + $GPRMC co 1 s: gpsd / chrony, Meinberg NTP, NMEATime2.</span>
-            </button>
-            <button class="usb-mode" type="button" role="radio" aria-checked="false" data-usb-mode="radio" disabled>
-              <span class="usb-mode-name" data-i18n="usb_m_radio">Radio (Audio UAC1)</span>
-              <span class="usb-mode-pid">303A:4003 • UAC1</span>
-              <span class="muted-sm" data-i18n="usb_m_radio_d">Mikrofon USB 16 kHz / 16 bit / mono — bez portu COM.</span>
-            </button>
-            <button class="usb-mode" type="button" role="radio" aria-checked="false" data-usb-mode="radio_time" disabled>
-              <span class="usb-mode-name" data-i18n="usb_m_radio_time">Radio + Czas (Composite)</span>
-              <span class="usb-mode-pid">303A:4004 • UAC1 + CDC</span>
-              <span class="muted-sm" data-i18n="usb_m_radio_time_d">Jednocześnie mikrofon USB i port NMEA (IAD) jednym kablem.</span>
+            <button class="usb-mode" type="button" role="radio" aria-checked="false" data-usb-mode="ntp" disabled>
+              <span class="usb-mode-name" data-i18n="usb_m_ntp">Zegar NTP (USB-NCM)</span>
+              <span class="usb-mode-pid">303A:4002 • CDC-NCM • 192.168.7.1</span>
+              <span class="muted-sm" data-i18n="usb_m_ntp_d">Karta sieciowa po kablu USB: <code>192.168.7.1</code> — NTP Stratum 1 i panel WWW. Wi-Fi zostaje WYŁ.</span>
             </button>
           </div>
+          <p class="muted-sm" data-i18n="usb_ntp_howto">Windows: <code>w32tm /config /manualpeerlist:192.168.7.1 /syncfromflags:manual /update</code> i <code>w32tm /resync</code>. Linux: <code>server 192.168.7.1 iburst</code>.</p>
           <p id="usb-status" class="patch-status muted-sm" role="status" aria-live="polite" data-i18n="usb_note">
-            Po zmianie trybu radio zapisuje wybór w NVS i restartuje się — komputer wykryje nowe urządzenie USB (nowy PID). W trybach Czas i Radio+Czas ta strona nadal może wysłać <code>USB MODE MONITOR</code>.
+            Po zmianie trybu radio zapisuje wybór w NVS i restartuje się — komputer wykryje nowe urządzenie USB (nowy PID). W trybie <strong>Zegar NTP</strong> wróć do Monitora przyciskiem na <code>http://192.168.7.1/</code>, w menu LCD albo trzymając pokrętło przy włączaniu.
           </p>
           <div class="usb-boot-row">
             <button id="btn-usb-boot" class="btn btn-ghost btn-sm" type="button" disabled data-i18n="usb_boot_btn">⚙️ Tryb BOOT (wgrywanie)</button>

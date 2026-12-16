@@ -215,7 +215,7 @@ static int selfcheck(void)
     }
     for (int r = (int)ATS_USB_REBOOT_MODE; r <= (int)ATS_USB_REBOOT_BOOTLOADER; ++r) {
         ats_ui_init(&ui);
-        ui.usb_mode = 3u;
+        ui.usb_mode = 1u;
         tel.usb_reboot = (uint8_t)r;
         int diff = render_checked(&ui, &tel);
         printf("selfcheck usb_reboot=%d strip_vs_full_diff=%d\n", r, diff);

@@ -104,14 +104,16 @@ test('constants, enums, palette and Polish labels match the C sources', () => {
   for (const [k, v] of Object.entries(sim.USB_MODE)) assert.equal(v, uenum(`USB_MODE_${k}`), `USB_MODE_${k}`);
   assert.equal(sim.ECZAS_USB_VID, Number(uhdr.match(/#define ECZAS_USB_VID\s+(0x[0-9A-Fa-f]+)u/)[1]));
   const rows = [...usrc.split('USB_MODES[USB_MODE_COUNT] = {')[1].split('};')[0]
-    .matchAll(/\{\s*(USB_MODE_\w+),\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*(ECZAS_USB_PID_\w+),\s*(true|false),\s*(true|false),\s*(true|false)\s*\}/g)];
+    .matchAll(/\{\s*(USB_MODE_\w+),\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*(ECZAS_USB_PID_\w+),\s*(true|false),\s*(true|false)\s*\}/g)];
   assert.equal(rows.length, sim.USB_MODE.COUNT);
+  assert.equal(sim.USB_MODE.COUNT, 2, 'two USB modes: Monitor + Zegar NTP');
   rows.forEach((r, i) => {
     const js = sim.USB_MODES[i];
-    const pid = Number(uhdr.match(new RegExp(`#define ${r[7]}\\s+(0x[0-9A-Fa-f]+)u`))[1]);
-    assert.deepEqual([js.token, js.cmd, js.label_pl, js.product, js.profile, js.pid, js.has_cdc, js.has_uac, js.cdc_is_nmea],
-      [r[2], r[3], r[4], r[5], r[6], pid, r[8] === 'true', r[9] === 'true', r[10] === 'true'], `USB mode row ${i}`);
+    const pid = Number(uhdr.match(new RegExp(`#define ${r[8]}\\s+(0x[0-9A-Fa-f]+)u`))[1]);
+    assert.deepEqual([js.token, js.cmd, js.label_pl, js.product, js.profile, js.serial_suffix, js.pid, js.has_cdc, js.has_ncm],
+      [r[2], r[3], r[4], r[5], r[6], r[7], pid, r[9] === 'true', r[10] === 'true'], `USB mode row ${i}`);
   });
+  assert.equal(sim.ECZAS_USB_NET_IP, uhdr.match(/#define ECZAS_USB_NET_IP_STR\s+"([^"]+)"/)[1]);
 
   const proto = readSrc('si4732_proto.h');
   const pdef = (name) => Number(proto.match(new RegExp(`#define ${name}\\s+\\(?(-?\\d+)`))[1]);
@@ -345,10 +347,12 @@ test('menu scroll, numeric edit bounds and checkbox toggles', () => {
   edit(MENU.WIFI, 1, 1);
   assert.equal(commit(), ACT.NONE, 'even number of detents: back to the committed value');
   edit(MENU.USB_MODE, -1);
-  assert.equal(ui.edit_val, sim.USB_MODE.RADIO_TIME, 'Monitor wraps back to Radio+Czas');
+  assert.equal(ui.edit_val, sim.USB_MODE.NTP, 'Monitor wraps back to Zegar NTP');
   assert.equal(ui.usb_mode, sim.USB_MODE.MONITOR);
   assert.equal(commit(), ACT.USB_MODE_APPLY, '2nd click: persist + reboot');
-  assert.equal(ui.usb_mode, sim.USB_MODE.RADIO_TIME);
+  assert.equal(ui.usb_mode, sim.USB_MODE.NTP);
+  edit(MENU.USB_MODE, 1, 1);
+  assert.equal(commit(), ACT.NONE, 'two detents: Zegar NTP -> Monitor -> Zegar NTP, no reboot');
   edit(MENU.USB_MODE);
   assert.equal(commit(), ACT.NONE, 'unchanged mode: no reboot');
   goto(MENU.BOOTLOADER);
@@ -446,8 +450,8 @@ test('Zakładka PCSK-225: scroll, checkbox toggles, quick views and back', () =>
   assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.DNR_TOGGLE);
   assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.NONE, 'Tryb USB: start selection');
   assert.equal(ui.eczas_editing, true);
-  assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.USB_MODE_APPLY, 'Monitor -> Czas (NMEA)');
-  assert.deepEqual([ui.eczas_cursor, ui.usb_mode, ui.eczas_editing], [ECZAS.USB_MODE, sim.USB_MODE.TIME_NMEA, false]);
+  assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.USB_MODE_APPLY, 'Monitor -> Zegar NTP');
+  assert.deepEqual([ui.eczas_cursor, ui.usb_mode, ui.eczas_editing], [ECZAS.USB_MODE, sim.USB_MODE.NTP, false]);
   assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.NONE, 'Głośnik: edit');
   assert.equal(uiRotate(ui, 1), ACT.NONE);
   assert.equal(ui.speaker_on, true, 'speaker unchanged while rotating');
@@ -646,8 +650,8 @@ test('sync window LCD texts fit 320×170 and telemetry line exposes sync_win/syn
   };
   const line = sim.formatTelemetryLine(ui, tel);
   assert.match(line, / panel=ST7789 sync_win=1 sync_rem=165 usb_mode=monitor$/);
-  ui.usb_mode = sim.USB_MODE.RADIO_UAC;
-  assert.match(sim.formatTelemetryLine(ui, tel), / usb_mode=radio$/);
+  ui.usb_mode = sim.USB_MODE.NTP;
+  assert.match(sim.formatTelemetryLine(ui, tel), / usb_mode=ntp$/);
   ui.usb_mode = sim.USB_MODE.MONITOR;
   const f = renderFrameRgb565(ui, tel);
   assert.equal(f[3 * ATS_LCD_W + 93], COL.AMBER, 'NASŁUCH pill amber frame');
@@ -842,15 +846,23 @@ const PARITY_SCENARIOS = [
   }),
   // TinyUSB Plug-and-Play USB modes: Tryb USB selector, BOOT entry and reboot notices
   sc('menu_usb_mode_row', { ops: [LONG, ...rots(4)] }),
-  sc('menu_usb_mode_editing_radio', { ops: [LONG, ...rots(4), SHORT, rot(1), rot(1)] }),
-  sc('menu_usb_mode_applied_time', { ops: [LONG, ...rots(4), SHORT, rot(1), SHORT] }),
+  sc('menu_usb_mode_editing_ntp', { ops: [LONG, ...rots(4), SHORT, rot(1)] }),
+  sc('menu_usb_mode_editing_back_monitor', { ops: [LONG, ...rots(4), SHORT, rot(1), rot(1)] }),
+  sc('menu_usb_mode_applied_ntp', { ops: [LONG, ...rots(4), SHORT, rot(1), SHORT] }),
   sc('menu_bootloader_row', { ops: [LONG, ...rots(13)] }),
   sc('menu_bootloader_clicked', { ops: [LONG, ...rots(13), SHORT] }),
-  sc('eczas_tab_usb_mode_row', { ui: { usb_mode: 3 }, ops: [LONG, SHORT, ...rots(2)] }),
+  sc('eczas_tab_usb_mode_row', { ui: { usb_mode: 1 }, ops: [LONG, SHORT, ...rots(2)] }),
   sc('eczas_tab_usb_mode_editing', { ops: [LONG, SHORT, ...rots(2), SHORT, rot(-1)] }),
-  sc('radio_usb_uac_mode', { ui: { view: VIEW.RADIO, usb_mode: 2 }, tel: { rssi_dbuv: 45 } }),
-  sc('radio_usb_time_mode', { ui: { view: VIEW.RADIO, usb_mode: 1 } }),
-  sc('overlay_usb_mode_switch', { ui: { usb_mode: 3 }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
+  sc('eczas_tab_usb_ntp_net_line', { ui: { usb_mode: 1 }, ops: [LONG, SHORT] }),
+  sc('clock_usb_ntp_net_line', { ui: { mode: MODE.ECZAS_SSB, usb_mode: 1 } }),
+  sc('clock_usb_ntp_wifi_on', {
+    ui: { mode: MODE.ECZAS_SSB, usb_mode: 1, wifi_on: true },
+    tel: { wifi_state: WIFI.CONNECTED, wifi_ip: '192.168.1.42', ntp_active: true },
+  }),
+  sc('radio_usb_ntp_mode', { ui: { view: VIEW.RADIO, usb_mode: 1 }, tel: { rssi_dbuv: 45 } }),
+  sc('radio_usb_monitor_mode', { ui: { view: VIEW.RADIO, usb_mode: 0 } }),
+  sc('radio_usb_corrupt_mode', { ui: { view: VIEW.RADIO, usb_mode: 3 } }),
+  sc('overlay_usb_mode_switch', { ui: { usb_mode: 1 }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
   sc('overlay_usb_mode_time_patch', { ui: { mode: MODE.ECZAS_SSB, usb_mode: 1, view: VIEW.ANTENNA }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
   sc('overlay_bootloader', { ops: [LONG, ...rots(13)], tel: { usb_reboot: sim.USB_REBOOT.BOOTLOADER } }),
   sc('radio_ap_hostname', {

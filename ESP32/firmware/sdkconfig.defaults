@@ -3,10 +3,10 @@ CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
-# TinyUSB (USB-OTG) owns the internal USB PHY (GPIO19/20) for the four
+# TinyUSB (USB-OTG) owns the internal USB PHY (GPIO19/20) for the two
 # Plug-and-Play USB modes, so USB-Serial/JTAG must not be the console. Monitor
-# mode routes CLI/telemetry/ESP_LOG through the TinyUSB CDC-ACM port; the NMEA
-# modes keep ESP_LOG off the port entirely. UART1 (GPIO43/44 = D6/D7 on XIAO)
+# mode routes CLI/telemetry/ESP_LOG through the TinyUSB CDC-ACM port; Zegar NTP
+# (CDC-NCM) has no serial port at all. UART1 (GPIO43/44 = D6/D7 on XIAO)
 # stays dedicated to NMEA output. The ROM download mode still uses
 # USB-Serial/JTAG (303A:1001) after `BOOTLOADER` / 1200-baud touch / BOOT.
 CONFIG_ESP_CONSOLE_NONE=y
@@ -25,6 +25,12 @@ CONFIG_HTTPD_MAX_URI_LEN=256
 CONFIG_ECZAS_WIFI_DEFAULT_ON=n
 CONFIG_ECZAS_WIFI_TX_POWER_DBM=11
 CONFIG_BT_ENABLED=n
+
+# Zegar NTP USB mode (USB-NCM 192.168.7.1): the LwIP DHCP server must not hand
+# the computer a DNS server (it would otherwise offer 192.168.7.1, which runs no
+# DNS). Together with gw=0.0.0.0 / no router option the computer keeps its own
+# default route and DNS, so its internet never goes through the radio.
+CONFIG_LWIP_DHCPS_ADD_DNS=n
 
 # 1 ms ticks so the app task can wake inside the 2 ms NMEA window.
 CONFIG_FREERTOS_HZ=1000

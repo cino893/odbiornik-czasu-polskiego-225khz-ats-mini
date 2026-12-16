@@ -36,19 +36,21 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
   - `ats_mini_lcd.{h,c}` — sterownik 8-bit i80 `esp_lcd_panel_io_i80` z automatycznym rozpoznawaniem panelu przez `RDDID (0x04)` (`GC9307`, `ST7789-HG`, `ST7789V`), podświetleniem PWM LEDC (`GPIO38`) i niskim zużyciem RAM dzięki renderowaniu w paskach `320×17` (zero wymagań PSRAM).
   - `ats_mini_board.{h,c}` — inicjalizacja zasilania (`GPIO15`), obsługa enkodera (`IO1/IO2/IO21`), pomiar baterii (`adc_oneshot` na `GPIO4 / ADC1_CH3`), odświeżanie LCD na Core 0 oraz koordynacja `ADC2_CH0` (`GPIO11`) z opcjonalnym Wi-Fi (`WIFI ON` czysto wstrzymuje `ADC2`, a `WIFI OFF` wznawia próbkowanie `8 kS/s` RTC oneshot ISR). Czysto-C planista `ats_sync_sched_*` (testowany na hoście i w parytecie C-vs-JS) co godzinę o `xx:57:00` na maks. 180 s wstrzymuje Wi-Fi + HTTP/NTP, wznawia `ADC2 (IO11)` i przywraca Wi-Fi po nowej zweryfikowanej ramce PCSK-225 lub o `xx:00:00`.
 
-### Tryby USB (TinyUSB USB-OTG) — od `v2.2.0`
+### Tryby USB (TinyUSB USB-OTG) — od `v3.0`: Monitor + Zegar NTP
 
-Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętrzny PHY USB (`GPIO19/20`) obsługuje **TinyUSB** (`espressif/tinyusb 0.21.0~6` z [`src/idf_component.yml`](src/idf_component.yml), konfiguracja w [`src/tusb/tusb_config.h`](src/tusb/tusb_config.h)). Czysto-C logika (tablica trybów/PID, parser komend, wyzwalacze 1200 baud / esptool, `$GPZDA`, upsampler ×2, notch 988,7 Hz, bufor SPSC) jest w [`src/usb_mode_proto.{h,c}`](src/usb_mode_proto.c) z testem CTest `usb_mode_proto`; deskryptory, CDC, UAC1 i restart do bootloadera w [`src/usb_device.{h,c}`](src/usb_device.c). Tryb jest zapisany w NVS `eczas_usb/usb_mode` (świeży flash: `Monitor`).
+Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętrzny PHY USB (`GPIO19/20`) obsługuje **TinyUSB** (`espressif/tinyusb 0.21.0~6` z [`src/idf_component.yml`](src/idf_component.yml), konfiguracja w [`src/tusb/tusb_config.h`](src/tusb/tusb_config.h): `CFG_TUD_CDC=1`, `CFG_TUD_NCM=1`, `CFG_TUD_AUDIO=0`). Czysto-C logika (tablica trybów/PID, migracja NVS z v2.2, parser komend CLI/HTTP, wyzwalacze 1200 baud / esptool, numer seryjny, MAC hosta, plan adresów `192.168.7.0/24`) jest w [`src/usb_mode_proto.{h,c}`](src/usb_mode_proto.c) z testem CTest `usb_mode_proto`; deskryptory (+ BOS / MS OS 2.0 `WINNCM`), CDC i restart do bootloadera w [`src/usb_device.{h,c}`](src/usb_device.c), most TinyUSB NCM ↔ `esp_netif` (lwIP `ethernetif`, DHCP server bez bramy i DNS) w [`src/usb_net.{h,c}`](src/usb_net.c). Tryb jest zapisany w NVS `eczas_usb/usb_mode` (świeży flash: `Monitor`; v2.2: `1`/`3` → `Zegar NTP`, `2` → `Monitor`).
 
-| Tryb | PID (`VID 0x303A`, `bcdDevice 0x0220`) | Deskryptor | Strumień |
+| Tryb | PID (`VID 0x303A`, `bcdDevice 0x0300`) | Deskryptor | Strumień |
 | --- | --- | --- | --- |
-| `MONITOR` (0) | `0x4001` „PCSK-225 Monitor” | CDC-ACM (IAD, itf 0+1, EP `0x81`/`0x02`/`0x82`) | CLI + telemetria + `ESP_LOG` + `AUD` |
-| `TIME` (1) | `0x4002` „PCSK-225 Czas NMEA” | CDC-ACM (IAD, itf 0+1) | tylko `$GPZDA` (ważny FIX) + `$GPRMC` + odpowiedzi na jawne komendy |
-| `RADIO` (2) | `0x4003` „PCSK-225 Radio” | UAC1 mikrofon (AC itf 0 + AS itf 1, ISO IN `0x83`, 34 B) | 16 kHz / 16 bit / mono |
-| `RADIO_TIME` (3) | `0x4004` „PCSK-225 Radio+Czas” | IAD{UAC1 0+1} + IAD{CDC 2+3} | audio + NMEA |
+| `MONITOR` (0) | `0x4001` „PCSK-225 Monitor”, serial `<MAC>` | CDC-ACM (IAD, itf 0+1, EP `0x81`/`0x02`/`0x82`), `bcdUSB 0x0200` | CLI + telemetria + `ESP_LOG` + `AUD` |
+| `NTP` (1) | `0x4002` „PCSK-225 Zegar NTP”, serial `<MAC>NCM` | CDC-NCM (IAD, itf 0+1, NTB 2048 B), `bcdUSB 0x0201` + BOS MS OS 2.0 `WINNCM` | sieć `192.168.7.1/24`: NTP `UDP:123` + HTTP `:80` |
 
-- Callback TX audio TinyUSB 0.21 (`tud_audio_tx_done_isr`) działa w **przerwaniu USB-OTG** (ścieżka `xfer_isr` sterownika audio), nie w zadaniu TinyUSB: kopiuje próbki z bufora lock-free (producent: zadanie DSP) do FIFO EP IN, bez sterty i bez blokowania.
-- `BOOTLOADER`, 1200 baud (spadek DTR przy 1200), w trybie `MONITOR` także sekwencja esptool (DTR=0/RTS=1 → DTR=1/RTS=0 w < 1 s) i `Tryb wgrywania (BOOT)` w menu ATS-Mini: `tud_disconnect()`, powrót PHY do USB-Serial/JTAG (`RTC_CNTL_USB_CONF_REG`), `RTC_CNTL_FORCE_DOWNLOAD_BOOT`, `esp_restart()` → ROM `303A:1001`.
+- **Ścieżka danych NCM:** wszystkie wywołania `tud_network_*` są w zadaniu TinyUSB. Ramka TX z wątku lwIP jest kopiowana do kolejki (8 ramek) i przekazywana przez `usbd_defer_func()`; RX kopiuje datagram do bufora `esp_netif_receive()` i od razu zwalnia NTB. Opóźnienie NTP na Windows 11: ~2 ms.
+- **DHCP:** `gw=0.0.0.0`, `ESP_NETIF_ROUTER_SOLICITATION_ADDRESS=0`, `ESP_NETIF_DOMAIN_NAME_SERVER=0` i `CONFIG_LWIP_DHCPS_ADD_DNS=n` (`sdkconfig.defaults`) — komputer dostaje `192.168.7.2…9/24` bez trasy domyślnej i bez DNS.
+- **Usługi:** HTTP + NTP z [`src/wifi_services.c`](src/wifi_services.c) mają właścicieli (`WIFI_SVC_OWNER_WIFI` / `_USB`): startują przy pierwszym, stopują dopiero po ostatnim — `WIFI OFF` nie zatrzymuje serwera USB. `esp_netif_init()` / `esp_event_loop_create_default()` są idempotentne (`eczas_netif_stack_init()`, `ESP_ERR_INVALID_STATE` = OK).
+- **HTTP API:** `/`, `/api/status`, `GET /api/usb`, `POST /api/usb?mode=monitor|ntp|boot`, `POST /api/wifi?on=0|1` (jedyna droga do przełączeń bez portu COM).
+- `BOOTLOADER`, 1200 baud (spadek DTR przy 1200), w trybie `MONITOR` także sekwencja esptool (DTR=0/RTS=1 → DTR=1/RTS=0 w < 1 s), `POST /api/usb?mode=boot` i `Tryb wgrywania (BOOT)` w menu ATS-Mini → ROM USB download (`303A:1001`).
+
 - Awaryjnie: pokrętło ATS-Mini wciśnięte przy włączaniu lub `BOOT` (`GPIO0`) na XIAO trzymany 3 s w trakcie pracy → `MONITOR`.
 
 ### Komendy sterujące przez USB (port CDC-ACM TinyUSB)
@@ -81,7 +83,7 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 | `DNR ON\|OFF` | Włączenie / wyłączenie filtra impulsowego (Noise Blanker) w DSP na kanale AM (domyślnie WYŁ) |
 | `WIFI ON` / `WIFI OFF` | Włączenie (STA lub SoftAP: ATS-Mini V4 `eczas-ats-mini-serwer`, XIAO `eCzas-225kHz`; 11 dBm; nazwa hosta DHCP ustawiana przez `esp_netif_set_hostname()`) / całkowite wyłączenie radia Wi-Fi (domyślnie WYŁ; na ATS-Mini V4 automatycznie pauzuje/wznawia `ADC2`, a przy włączonym Wi-Fi co godzinę o `xx:57` otwiera maks. 3-minutowe okno nasłuchu czasu) |
 | `WIFI SET <ssid> [haslo]` | Zapisanie sieci Wi-Fi w NVS i natychmiastowe połączenie (nazwy ze spacjami w cudzysłowie `"Moja Siec"`) |
-| `USB MODE MONITOR\|TIME\|RADIO\|RADIO_TIME` / `USB STATUS` / `BOOTLOADER` | Zmiana trybu USB Plug & Play (NVS + restart, nowy PID) / bieżący profil USB / restart do bootloadera ROM (`303A:1001`) |
+| `USB MODE MONITOR\|NTP` (alias `TIME`) / `USB STATUS` / `BOOTLOADER` | Zmiana trybu USB Plug & Play (NVS + restart, nowy PID) / bieżący profil USB / restart do ROM bootloadera |
 | `WIFI STATUS` / `STATUS` | Wypisanie aktualnego stanu (`CFG ...`, `NET state=... host=eczas-ats-mini-serwer ssid=...`, a na ATS-Mini V4 również `ATS ...`) |
 
 ---
@@ -97,7 +99,7 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 | **LCD i80 8-bit (`RST/CS/DC/WR/RD/BL`)** | `5 / 6 / 7 / 8 / 9 / 38` | `D0..D7 = GPIO 39, 40, 41, 42, 45, 46, 47, 48`; `RDDID (0x04)` auto-detekcja `ST7789`/`GC9307` |
 | **Enkoder (`ENC_B / ENC_A / ENC_SW`)** | `GPIO1` / `GPIO2` / `GPIO21` | Kwadratura Gray-code + przycisk z pull-up (aktywny stanem niskim) |
 | **Pomiar baterii (`VBAT_MON`)** | `GPIO4` | `ADC1_CH3`, dzielnik 1:2, odczyt co 2 s przez `adc_oneshot` (brak konfliktu z `ADC2`) |
-| **USB (diagnostyka, NMEA, audio, wgrywanie)** | `GPIO19` / `GPIO20` | USB-OTG TinyUSB (4 tryby Plug & Play); bootloader ROM przez USB-Serial/JTAG `303A:1001` |
+| **USB (diagnostyka, NTP po USB-NCM, wgrywanie)** | `GPIO19` / `GPIO20` | USB-OTG TinyUSB (2 tryby Plug & Play: CDC-ACM Monitor, CDC-NCM Zegar NTP); bootloader ROM przez USB-Serial/JTAG `303A:1001` |
 
 ---
 

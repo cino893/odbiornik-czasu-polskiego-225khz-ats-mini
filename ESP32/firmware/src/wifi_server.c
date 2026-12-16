@@ -8,8 +8,13 @@
 
 #include "hal_esp32.h"
 #include "wifi_services.h"
+#include "usb_device.h"
 #include "usb_mode_proto.h"
+#include "usb_net.h"
 #include "eczas_app/nmea.h"
+
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
 
 #include "esp_err.h"
 #include "esp_event.h"
@@ -50,6 +55,7 @@ static const char *TAG = "eczas_wifi";
 /* Board defaults: ATS-Mini V4 advertises "eczas-ats-mini-serwer" both as DHCP
  * hostname and SoftAP SSID; the XIAO keeps its historic "eCzas-225kHz" AP. */
 #ifdef BOARD_ATS_MINI_V4
+#include "ats_mini_board.h"
 #include "ats_mini_ui.h"
 #define ECZAS_BOARD_HOSTNAME NET_PROTO_HOSTNAME_ATS_MINI
 #define ECZAS_BOARD_AP_SSID  NET_PROTO_HOSTNAME_ATS_MINI
@@ -78,7 +84,6 @@ static pcm_ringbuf_t s_audio_rb;
 static wifi_time_update_t s_time;
 
 static int s_inited;
-static int s_netif_stack_ready;
 static int s_running;
 static int s_state = WIFI_ST_OFF;
 static int s_rssi;
@@ -324,7 +329,31 @@ void wifi_server_get_status_snapshot(net_status_snapshot_t *snap)
     snap->audio_usb = tu.audio_usb ? 1 : 0;
     snap->dnr = tu.dnr ? 1 : 0;
     snprintf(snap->usb_mode, sizeof snap->usb_mode, "%s", usb_mode_token((eczas_usb_mode_t)tu.usb_mode));
+    {
+        usb_net_info_t ni;
+
+        usb_net_get_info(&ni);
+        if (ni.up)
+            snprintf(snap->usb_ip, sizeof snap->usb_ip, "%s", ECZAS_USB_NET_IP_STR);
+        snap->usb_link = ni.host_link ? 1 : 0;
+    }
     snap->ntp_stratum = net_proto_ntp_is_synced(&clk) ? 1 : 16;
+    snap->ntp_active = wifi_services_ntp_active();
+    snap->ntp_requests = wifi_services_ntp_requests();
+#ifdef BOARD_ATS_MINI_V4
+    {
+        uint8_t rssi = 0u, snr = 0u;
+
+        ats_mini_get_signal(&rssi, &snr);
+        snap->rssi_dbuv = rssi;
+        snap->snr_db = snr;
+    }
+#endif
+    eczas_hal_adc_diag(NULL, NULL, NULL, &snap->adc_ovf);
+    snap->adc_miss = eczas_hal_adc_miss_count();
+    snap->heap_free = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    snap->heap_min = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    snap->uptime_s = (uint32_t)(esp_timer_get_time() / 1000000LL);
     snap->wifi_rssi = __atomic_load_n(&s_rssi, __ATOMIC_ACQUIRE);
     safe_copy_str(snap->wifi_state, sizeof snap->wifi_state,
                   state_name(__atomic_load_n(&s_state, __ATOMIC_ACQUIRE)));
@@ -344,11 +373,6 @@ pcm_ringbuf_t *wifi_server_audio_ringbuf(void)
 #else
     return NULL;
 #endif
-}
-
-int wifi_server_running_flag(void)
-{
-    return __atomic_load_n(&s_running, __ATOMIC_ACQUIRE) ? 1 : 0;
 }
 
 static void wifi_event_handler(void *arg, esp_event_base_t base,
@@ -429,15 +453,8 @@ int wifi_server_start(void)
     if (__atomic_load_n(&s_running, __ATOMIC_ACQUIRE))
         return 0;
 
-    if (!s_netif_stack_ready) {
-        err = esp_netif_init();
-        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
-            return -1;
-        err = esp_event_loop_create_default();
-        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
-            return -1;
-        s_netif_stack_ready = 1;
-    }
+    if (eczas_netif_stack_init() != 0)
+        return -1;
 
     if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
         safe_copy_str(ssid_local, sizeof ssid_local, s_ssid);
@@ -535,7 +552,7 @@ int wifi_server_start(void)
     __atomic_store_n(&s_state, use_sta ? WIFI_ST_CONNECTING : WIFI_ST_AP,
                      __ATOMIC_RELEASE);
 
-    wifi_services_start();
+    wifi_services_acquire(WIFI_SVC_OWNER_WIFI);
 
     if (use_sta)
         (void)esp_wifi_connect();
@@ -549,7 +566,8 @@ void wifi_server_stop(void)
     if (!__atomic_exchange_n(&s_running, 0, __ATOMIC_ACQ_REL))
         return;
 
-    wifi_services_stop();
+    /* Keeps HTTP/NTP running while USB-NCM (Zegar NTP) still owns them. */
+    wifi_services_release(WIFI_SVC_OWNER_WIFI);
 
     if (s_wifi_ev_inst) {
         (void)esp_event_handler_instance_unregister(
@@ -607,7 +625,7 @@ int wifi_server_is_on(void)
 void wifi_server_push_audio_pcm(int16_t pcm)
 {
 #ifndef BOARD_ATS_MINI_V4
-    if (!__atomic_load_n(&s_running, __ATOMIC_ACQUIRE))
+    if (!wifi_services_active())
         return;
     (void)pcm_ringbuf_push(&s_audio_rb, pcm);
 #else
@@ -623,6 +641,18 @@ void wifi_server_update_time(const wifi_time_update_t *upd)
         s_time = *upd;
         xSemaphoreGive(s_lock);
     }
+}
+
+static int s_power_req = -1;
+
+void wifi_server_request_power(int on)
+{
+    __atomic_store_n(&s_power_req, on ? 1 : 0, __ATOMIC_RELEASE);
+}
+
+int wifi_server_take_power_request(void)
+{
+    return __atomic_exchange_n(&s_power_req, -1, __ATOMIC_ACQ_REL);
 }
 
 void wifi_server_get_ui_info(wifi_ui_info_t *out)
@@ -661,5 +691,7 @@ void wifi_server_get_ui_info(wifi_ui_info_t *out)
     if (out)
         memset(out, 0, sizeof *out);
 }
+void wifi_server_request_power(int on) { (void)on; }
+int wifi_server_take_power_request(void) { return -1; }
 
 #endif

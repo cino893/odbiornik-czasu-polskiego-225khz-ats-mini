@@ -419,14 +419,24 @@ function parseCfgLine(line) {
     audioUsb,
     dnr,
     loHz,
-    usbMode: USB_MODE_TOKENS.includes(kv.usb_mode) ? kv.usb_mode : null,
+    usbMode: normalizeUsbModeToken(kv.usb_mode),
     raw: line,
   };
 }
 
-/** Tokeny trybów TinyUSB Plug & Play (usb_mode_proto.c). */
-export const USB_MODE_TOKENS = Object.freeze(['monitor', 'time', 'radio', 'radio_time']);
-const USB_CMD_TO_TOKEN = Object.freeze({ MONITOR: 'monitor', TIME: 'time', RADIO: 'radio', RADIO_TIME: 'radio_time' });
+/** Tokeny dwóch trybów TinyUSB Plug & Play (usb_mode_proto.c): Monitor (CDC-ACM) i Zegar NTP (USB-NCM). */
+export const USB_MODE_TOKENS = Object.freeze(['monitor', 'ntp']);
+const USB_CMD_TO_TOKEN = Object.freeze({ MONITOR: 'monitor', NTP: 'ntp' });
+/** Tokeny firmware v2.2.x (4 tryby) -> obecne 2 tryby (jak usb_mode_from_nvs()). */
+const USB_LEGACY_TOKENS = Object.freeze({ time: 'ntp', radio_time: 'ntp', radio: 'monitor' });
+/** Adres USB-NCM trybu Zegar NTP (serwer NTP Stratum 1 + panel WWW). */
+export const USB_NTP_IP = '192.168.7.1';
+
+/** Token trybu USB (także ze starszego firmware) albo null. */
+export function normalizeUsbModeToken(token) {
+  if (USB_MODE_TOKENS.includes(token)) return token;
+  return Object.prototype.hasOwnProperty.call(USB_LEGACY_TOKENS, token) ? USB_LEGACY_TOKENS[token] : null;
+}
 
 /** Komenda USB-Serial przełączająca tryb USB (radio zapisuje NVS i robi restart). */
 export function buildUsbModeCommand(token) {
@@ -436,33 +446,37 @@ export function buildUsbModeCommand(token) {
 
 /**
  * Linie trybu USB z firmware:
- *   USB mode=monitor pid=0x4001 vid=0x303A profile=CDC-ACM cdc=1 uac=0 product="..."
- *   USB MODE TIME (auto after patch; rebooting)
- *   USB MODE RADIO (rebooting; new USB PID 0x4003 UAC1) | USB MODE TIME (already active)
+ *   USB mode=ntp pid=0x4002 vid=0x303A profile=CDC-NCM cdc=0 ncm=1 ip=192.168.7.1 product="..."
+ *   USB MODE NTP (auto after patch; rebooting into USB-NCM 192.168.7.1)
+ *   USB MODE NTP (rebooting; new USB PID 0x4002 CDC-NCM) | USB MODE MONITOR (already active)
+ *   (starsze firmware: uac=0|1 zamiast ncm=, tokeny time / radio / radio_time)
  *   USB BOOTLOADER (rebooting into ROM USB download mode, ...)
  */
 function parseUsbLine(line) {
-  let m = line.match(/^USB mode=(\w+) pid=0x([0-9A-Fa-f]{4}) vid=0x([0-9A-Fa-f]{4}) profile=(\S+) cdc=([01]) uac=([01])(?: product="([^"]*)")?/);
+  let m = line.match(/^USB mode=(\w+) pid=0x([0-9A-Fa-f]{4}) vid=0x([0-9A-Fa-f]{4}) profile=(\S+) cdc=([01]) (ncm|uac)=([01])(?: ip=(\S+))?(?: product="([^"]*)")?/);
   if (m) {
-    if (!USB_MODE_TOKENS.includes(m[1])) return null;
+    const mode = normalizeUsbModeToken(m[1]);
+    if (!mode) return null;
+    const ncm = m[6] === 'ncm' && m[7] === '1';
     return {
       type: 'USB',
-      mode: m[1],
+      mode,
       pid: Number.parseInt(m[2], 16),
       vid: Number.parseInt(m[3], 16),
       profile: m[4],
       cdc: m[5] === '1',
-      uac: m[6] === '1',
-      product: m[7] || '',
+      ncm,
+      ip: ncm && m[8] && m[8] !== '-' ? m[8] : '',
+      product: m[9] || '',
       raw: line,
     };
   }
-  m = line.match(/^USB MODE (MONITOR|TIME|RADIO_TIME|RADIO) \(([^)]*)\)/);
+  m = line.match(/^USB MODE (MONITOR|NTP|TIME|RADIO_TIME|RADIO) \(([^)]*)\)/);
   if (m) {
     const info = m[2];
     return {
       type: 'USB_SWITCH',
-      mode: USB_CMD_TO_TOKEN[m[1]],
+      mode: normalizeUsbModeToken(m[1].toLowerCase()),
       rebooting: /rebooting/.test(info),
       already: /already active/.test(info),
       autoAfterPatch: /auto after patch/.test(info),
@@ -596,7 +610,7 @@ export function parseAtsLine(line) {
     view: kv.view || 'clock',
     backlightPct: kv.bl !== undefined ? Number.parseInt(kv.bl, 10) : null,
     rotDeg: kv.rot !== undefined ? Number.parseInt(kv.rot, 10) : null,
-    usbMode: USB_MODE_TOKENS.includes(kv.usb_mode) ? kv.usb_mode : null,
+    usbMode: normalizeUsbModeToken(kv.usb_mode),
     syncWindow: kv.sync_win === '1',
     syncRemS: kv.sync_rem !== undefined ? Number.parseInt(kv.sync_rem, 10) || 0 : 0,
     // SI4732 ANTCAP (0 = AUTO, 1..6143 ręcznie) + READANTCAP; null w starszym firmware

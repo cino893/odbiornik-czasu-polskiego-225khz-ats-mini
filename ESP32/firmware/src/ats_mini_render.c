@@ -228,6 +228,8 @@ static void format_wifi_summary(char *out, size_t cap, const ats_ui_state_t *ui,
         snprintf(out, cap, "AP: %s  %s", ssid, ip);
     } else if (tel->wifi_state == ATS_WIFI_CONNECTING || ui->wifi_on) {
         snprintf(out, cap, "Wi-Fi: Łączenie / start serwera...");
+    } else if (usb_mode_info((eczas_usb_mode_t)ui->usb_mode)->has_ncm) {
+        snprintf(out, cap, "USB NTP: %s", ECZAS_USB_NET_IP_STR);
     } else {
         snprintf(out, cap, "Serwer HTTP/Wi-Fi: WYŁ (Menu → włącz)");
     }
@@ -237,6 +239,10 @@ static uint16_t net_color(const ats_ui_state_t *ui, const ats_ui_telemetry_t *te
 {
     if (tel->wifi_sync_window) {
         return COL_CYAN;
+    }
+    if (tel->wifi_state == ATS_WIFI_OFF && !ui->wifi_on &&
+        usb_mode_info((eczas_usb_mode_t)ui->usb_mode)->has_ncm) {
+        return COL_GREEN;
     }
     return (tel->wifi_state == ATS_WIFI_CONNECTED) ? COL_GREEN :
            (tel->wifi_state == ATS_WIFI_AP ? COL_PURPLE :
@@ -424,17 +430,18 @@ static void render_radio_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
     draw_text(ctx, 169, 99, ui->dnr_on ? "DNR (USB): WŁ" : "DNR (USB): WYŁ", 1,
               ui->dnr_on ? COL_GREEN : COL_TEXT);
 
-    bool usb_uac = usb_mode_info((eczas_usb_mode_t)ui->usb_mode)->has_uac;
+    bool usb_ncm = usb_mode_info((eczas_usb_mode_t)ui->usb_mode)->has_ncm;
     fill_rect(ctx, 6, 114, 151, 26, COL_CARD);
-    draw_rect_frame(ctx, 6, 114, 151, 26, usb_uac ? COL_CYAN : COL_BORDER);
+    draw_rect_frame(ctx, 6, 114, 151, 26, usb_ncm ? COL_CYAN : COL_BORDER);
     draw_text(ctx, 12, 116, "Tryb USB", 1, COL_MUTED);
     draw_text(ctx, 12, 128, usb_mode_label_pl((eczas_usb_mode_t)ui->usb_mode), 1,
-              usb_uac ? COL_CYAN : COL_TEXT);
+              usb_ncm ? COL_CYAN : COL_TEXT);
 
     bool sync_win = tel->wifi_sync_window;
     bool srv_on = !sync_win && (tel->wifi_state == ATS_WIFI_CONNECTED || tel->wifi_state == ATS_WIFI_AP);
     fill_rect(ctx, 163, 114, 151, 26, COL_CARD);
-    draw_rect_frame(ctx, 163, 114, 151, 26, sync_win ? COL_CYAN : (srv_on ? COL_PURPLE : COL_BORDER));
+    draw_rect_frame(ctx, 163, 114, 151, 26,
+                    sync_win ? COL_CYAN : (srv_on ? COL_PURPLE : ((usb_ncm && !ui->wifi_on) ? COL_GREEN : COL_BORDER)));
     if (sync_win) {
         draw_text(ctx, 169, 116, "NASŁUCH CZASU", 1, COL_CYAN);
         snprintf(line, sizeof(line), "Wi-Fi za %u:%02u",
@@ -445,6 +452,9 @@ static void render_radio_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
         draw_text(ctx, 169, 116, "Serwer HTTP/NTP: WŁ", 1, COL_PURPLE);
         snprintf(line, sizeof(line), "http://%s", ip);
         draw_text(ctx, 169, 128, line, 1, COL_GREEN);
+    } else if (usb_ncm && !ui->wifi_on) {
+        draw_text(ctx, 169, 116, "Serwer HTTP/NTP: USB", 1, COL_GREEN);
+        draw_text(ctx, 169, 128, "http://" ECZAS_USB_NET_IP_STR, 1, COL_GREEN);
     } else {
         draw_text(ctx, 169, 116, "Serwer HTTP/NTP", 1, COL_MUTED);
         if (ui->wifi_on) {

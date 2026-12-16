@@ -1,11 +1,11 @@
 #ifndef ECZAS_USB_MODE_PROTO_H
 #define ECZAS_USB_MODE_PROTO_H
 
-/* Pure-C (host-testable) core of the four TinyUSB Plug-and-Play USB modes:
- * mode enum + NVS-safe validation, USB descriptor metadata (VID/PID/product),
- * USB-Serial command parsing, CDC line-state bootloader triggers, NMEA $GPZDA
- * derivation, and the UAC1 audio helpers (2x upsampler, 988.7 Hz notch,
- * lock-free SPSC PCM ring). No ESP-IDF / TinyUSB / FreeRTOS headers here. */
+/* Pure-C (host-testable) core of the two TinyUSB Plug-and-Play USB modes:
+ * mode enum + NVS-safe (legacy-aware) validation, USB descriptor metadata
+ * (VID/PID/product/serial), USB-Serial / HTTP command parsing, CDC line-state
+ * bootloader triggers and the USB-NCM network constants (192.168.7.1/24,
+ * locally administered host MAC). No ESP-IDF / TinyUSB / FreeRTOS headers. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,65 +16,68 @@ extern "C" {
 #endif
 
 typedef enum {
-    USB_MODE_MONITOR = 0,    /* CDC-ACM: CLI + telemetry (Web Monitor) — fresh-flash default */
-    USB_MODE_TIME_NMEA = 1,  /* CDC-ACM: pure NMEA 0183 ($GPZDA + $GPRMC @ 1 Hz) */
-    USB_MODE_RADIO_UAC = 2,  /* UAC1 microphone 16 kHz / 16-bit / mono */
-    USB_MODE_RADIO_TIME = 3, /* Composite (IAD): UAC1 + CDC-ACM NMEA */
-    USB_MODE_COUNT = 4
+    USB_MODE_MONITOR = 0, /* CDC-ACM: CLI + telemetry (Web Monitor) — fresh-flash default */
+    USB_MODE_NTP = 1,     /* CDC-NCM: USB network 192.168.7.1, NTP Stratum 1 + HTTP dashboard */
+    USB_MODE_COUNT = 2
 } eczas_usb_mode_t;
 
 #define USB_MODE_DEFAULT        USB_MODE_MONITOR
 
-/* Espressif VID with four distinct PIDs: Windows caches the driver binding per
- * (VID, PID, bcdDevice), so every interface layout gets its own PID. */
+/* Espressif VID with one PID per interface layout: Windows caches the driver
+ * binding per (VID, PID), so Monitor (usbser) and Zegar NTP (UsbNcm) never
+ * share one. */
 #define ECZAS_USB_VID           0x303Au
 #define ECZAS_USB_PID_MONITOR   0x4001u
-#define ECZAS_USB_PID_TIME      0x4002u
-#define ECZAS_USB_PID_RADIO     0x4003u
-#define ECZAS_USB_PID_RADIO_TIME 0x4004u
-#define ECZAS_USB_BCD_DEVICE    0x0220u /* v2.2.0: also keeps clear of TinyUSB examples (0x0100) */
+#define ECZAS_USB_PID_NTP       0x4002u
+#define ECZAS_USB_BCD_DEVICE    0x0300u /* v3.0.0: also keeps clear of TinyUSB examples (0x0100) */
 #define ECZAS_USB_MANUFACTURER  "cino893 PCSK-225"
 
-/* UAC1 stream: 16 kHz, 16-bit signed PCM, mono. Nominal 32 B per 1 ms frame;
- * wMaxPacketSize 34 B leaves room for the +1 sample async flow control. */
-#define ECZAS_UAC_RATE_HZ       16000u
-#define ECZAS_UAC_BYTES_PER_MS  32u
-#define ECZAS_UAC_EP_SIZE       34u
-#define ECZAS_AUDIO_IN_RATE_HZ  8000u
-
-/* PCSK-225 carrier after the SI4732 224 kHz USB demod (BFO -11 Hz). */
-#define ECZAS_NOTCH_HZ          988.7f
-#define ECZAS_NOTCH_Q           4.0f
+/* USB-NCM point-to-point network. The device owns 192.168.7.1/24 and its
+ * DHCP server leases 192.168.7.2..9 with NO router and NO DNS option, so the
+ * computer never gets a default route (its Wi-Fi/Ethernet internet stays). */
+#define ECZAS_USB_NET_O1        192u
+#define ECZAS_USB_NET_O2        168u
+#define ECZAS_USB_NET_O3        7u
+#define ECZAS_USB_NET_DEV       1u
+#define ECZAS_USB_NET_POOL_FIRST 2u
+#define ECZAS_USB_NET_POOL_LAST 9u
+#define ECZAS_USB_NET_IP_STR    "192.168.7.1"
+#define ECZAS_USB_NET_MASK_STR  "255.255.255.0"
+#define ECZAS_USB_NET_MTU       1500u
 
 typedef struct {
     eczas_usb_mode_t mode;
-    const char *token;       /* "monitor" | "time" | "radio" | "radio_time" (telemetry / JSON) */
-    const char *cmd_name;    /* "MONITOR" | "TIME" | "RADIO" | "RADIO_TIME" (USB MODE ...) */
-    const char *label_pl;    /* LCD label (Polish, fits 320x170) */
-    const char *product;     /* ASCII iProduct string */
-    const char *profile;     /* "CDC-ACM" | "CDC-ACM-NMEA" | "UAC1" | "UAC1+CDC-IAD" (no spaces) */
+    const char *token;         /* "monitor" | "ntp" (telemetry / JSON / HTTP) */
+    const char *cmd_name;      /* "MONITOR" | "NTP" (USB MODE ...) */
+    const char *label_pl;      /* LCD label (Polish, fits 320x170) */
+    const char *product;       /* ASCII iProduct string */
+    const char *profile;       /* "CDC-ACM" | "CDC-NCM" (no spaces) */
+    const char *serial_suffix; /* appended to the MAC serial ("" | "NCM") */
     uint16_t pid;
     bool has_cdc;
-    bool has_uac;
-    bool cdc_is_nmea;        /* CDC carries only NMEA (+ explicit command replies) */
+    bool has_ncm;
 } eczas_usb_mode_info_t;
 
 bool usb_mode_is_valid(int mode);
-/* Any out-of-range stored value (corrupt / future NVS) falls back to Monitor. */
+/* Any out-of-range value falls back to Monitor. */
 eczas_usb_mode_t usb_mode_sanitize(int mode);
+/* NVS value written by any firmware generation -> current mode. v2.2.x had
+ * 0=Monitor, 1=Czas NMEA, 2=Radio UAC1, 3=Radio+Czas: both time modes become
+ * Zegar NTP, the audio-only mode and anything corrupt become Monitor. */
+eczas_usb_mode_t usb_mode_from_nvs(int stored);
 const eczas_usb_mode_info_t *usb_mode_info(eczas_usb_mode_t mode);
 const char *usb_mode_token(eczas_usb_mode_t mode);
 const char *usb_mode_label_pl(eczas_usb_mode_t mode);
 uint16_t usb_mode_pid(eczas_usb_mode_t mode);
 eczas_usb_mode_t usb_mode_next(eczas_usb_mode_t mode, int delta);
 
-/* Mode the SSB patch upload should switch to: Monitor -> Czas (NMEA), any
- * other mode stays as the user chose it. */
+/* Mode the SSB patch upload should switch to: Monitor -> Zegar NTP, the NTP
+ * mode stays as it is. */
 eczas_usb_mode_t usb_mode_after_patch(eczas_usb_mode_t current, bool patch_ok);
 
 typedef enum {
     USB_CMD_NONE = 0,
-    USB_CMD_SET_MODE = 1,    /* USB MODE MONITOR|TIME|RADIO|RADIO_TIME (or 0..3) */
+    USB_CMD_SET_MODE = 1,    /* USB MODE MONITOR|NTP (aliases: 0/1, TIME, CZAS, ZEGAR, NCM) */
     USB_CMD_STATUS = 2,      /* USB STATUS / USB MODE */
     USB_CMD_BOOTLOADER = 3,  /* BOOTLOADER / USB BOOT */
     USB_CMD_BAD_MODE = 4     /* USB MODE <unknown> */
@@ -82,8 +85,25 @@ typedef enum {
 
 usb_cmd_kind_t usb_mode_parse_cmd(const char *line, eczas_usb_mode_t *mode_out);
 
-/* "USB mode=monitor pid=0x4001 profile=CDC-ACM product=..." (no '\n'). */
+/* Single target word (HTTP `POST /api/usb?mode=...`): a mode name or alias
+ * -> USB_CMD_SET_MODE, "boot"/"bootloader" -> USB_CMD_BOOTLOADER, anything
+ * else (incl. NULL / empty) -> USB_CMD_BAD_MODE. Case-insensitive. */
+usb_cmd_kind_t usb_mode_parse_target(const char *word, eczas_usb_mode_t *mode_out);
+
+/* "USB mode=ntp pid=0x4002 vid=0x303A profile=CDC-NCM cdc=0 ncm=1
+ *  ip=192.168.7.1 product=\"...\"" (no '\n'; ip=- in Monitor). */
 size_t usb_mode_format_status(char *out, size_t cap, eczas_usb_mode_t mode);
+
+/* iSerialNumber: 12 upper-case hex MAC digits + the mode suffix. The NTP
+ * mode gets its own serial, so a host that once bound a different function
+ * to PID 0x4002 (v2.2 CDC NMEA) creates a fresh device node for UsbNcm. */
+size_t usb_mode_serial(char *out, size_t cap, const uint8_t mac[6], eczas_usb_mode_t mode);
+
+/* Host-side MAC for the NCM iMACAddress string: locally administered,
+ * unicast and always different from the device netif MAC. */
+void usb_net_host_mac(const uint8_t dev_mac[6], uint8_t host_mac[6]);
+/* 12 upper-case hex digits + NUL (iMACAddress format). */
+void usb_net_mac_string(const uint8_t mac[6], char out[13]);
 
 /* CDC-ACM line-state bootloader triggers (Arduino-compatible):
  *  - 1200-baud touch: DTR falls while the line coding is 1200 baud;
@@ -109,49 +129,6 @@ typedef struct {
 void usb_line_init(usb_line_tracker_t *t, bool esptool_reset);
 usb_line_action_t usb_line_on_coding(usb_line_tracker_t *t, uint32_t baud, uint32_t now_ms);
 usb_line_action_t usb_line_on_state(usb_line_tracker_t *t, bool dtr, bool rts, uint32_t now_ms);
-
-/* Build "$GPZDA,hhmmss.00,dd,mm,yyyy,00,00*CS\r\n" from a "$GPRMC,..." line.
- * Returns the length, or 0 when the RMC carries no valid ('A') time. */
-size_t usb_nmea_zda_from_rmc(const char *rmc, size_t rmc_len, char *out, size_t cap);
-
-/* 2x linear-interpolation upsampler: one 8 kHz sample -> two 16 kHz samples. */
-typedef struct {
-    int16_t prev;
-} usb_up2_t;
-
-void usb_up2_init(usb_up2_t *st);
-void usb_up2_process(usb_up2_t *st, int16_t in, int16_t out[2]);
-
-/* RBJ biquad notch (direct form I, float). */
-typedef struct {
-    float b0, b1, b2, a1, a2;
-    float x1, x2, y1, y2;
-} usb_notch_t;
-
-void usb_notch_init(usb_notch_t *st, float fs_hz, float f0_hz, float q);
-void usb_notch_reset(usb_notch_t *st);
-int16_t usb_notch_process(usb_notch_t *st, int16_t in);
-
-/* Lock-free single-producer / single-consumer int16 PCM ring (zero heap).
- * Producer: dsp task. Consumer: TinyUSB UAC TX callback. */
-#define USB_PCM_RING_LEN 2048u
-_Static_assert((USB_PCM_RING_LEN & (USB_PCM_RING_LEN - 1u)) == 0u, "ring length must be 2^n");
-
-typedef struct {
-    int16_t buf[USB_PCM_RING_LEN];
-    uint32_t head;           /* producer-owned */
-    uint32_t tail;           /* consumer-owned */
-    uint32_t dropped;        /* producer-owned overflow counter */
-} usb_pcm_ring_t;
-
-void usb_pcm_ring_init(usb_pcm_ring_t *r);
-uint32_t usb_pcm_ring_count(const usb_pcm_ring_t *r);
-/* Push both upsampled samples or none. Returns false (and counts) when full. */
-bool usb_pcm_ring_push2(usb_pcm_ring_t *r, const int16_t s[2]);
-/* Pop up to max samples. Returns the number copied. */
-uint32_t usb_pcm_ring_pop(usb_pcm_ring_t *r, int16_t *dst, uint32_t max);
-/* Consumer-side discard of everything queued. */
-void usb_pcm_ring_flush(usb_pcm_ring_t *r);
 
 #ifdef __cplusplus
 }

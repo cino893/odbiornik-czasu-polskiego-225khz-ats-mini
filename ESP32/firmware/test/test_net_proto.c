@@ -285,7 +285,7 @@ static int test_pcm_ringbuf(void)
 static int test_status_json_and_wifi_cli(void)
 {
     net_status_snapshot_t st;
-    char json[512];
+    char json[1024];
     char small[32];
     int n;
 
@@ -319,8 +319,8 @@ static int test_status_json_and_wifi_cli(void)
         !strstr(json, "\"mode\":\"radio\"") ||
         !strstr(json, "\"audio_pin\":true") ||
         !strstr(json, "\"audio_usb\":false") ||
-        !strstr(json, "\"dnr\":false,\"usb_mode\":\"monitor\",") ||
-        !strstr(json, "\"ntp_stratum\":1") ||
+        !strstr(json, "\"dnr\":false,\"usb_mode\":\"monitor\",\"usb_ip\":\"\",\"usb_link\":false,") ||
+        !strstr(json, "\"ntp_stratum\":1,\"stratum\":1,\"ntp\":false,") ||
         !strstr(json, "\"wifi_rssi\":-52") ||
         !strstr(json, "\"ip\":\"192.168.1.42\"") ||
         !strstr(json, "\"ssid\":\"Dom\\\"WiFi\\\\1\"") ||
@@ -336,10 +336,27 @@ static int test_status_json_and_wifi_cli(void)
     st.sync_window_min = 57;
     st.sync_window_dur_s = 180;
     snprintf(st.ssid, sizeof st.ssid, "%s", "Lodz-Zolc-Gesla-Jazn-225kHz-XYZW");
-    snprintf(st.usb_mode, sizeof st.usb_mode, "%s", "radio_time");
+    /* Zegar NTP USB mode: USB-NCM address, NTP server, SI4732 signal, ADC health, heap. */
+    snprintf(st.usb_mode, sizeof st.usb_mode, "%s", "ntp");
+    snprintf(st.usb_ip, sizeof st.usb_ip, "%s", "192.168.7.1");
+    st.usb_link = 1;
+    st.ntp_active = 1;
+    st.ntp_requests = 4294967295u;
+    st.rssi_dbuv = 38;
+    st.snr_db = 21;
+    st.adc_ovf = 0u;
+    st.adc_miss = 0u;
+    st.heap_free = 4294967295u;
+    st.heap_min = 4294967295u;
+    st.uptime_s = 4294967295u;
+    snprintf(st.ip, sizeof st.ip, "%s", "192.168.100.200");
+    snprintf(st.time_utc, sizeof st.time_utc, "%s", "2026-12-31T23:59:60Z");
     n = net_proto_format_status_json(&st, json, sizeof json);
-    if (n <= 0 || n >= 512 ||
-        !strstr(json, "\"usb_mode\":\"radio_time\"") ||
+    if (n <= 0 || n >= 1024 ||
+        !strstr(json, "\"usb_mode\":\"ntp\",\"usb_ip\":\"192.168.7.1\",\"usb_link\":true,") ||
+        !strstr(json, "\"ntp_stratum\":1,\"stratum\":1,\"ntp\":true,\"ntp_requests\":4294967295,") ||
+        !strstr(json, "\"rssi_dbuv\":38,\"snr_db\":21,") ||
+        !strstr(json, "\"adc_ovf\":0,\"adc_miss\":0,\"heap_free\":4294967295,") ||
         !strstr(json, "\"hostname\":\"eczas-ats-mini-serwer\"") ||
         !strstr(json, "\"auto_sync\":true,\"sync_window_min\":57,\"sync_window_dur_s\":180}")) {
         fprintf(stderr, "JSON was: %s\n", json);

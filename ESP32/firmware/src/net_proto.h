@@ -65,7 +65,18 @@ typedef struct net_status_snapshot {
     int audio_pin;
     int audio_usb;
     int dnr;
-    char usb_mode[16];    /* TinyUSB mode token: "monitor" | "time" | "radio" | "radio_time" */
+    char usb_mode[16];    /* TinyUSB mode token: "monitor" | "ntp" */
+    char usb_ip[16];      /* "192.168.7.1" while USB-NCM is up, else "" */
+    int usb_link;         /* host opened the USB-NCM network */
+    int ntp_active;       /* UDP:123 server task running */
+    uint32_t ntp_requests;/* NTP replies served since boot */
+    int rssi_dbuv;        /* SI4732 RSSI (ATS-Mini V4), 0 elsewhere */
+    int snr_db;           /* SI4732 SNR (ATS-Mini V4), 0 elsewhere */
+    uint32_t adc_ovf;     /* ADC ring overflows since boot */
+    uint32_t adc_miss;    /* missed 8 kS/s sampler ticks (ATS-Mini V4) */
+    uint32_t heap_free;   /* free internal heap, bytes */
+    uint32_t heap_min;    /* minimum free internal heap since boot */
+    uint32_t uptime_s;
     int ntp_stratum;      /* 1 when synchronized, 16 when unsynchronized */
     int wifi_rssi;        /* dBm (e.g. -52) or 0 in AP/off */
     char ip[40];          /* IPv4 string e.g. "192.168.1.42" */

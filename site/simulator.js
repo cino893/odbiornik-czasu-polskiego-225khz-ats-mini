@@ -41,6 +41,7 @@ import {
   USB_MODE,
   USB_REBOOT,
   ECZAS_USB_VID,
+  ECZAS_USB_NET_IP,
   usbModeInfo,
   editDraftLabelPl,
 } from './ats_sim.js';
@@ -52,9 +53,7 @@ const WIFI_IP = '192.168.1.42';
 /* Plug-and-Play driver each TinyUSB mode binds on the host (no INF / driver install). */
 const USB_HOST_DRIVERS = [
   'Linux cdc_acm → /dev/ttyACM0 • Windows usbser.sys → COMx (Web Monitor)',
-  'Linux cdc_acm → gpsd/chrony • Windows usbser.sys → COMx (Meinberg NTP / NMEATime2)',
-  'Windows usbaudio.sys (WASAPI) • Linux snd-usb-audio (PipeWire/ALSA) • macOS • Android',
-  'usbccgp (IAD) → usbaudio.sys + usbser.sys • Linux snd-usb-audio + cdc_acm',
+  'Windows UsbNcm.sys (MS OS 2.0 WINNCM) • Linux cdc_ncm • macOS → 192.168.7.1 (w32time / chrony)',
 ];
 /* Simulated esp_restart() after the LCD notice (firmware: 300–400 ms + re-enumeration). */
 const USB_REBOOT_SIM_MS = 1800;
@@ -617,16 +616,14 @@ function updateInspector() {
   const usbState = tel.usb_reboot === USB_REBOOT.BOOTLOADER ? ['ROM bootloader • USB JTAG/serial 303A:1001', 'warn']
     : tel.usb_reboot === USB_REBOOT.MODE ? ['Restart → ponowne wyliczenie USB…', 'warn'] : ['Zamontowane (USB-OTG, Full-Speed)', 'ok'];
   setHtml('insp-usb', 'usb', [
-    row('Tryb USB', `${umi.label_pl}${ui.usb_mode === USB_MODE.MONITOR ? ' (domyślny)' : ''}`, umi.has_uac ? 'ok' : ''),
-    row('VID:PID', `${hex4(ECZAS_USB_VID)}:${hex4(umi.pid)} • bcdDevice 0x0220`),
+    row('Tryb USB', `${umi.label_pl}${ui.usb_mode === USB_MODE.MONITOR ? ' (domyślny)' : ''}`, umi.has_ncm ? 'ok' : ''),
+    row('VID:PID', `${hex4(ECZAS_USB_VID)}:${hex4(umi.pid)} • bcdDevice 0x0300`),
     row('Produkt (iProduct)', umi.product),
-    row('Profil', umi.profile === 'UAC1' ? 'UAC1 (mikrofon 16 kHz / 16 bit / mono)'
-      : umi.profile === 'UAC1+CDC-IAD' ? 'Composite (IAD): UAC1 16 kHz + CDC NMEA'
-        : umi.cdc_is_nmea ? 'CDC NMEA ($GPZDA + $GPRMC @ 1 Hz)' : 'CDC-ACM (CLI + telemetria)', umi.has_uac ? 'ok' : ''),
+    row('Profil', umi.has_ncm ? 'CDC-NCM (karta sieciowa USB, DHCP bez bramy i DNS)' : 'CDC-ACM (CLI + telemetria)', umi.has_ncm ? 'ok' : ''),
     row('Sterownik w PC', USB_HOST_DRIVERS[ui.usb_mode] || USB_HOST_DRIVERS[0]),
-    row('Audio UAC1', umi.has_uac
-      ? (ui.mode === MODE.ECZAS_SSB ? '8→16 kHz ×2 + notch 988,7 Hz (demod. dostaje surowe próbki)' : '8→16 kHz ×2 (AM z IO11)')
-      : 'brak (tryb bez audio)', umi.has_uac ? 'ok' : ''),
+    row('Sieć USB', umi.has_ncm
+      ? `${ECZAS_USB_NET_IP}/24 • NTP Stratum 1 UDP:123 • http://${ECZAS_USB_NET_IP}/`
+      : 'brak (Web Serial)', umi.has_ncm ? 'ok' : ''),
     row('Stan', usbState[0], usbState[1]),
   ].join(''));
 

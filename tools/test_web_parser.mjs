@@ -17,7 +17,9 @@ import {
   buildUsbAudioToggleCommands,
   diagnoseSsbPatchFile,
   buildUsbModeCommand,
+  normalizeUsbModeToken,
   USB_MODE_TOKENS,
+  USB_NTP_IP,
 } from '../site/parser.js';
 
 test('parses real STS line with UTC lock and fix=1', () => {
@@ -370,30 +372,40 @@ test('H1: USB Audio toggle never sends MODE RADIO on ATS-Mini V4, keeps XIAO beh
 });
 
 test('USB Plug & Play: status / switch / bootloader lines, CFG + ATS usb_mode', () => {
-  const st = parseSerialLine('USB mode=radio_time pid=0x4004 vid=0x303A profile=UAC1+CDC-IAD cdc=1 uac=1 product="PCSK-225 Radio+Czas"');
+  const st = parseSerialLine('USB mode=ntp pid=0x4002 vid=0x303A profile=CDC-NCM cdc=0 ncm=1 ip=192.168.7.1 product="PCSK-225 Zegar NTP"');
   assert.equal(st.type, 'USB');
-  assert.deepEqual([st.mode, st.pid, st.vid, st.profile, st.cdc, st.uac, st.product],
-    ['radio_time', 0x4004, 0x303a, 'UAC1+CDC-IAD', true, true, 'PCSK-225 Radio+Czas']);
+  assert.deepEqual([st.mode, st.pid, st.vid, st.profile, st.cdc, st.ncm, st.ip, st.product],
+    ['ntp', 0x4002, 0x303a, 'CDC-NCM', false, true, USB_NTP_IP, 'PCSK-225 Zegar NTP']);
+  const mon = parseSerialLine('USB mode=monitor pid=0x4001 vid=0x303A profile=CDC-ACM cdc=1 ncm=0 ip=- product="PCSK-225 Monitor"');
+  assert.deepEqual([mon.mode, mon.cdc, mon.ncm, mon.ip], ['monitor', true, false, '']);
+  // v2.2.x firmware (4 modes, uac=) is still understood and mapped onto the 2 modes
+  const old = parseSerialLine('USB mode=radio_time pid=0x4004 vid=0x303A profile=UAC1+CDC-IAD cdc=1 uac=1 product="PCSK-225 Radio+Czas"');
+  assert.deepEqual([old.type, old.mode, old.ncm], ['USB', 'ntp', false]);
 
-  const auto = parseSerialLine('USB MODE TIME (auto after patch; rebooting)\r');
-  assert.deepEqual([auto.type, auto.mode, auto.rebooting, auto.autoAfterPatch, auto.already], ['USB_SWITCH', 'time', true, true, false]);
-  const sw = parseSerialLine('USB MODE RADIO_TIME (rebooting; new USB PID 0x4004 UAC1+CDC-IAD)');
-  assert.deepEqual([sw.mode, sw.rebooting, sw.autoAfterPatch], ['radio_time', true, false]);
-  const radio = parseSerialLine('USB MODE RADIO (LCD menu; rebooting)');
-  assert.equal(radio.mode, 'radio');
+  const auto = parseSerialLine('USB MODE NTP (auto after patch; rebooting into USB-NCM 192.168.7.1)\r');
+  assert.deepEqual([auto.type, auto.mode, auto.rebooting, auto.autoAfterPatch, auto.already], ['USB_SWITCH', 'ntp', true, true, false]);
+  const sw = parseSerialLine('USB MODE NTP (rebooting; new USB PID 0x4002 CDC-NCM)');
+  assert.deepEqual([sw.mode, sw.rebooting, sw.autoAfterPatch], ['ntp', true, false]);
+  assert.equal(parseSerialLine('USB MODE TIME (auto after patch; rebooting)').mode, 'ntp', 'v2.2 TIME -> Zegar NTP');
+  assert.equal(parseSerialLine('USB MODE RADIO (LCD menu; rebooting)').mode, 'monitor', 'v2.2 RADIO -> Monitor');
   assert.equal(parseSerialLine('USB MODE MONITOR (already active)').already, true);
   assert.equal(parseSerialLine('USB BOOTLOADER (rebooting into ROM USB download mode, USB JTAG/serial 303A:1001)').type, 'USB_BOOT');
-  assert.equal(parseSerialLine('USB mode=bogus pid=0x4001 vid=0x303A profile=X cdc=1 uac=0').type, 'RAW');
+  assert.equal(parseSerialLine('USB mode=bogus pid=0x4001 vid=0x303A profile=X cdc=1 ncm=0').type, 'RAW');
+  assert.equal(parseSerialLine('ERR USB MODE expects MONITOR|NTP').type, 'RAW');
 
-  const cfg = parseSerialLine('CFG mode=time audio_pin=0 audio_usb=0 dnr=0 lo_hz=225989 usb_mode=time');
-  assert.equal(cfg.usbMode, 'time');
+  const cfg = parseSerialLine('CFG mode=time audio_pin=0 audio_usb=0 dnr=0 lo_hz=225989 usb_mode=ntp');
+  assert.equal(cfg.usbMode, 'ntp');
+  assert.equal(parseSerialLine('CFG mode=time audio_pin=0 audio_usb=0 dnr=0 lo_hz=225989 usb_mode=time').usbMode, 'ntp');
   assert.equal(parseSerialLine('CFG mode=time audio_pin=0 audio_usb=0 dnr=0 lo_hz=225989').usbMode, null, 'older firmware');
-  const ats = parseAtsLine('ATS mode=eczas freq=224 bfo=-11 rssi=40 snr=20 vol=45 spk=0 bl=80 rot=0 vbat=3950 pct=76 usb=0 adc=55 si4732=1 patch=1 wifi_pause=0 wifi=0 dnr=0 aud=0 view=clock panel=ST7789 sync_win=0 sync_rem=0 usb_mode=radio');
-  assert.equal(ats.usbMode, 'radio');
+  const ats = parseAtsLine('ATS mode=eczas freq=224 bfo=-21 rssi=40 snr=20 vol=10 spk=0 bl=80 rot=0 vbat=3950 pct=76 usb=0 adc=55 si4732=1 patch=1 wifi_pause=0 wifi=0 dnr=0 aud=0 view=clock panel=ST7789 sync_win=0 sync_rem=0 usb_mode=ntp');
+  assert.equal(ats.usbMode, 'ntp');
+  assert.equal(normalizeUsbModeToken('radio'), 'monitor');
+  assert.equal(normalizeUsbModeToken('bogus'), null);
 
-  assert.deepEqual(USB_MODE_TOKENS.map(buildUsbModeCommand),
-    ['USB MODE MONITOR', 'USB MODE TIME', 'USB MODE RADIO', 'USB MODE RADIO_TIME']);
+  assert.deepEqual(USB_MODE_TOKENS, ['monitor', 'ntp']);
+  assert.deepEqual(USB_MODE_TOKENS.map(buildUsbModeCommand), ['USB MODE MONITOR', 'USB MODE NTP']);
   assert.equal(buildUsbModeCommand('nope'), null);
+  assert.equal(buildUsbModeCommand('time'), null, 'only current tokens build commands');
 });
 
 test('SSB patch diagnostics: friendly errors for HTML pages, compressed patches and wrong files', () => {

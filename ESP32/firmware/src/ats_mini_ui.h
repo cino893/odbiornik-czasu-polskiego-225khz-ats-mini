@@ -45,7 +45,7 @@ typedef enum {
     ATS_MENU_MODE = 1,       /* Tryb pracy */
     ATS_MENU_WIFI = 2,       /* Serwer HTTP + Wi-Fi (WYŁ / WŁ) */
     ATS_MENU_DNR = 3,        /* Filtr szumów USB (WYŁ / WŁ) */
-    ATS_MENU_USB_MODE = 4,   /* Tryb USB: Monitor / Czas (NMEA) / Radio (Audio) / Radio+Czas */
+    ATS_MENU_USB_MODE = 4,   /* Tryb USB: Monitor / Zegar NTP (USB-NCM 192.168.7.1) */
     ATS_MENU_SPEAKER = 5,    /* Głośnik wewnętrzny (WYŁ / WŁ) */
     ATS_MENU_VOLUME = 6,     /* Głośność (0..63) */
     ATS_MENU_BFO = 7,        /* Strojenie BFO (-200..+200 Hz, krok 5 Hz) */

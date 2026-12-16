@@ -28,7 +28,7 @@ typedef struct wifi_time_update {
     int audio_pin;
     int audio_usb;
     int dnr;
-    int usb_mode;               /* eczas_usb_mode_t (TinyUSB Plug-and-Play mode) */
+    int usb_mode;               /* eczas_usb_mode_t (Monitor / Zegar NTP) */
 } wifi_time_update_t;
 
 /* Initialize NVS and load saved Wi-Fi credentials.
@@ -72,5 +72,12 @@ typedef struct wifi_ui_info {
 
 /* Thread-safe lightweight snapshot for on-device LCD UI (ATS-Mini V4). */
 void wifi_server_get_ui_info(wifi_ui_info_t *out);
+
+/* Any task (HTTP POST /api/wifi): ask app_task to switch Wi-Fi on (1) / off (0).
+ * app_task applies it with the same path as `WIFI ON` / `WIFI OFF`
+ * (ATS-Mini: ADC2 pause/resume). */
+void wifi_server_request_power(int on);
+/* app_task: pending request (0/1, consumed) or -1. */
+int wifi_server_take_power_request(void);
 
 #endif

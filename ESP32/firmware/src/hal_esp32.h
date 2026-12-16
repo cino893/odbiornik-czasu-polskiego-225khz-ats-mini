@@ -80,6 +80,8 @@ void eczas_hal_adc_diag(int *running, uint32_t *frames, uint32_t *queued, uint32
  * plus the running count of ADC2 conversions replaced by the held sample. */
 void eczas_hal_adc_perf(uint32_t *isr_avg_us_x100, uint32_t *isr_max_us_x100,
                         uint32_t *ring_peak, uint32_t *ring_slots, uint32_t *adc_miss);
+/* Running ADC2 miss count without restarting the perf window (HTTP status). */
+uint32_t eczas_hal_adc_miss_count(void);
 
 void eczas_hal_diag_flush(void);
 
@@ -88,12 +90,9 @@ void eczas_hal_diag_flush(void);
 int eczas_hal_log_evt(const char *text);
 
 /* Write one pre-formatted NUL-terminated line (including '\n') into the diag ring.
- * Lines go to the TinyUSB CDC port in Monitor mode; in the NMEA modes only
- * app_task replies inside eczas_hal_diag_reply_begin/end() are kept, and in
- * Radio (UAC1, no CDC) everything is dropped. */
+ * Lines go to the TinyUSB CDC port in Monitor mode; in Zegar NTP (USB-NCM,
+ * no CDC) everything is dropped. */
 int eczas_hal_diag_write_line(const char *line);
-void eczas_hal_diag_reply_begin(void);
-void eczas_hal_diag_reply_end(void);
 
 /* Switch LO LEDC frequency between NARROWBAND (225.989 kHz, 0xB100) and
  * WIDEBAND_RADIO (215.054 kHz, 0xBA00). Returns 0 if divider verified. */

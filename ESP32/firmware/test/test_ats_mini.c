@@ -340,22 +340,24 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(act == (uint32_t)ATS_ACT_NONE);
     (void)ats_ui_on_rotate(&ui, 1);
     (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.edit_val == 0); /* only two modes: Monitor -> Zegar NTP -> Monitor */
+    (void)ats_ui_on_rotate(&ui, 1);
     CHECK(ui.eczas_cursor == ATS_ECZAS_USB_MODE);
-    CHECK(ui.edit_val == 2);
+    CHECK(ui.edit_val == 1);
     CHECK(ui.usb_mode == 0u);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.eczas_editing == false);
-    CHECK(ui.usb_mode == 2u); /* Radio (Audio) */
+    CHECK(ui.usb_mode == 1u); /* Zegar NTP */
     CHECK(act == (uint32_t)ATS_ACT_USB_MODE_APPLY);
     /* Same value again: no reboot request */
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(act == (uint32_t)ATS_ACT_NONE);
-    /* Rotating backwards wraps Monitor -> Radio+Czas */
+    /* Rotating backwards wraps Monitor -> Zegar NTP */
     ui.usb_mode = 0u;
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     (void)ats_ui_on_rotate(&ui, -1);
-    CHECK(ui.edit_val == 3);
+    CHECK(ui.edit_val == 1);
     /* Long press cancels the selection and stays in the tab */
     (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
     CHECK(ui.eczas_editing == false);
@@ -918,14 +920,14 @@ static void test_prefs_v2_migration_and_antcap(void)
     CHECK(strstr(line, " antcap=6143 antcap_rd=2928 ") != NULL);
     ui.bfo_hz = -16000;
     ui.view = ATS_VIEW_ANTENNA;
-    ui.usb_mode = 3u;
+    ui.usb_mode = 1u;
     tel.vbat_mv = 65535u;
     tel.rssi_dbuv = 255u;
     tel.snr_db = 255u;
     tel.wifi_sync_rem_s = 65535u;
     memset(tel.panel_name, 'X', sizeof(tel.panel_name) - 1u);
     size_t n = ats_format_telemetry_line(line, sizeof(line) - 2u, &ui, &tel);
-    CHECK(n < sizeof(line) - 3u && strstr(line, "usb_mode=radio_time") != NULL);
+    CHECK(n < sizeof(line) - 3u && strstr(line, "usb_mode=ntp") != NULL);
 }
 
 /* Synthetic ferrite resonance (peak at ANTCAP 2900, ~50 dBµV) for the planner */
@@ -1235,9 +1237,57 @@ static void test_sync_window_lcd_and_hostname(void)
     CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 60u);
     CHECK(strstr(line, " sync_win=1 sync_rem=42") != NULL);
     CHECK(strstr(line, " usb_mode=monitor") != NULL);
-    ui.usb_mode = 3u;
+    ui.usb_mode = 1u;
     CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 60u);
-    CHECK(strstr(line, " usb_mode=radio_time") != NULL);
+    CHECK(strstr(line, " usb_mode=ntp") != NULL);
+}
+
+/* Zegar NTP (USB-NCM) with Wi-Fi off: the network line shows the USB address */
+static void test_usb_ntp_net_line(void)
+{
+    static uint16_t frame[ATS_LCD_W * ATS_LCD_H];
+    ats_ui_state_t ui;
+    ats_ui_telemetry_t tel;
+    const uint16_t green = (uint16_t)(((34u & 0xF8u) << 8) | ((197u & 0xFCu) << 3) | (94u >> 3));
+    const uint16_t muted = (uint16_t)(((152u & 0xF8u) << 8) | ((168u & 0xFCu) << 3) | (192u >> 3));
+    int w_usb = ats_font_measure_px("USB NTP: 192.168.7.1", 1);
+
+    ats_ui_init(&ui);
+    memset(&tel, 0, sizeof(tel));
+    /* Fits next to the right-aligned "Synchr. :57" hint on both screens */
+    CHECK(12 + w_usb + 12 <= 306 - ats_font_measure_px("Synchr. :57", 1));
+    CHECK(169 + ats_font_measure_px("Serwer HTTP/NTP: USB", 1) <= 312);
+    CHECK(169 + ats_font_measure_px("http://192.168.7.1", 1) <= 312);
+
+    /* Monitor + Wi-Fi off: muted "Serwer HTTP/Wi-Fi: WYŁ" */
+    ui.view = ATS_VIEW_CLOCK;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 12, 122, 200, 10, muted) > 100);
+    CHECK(frame_count_color(frame, 12, 122, 200, 10, green) == 0);
+
+    /* Zegar NTP + Wi-Fi off: green "USB NTP: 192.168.7.1" */
+    ui.usb_mode = (uint8_t)USB_MODE_NTP;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 12, 122, w_usb, 10, green) > 100);
+    CHECK(frame_count_color(frame, 12, 122, 200, 10, muted) == 0);
+
+    /* PCSK-225 tab uses the same line */
+    ui.view = ATS_VIEW_ECZAS_TAB;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 10, 44, w_usb, 10, green) > 100);
+
+    /* Radio screen: server card shows http://192.168.7.1 */
+    ui.view = ATS_VIEW_RADIO;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 169, 116, 140, 22, green) > 150);
+
+    /* Wi-Fi on wins: the line follows the Wi-Fi state again */
+    ui.view = ATS_VIEW_CLOCK;
+    tel.wifi_state = ATS_WIFI_CONNECTED;
+    snprintf(tel.wifi_ip, sizeof(tel.wifi_ip), "192.168.1.50");
+    ui.wifi_on = true;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 12, 122, ats_font_measure_px("HTTP/NTP: 192.168.1.50", 1), 10, green) > 100);
 }
 
 /* Tryb USB menu row + reboot notices fit 320x170 and never clip */
@@ -1304,6 +1354,7 @@ int main(void)
     test_hourly_sync_window_scheduler();
     test_sync_window_lcd_and_hostname();
     test_usb_mode_menu_and_overlay();
+    test_usb_ntp_net_line();
     test_prefs_v2_migration_and_antcap();
     test_ant_tune_planner();
     printf("test_ats_mini: ALL PASSED\n");

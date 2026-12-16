@@ -1,8 +1,9 @@
 #ifndef ECZAS_USB_DEVICE_H
 #define ECZAS_USB_DEVICE_H
 
-/* ESP32-S3 USB-OTG (TinyUSB) device for the four Plug-and-Play USB modes.
- * Pure-C policy (PIDs, parsing, DSP helpers) lives in usb_mode_proto.{h,c}. */
+/* ESP32-S3 USB-OTG (TinyUSB) device for the two Plug-and-Play USB modes:
+ * Monitor (CDC-ACM 303A:4001) and Zegar NTP (CDC-NCM 303A:4002, data path in
+ * usb_net.c). Pure-C policy (PIDs, parsing, MACs) lives in usb_mode_proto.{h,c}. */
 
 #include "usb_mode_proto.h"
 
@@ -17,7 +18,8 @@ typedef enum {
 } usb_dev_reboot_t;
 
 /* NVS namespace "eczas_usb", key "usb_mode" (u8). Initialises NVS if needed.
- * Missing or corrupt values -> USB_MODE_MONITOR. */
+ * Missing or corrupt values -> USB_MODE_MONITOR; v2.2 values are migrated
+ * (usb_mode_from_nvs) and written back once. */
 eczas_usb_mode_t usb_dev_load_mode(void);
 int usb_dev_save_mode(eczas_usb_mode_t mode);
 
@@ -30,22 +32,14 @@ eczas_usb_mode_t usb_dev_mode(void);
 const eczas_usb_mode_info_t *usb_dev_info(void);
 bool usb_dev_mounted(void);
 
-/* CDC-ACM (Monitor / Czas / Radio+Czas). All calls are non-blocking. */
+/* CDC-ACM (Monitor only). All calls are non-blocking. */
 size_t usb_dev_cdc_read(uint8_t *buf, size_t cap);
 size_t usb_dev_cdc_write(const uint8_t *buf, size_t n);
 void usb_dev_cdc_flush(void);
-/* One NMEA burst per second: stale unsent bytes are discarded first so a
- * host that was not reading never receives an old timestamp. */
-void usb_dev_cdc_write_nmea(const uint8_t *buf, size_t n);
 
-/* UAC1: true while the host has the 16 kHz stream open (alt setting 1). */
-bool usb_dev_uac_streaming(void);
-/* dsp task only: one 8 kHz sample -> 2x upsampler -> lock-free ring. */
-void usb_dev_uac_push_8k(int16_t pcm);
-uint32_t usb_dev_uac_dropped(void);
-
-/* Persist `mode` now and reboot after delay_ms so replies / LCD notices reach
- * the user before the USB device disappears and re-enumerates. */
+/* Persist `mode` now and reboot after delay_ms so replies / LCD notices / HTTP
+ * answers reach the user before the USB device disappears and re-enumerates.
+ * Safe from any task (atomics + NVS). */
 int usb_dev_request_mode(eczas_usb_mode_t mode, uint32_t delay_ms);
 void usb_dev_request_bootloader(uint32_t delay_ms);
 usb_dev_reboot_t usb_dev_pending_reboot(void);

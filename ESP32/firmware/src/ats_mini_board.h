@@ -27,8 +27,10 @@ typedef struct {
 int ats_mini_board_start(void);
 /* Encoder button (IO21) pressed at power-on -> USB mode falls back to Monitor. */
 bool ats_mini_boot_button_held(void);
-/* Lock-free copy of the SI4732 radio mode for the dsp task (UAC1 notch). */
+/* Lock-free copy of the SI4732 radio mode for the dsp task. */
 ats_radio_mode_t ats_mini_get_radio_mode(void);
+/* Last SI4732 RSQ reading (HTTP /api/status). */
+void ats_mini_get_signal(uint8_t *rssi_dbuv, uint8_t *snr_db);
 void ats_mini_update_adc_rms(uint8_t rms_pct);
 void ats_mini_set_wifi_paused(bool paused);
 /* xx:57 time-listen window state for the LCD (Wi-Fi paused, ADC2/IO11 listening). */

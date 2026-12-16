@@ -292,6 +292,7 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
     char esc_ssid[NET_WIFI_SSID_MAX * 2u + 2u];
     char esc_host[NET_HOSTNAME_MAX * 2u + 2u];
     char esc_usb[40];
+    char esc_usb_ip[40];
     char win_min[12];
     const char *time_in;
     const char *ip_in;
@@ -311,6 +312,7 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
     (void)json_escape_str(st->ssid, esc_ssid, sizeof esc_ssid);
     (void)json_escape_str(st->hostname, esc_host, sizeof esc_host);
     (void)json_escape_str(st->usb_mode[0] != '\0' ? st->usb_mode : "monitor", esc_usb, sizeof esc_usb);
+    (void)json_escape_str(st->usb_ip, esc_usb_ip, sizeof esc_usb_ip);
     if (st->auto_sync)
         snprintf(win_min, sizeof win_min, "%d", st->sync_window_min);
     else
@@ -320,8 +322,12 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         dst, cap,
         "{\"time_utc\":\"%s\",\"fix\":%s,\"dcd\":%s,\"frm\":%s,"
         "\"cnr_db\":%.1f,\"phase_rms_deg\":%.1f,\"f_if_hz\":%.2f,"
+        "\"rssi_dbuv\":%d,\"snr_db\":%d,"
         "\"mode\":\"%s\",\"audio_pin\":%s,\"audio_usb\":%s,\"dnr\":%s,\"usb_mode\":\"%s\","
-        "\"ntp_stratum\":%d,\"wifi_rssi\":%d,\"ip\":\"%s\","
+        "\"usb_ip\":\"%s\",\"usb_link\":%s,"
+        "\"ntp_stratum\":%d,\"stratum\":%d,\"ntp\":%s,\"ntp_requests\":%lu,"
+        "\"adc_ovf\":%lu,\"adc_miss\":%lu,\"heap_free\":%lu,\"heap_min\":%lu,\"uptime_s\":%lu,"
+        "\"wifi_rssi\":%d,\"ip\":\"%s\","
         "\"wifi_state\":\"%s\",\"tx_dbm\":%d,\"ssid\":\"%s\","
         "\"hostname\":\"%s\",\"auto_sync\":%s,"
         "\"sync_window_min\":%s,\"sync_window_dur_s\":%d}",
@@ -332,12 +338,24 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         safe_finite(st->cnr_db),
         safe_finite(st->phase_rms_deg),
         safe_finite(st->f_if_hz),
+        st->rssi_dbuv,
+        st->snr_db,
         st->rx_mode_radio ? "radio" : "time",
         st->audio_pin ? "true" : "false",
         st->audio_usb ? "true" : "false",
         st->dnr ? "true" : "false",
         esc_usb,
+        esc_usb_ip,
+        st->usb_link ? "true" : "false",
         st->ntp_stratum,
+        st->ntp_stratum,
+        st->ntp_active ? "true" : "false",
+        (unsigned long)st->ntp_requests,
+        (unsigned long)st->adc_ovf,
+        (unsigned long)st->adc_miss,
+        (unsigned long)st->heap_free,
+        (unsigned long)st->heap_min,
+        (unsigned long)st->uptime_s,
         st->wifi_rssi,
         esc_ip,
         esc_state,

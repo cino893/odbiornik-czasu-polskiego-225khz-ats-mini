@@ -1,6 +1,5 @@
 #include "usb_mode_proto.h"
 
-#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,59 +12,66 @@ static int fail(const char *msg)
 
 static int test_mode_table_and_sanitize(void)
 {
-    uint16_t pids[USB_MODE_COUNT];
+    const eczas_usb_mode_info_t *mon = usb_mode_info(USB_MODE_MONITOR);
+    const eczas_usb_mode_info_t *ntp = usb_mode_info(USB_MODE_NTP);
 
-    if (USB_MODE_DEFAULT != USB_MODE_MONITOR)
-        return fail("fresh-flash default must be Monitor");
-    if (usb_mode_sanitize(-1) != USB_MODE_MONITOR || usb_mode_sanitize(4) != USB_MODE_MONITOR ||
-        usb_mode_sanitize(255) != USB_MODE_MONITOR)
-        return fail("corrupt NVS values fall back to Monitor");
+    if (USB_MODE_COUNT != 2 || USB_MODE_DEFAULT != USB_MODE_MONITOR)
+        return fail("two modes, fresh-flash default Monitor");
+    if (usb_mode_sanitize(-1) != USB_MODE_MONITOR || usb_mode_sanitize(2) != USB_MODE_MONITOR ||
+        usb_mode_sanitize(255) != USB_MODE_MONITOR || usb_mode_sanitize(1) != USB_MODE_NTP)
+        return fail("out-of-range values fall back to Monitor");
     for (int m = 0; m < (int)USB_MODE_COUNT; ++m) {
         const eczas_usb_mode_info_t *mi = usb_mode_info((eczas_usb_mode_t)m);
-        if (usb_mode_sanitize(m) != (eczas_usb_mode_t)m || mi->mode != (eczas_usb_mode_t)m)
+        if (mi->mode != (eczas_usb_mode_t)m)
             return fail("mode table order");
-        pids[m] = mi->pid;
         if (strlen(mi->product) > 31u)
             return fail("iProduct must fit the 32-char string descriptor buffer");
         for (const char *p = mi->product; *p; ++p) {
             if ((unsigned char)*p < 0x20u || (unsigned char)*p > 0x7Eu)
                 return fail("iProduct is ASCII only");
         }
-        if (!mi->has_cdc && !mi->has_uac)
-            return fail("every mode exposes at least one interface");
+        if (mi->has_cdc == mi->has_ncm)
+            return fail("each mode exposes exactly one function (CDC-ACM or CDC-NCM)");
     }
-    for (int a = 0; a < (int)USB_MODE_COUNT; ++a) {
-        for (int b = a + 1; b < (int)USB_MODE_COUNT; ++b) {
-            if (pids[a] == pids[b])
-                return fail("each interface layout needs its own PID (Windows driver cache)");
-        }
-    }
-    if (pids[0] != 0x4001u || pids[1] != 0x4002u || pids[2] != 0x4003u || pids[3] != 0x4004u)
-        return fail("PID table");
-    if (usb_mode_info(USB_MODE_RADIO_UAC)->has_cdc || !usb_mode_info(USB_MODE_RADIO_TIME)->has_cdc ||
-        !usb_mode_info(USB_MODE_RADIO_TIME)->has_uac || usb_mode_info(USB_MODE_MONITOR)->cdc_is_nmea ||
-        !usb_mode_info(USB_MODE_TIME_NMEA)->cdc_is_nmea)
-        return fail("interface flags");
-    if (strcmp(usb_mode_token(USB_MODE_RADIO_TIME), "radio_time") != 0 ||
-        strcmp(usb_mode_label_pl(USB_MODE_TIME_NMEA), "Czas (NMEA)") != 0)
+    if (mon->pid != 0x4001u || ntp->pid != 0x4002u || ECZAS_USB_VID != 0x303Au)
+        return fail("VID/PID table");
+    if (!mon->has_cdc || !ntp->has_ncm || strcmp(ntp->profile, "CDC-NCM") != 0 ||
+        strcmp(mon->profile, "CDC-ACM") != 0)
+        return fail("interface flags / profile");
+    if (strcmp(usb_mode_token(USB_MODE_NTP), "ntp") != 0 ||
+        strcmp(usb_mode_label_pl(USB_MODE_NTP), "Zegar NTP") != 0 ||
+        strcmp(usb_mode_label_pl(USB_MODE_MONITOR), "Monitor") != 0)
         return fail("token / Polish label");
-    if (usb_mode_next(USB_MODE_RADIO_TIME, 1) != USB_MODE_MONITOR ||
-        usb_mode_next(USB_MODE_MONITOR, -1) != USB_MODE_RADIO_TIME ||
-        usb_mode_next(USB_MODE_TIME_NMEA, 5) != USB_MODE_RADIO_UAC)
-        return fail("usb_mode_next wraps both ways");
+    if (usb_mode_next(USB_MODE_NTP, 1) != USB_MODE_MONITOR ||
+        usb_mode_next(USB_MODE_MONITOR, -1) != USB_MODE_NTP ||
+        usb_mode_next(USB_MODE_MONITOR, 1) != USB_MODE_NTP ||
+        usb_mode_next(USB_MODE_MONITOR, 5) != USB_MODE_NTP ||
+        usb_mode_next(USB_MODE_NTP, -4) != USB_MODE_NTP)
+        return fail("usb_mode_next toggles Monitor <-> Zegar NTP both ways");
+    return 0;
+}
+
+static int test_legacy_nvs(void)
+{
+    /* v2.2.x: 0 Monitor, 1 Czas NMEA, 2 Radio UAC1, 3 Radio+Czas. */
+    if (usb_mode_from_nvs(0) != USB_MODE_MONITOR || usb_mode_from_nvs(1) != USB_MODE_NTP ||
+        usb_mode_from_nvs(2) != USB_MODE_MONITOR || usb_mode_from_nvs(3) != USB_MODE_NTP)
+        return fail("v2.2 NVS values map to Monitor / Zegar NTP");
+    if (usb_mode_from_nvs(4) != USB_MODE_MONITOR || usb_mode_from_nvs(255) != USB_MODE_MONITOR ||
+        usb_mode_from_nvs(-7) != USB_MODE_MONITOR)
+        return fail("corrupt NVS values fall back to Monitor");
     return 0;
 }
 
 static int test_after_patch(void)
 {
-    if (usb_mode_after_patch(USB_MODE_MONITOR, true) != USB_MODE_TIME_NMEA)
-        return fail("patch OK in Monitor -> Czas (NMEA)");
+    if (usb_mode_after_patch(USB_MODE_MONITOR, true) != USB_MODE_NTP)
+        return fail("patch OK in Monitor -> Zegar NTP");
     if (usb_mode_after_patch(USB_MODE_MONITOR, false) != USB_MODE_MONITOR)
         return fail("failed patch keeps Monitor");
-    if (usb_mode_after_patch(USB_MODE_RADIO_UAC, true) != USB_MODE_RADIO_UAC ||
-        usb_mode_after_patch(USB_MODE_RADIO_TIME, true) != USB_MODE_RADIO_TIME ||
-        usb_mode_after_patch(USB_MODE_TIME_NMEA, true) != USB_MODE_TIME_NMEA)
-        return fail("other modes stay unchanged after a patch");
+    if (usb_mode_after_patch(USB_MODE_NTP, true) != USB_MODE_NTP ||
+        usb_mode_after_patch((eczas_usb_mode_t)9, true) != USB_MODE_NTP)
+        return fail("Zegar NTP stays; garbage is sanitized first");
     return 0;
 }
 
@@ -77,18 +83,19 @@ static int test_cmd_parse(void)
         eczas_usb_mode_t mode;
     } cases[] = {
         { "USB MODE MONITOR", USB_CMD_SET_MODE, USB_MODE_MONITOR },
-        { "  usb   mode   time \r\n", USB_CMD_SET_MODE, USB_MODE_TIME_NMEA },
-        { "USB MODE NMEA", USB_CMD_SET_MODE, USB_MODE_TIME_NMEA },
-        { "USB MODE CZAS", USB_CMD_SET_MODE, USB_MODE_TIME_NMEA },
-        { "USB MODE RADIO", USB_CMD_SET_MODE, USB_MODE_RADIO_UAC },
-        { "usb mode audio", USB_CMD_SET_MODE, USB_MODE_RADIO_UAC },
-        { "USB MODE RADIO_TIME", USB_CMD_SET_MODE, USB_MODE_RADIO_TIME },
-        { "USB MODE radio time", USB_CMD_SET_MODE, USB_MODE_RADIO_TIME },
-        { "USB MODE RADIO+CZAS", USB_CMD_SET_MODE, USB_MODE_RADIO_TIME },
-        { "USB MODE 3", USB_CMD_SET_MODE, USB_MODE_RADIO_TIME },
+        { "USB MODE NTP", USB_CMD_SET_MODE, USB_MODE_NTP },
+        { "  usb   mode   time \r\n", USB_CMD_SET_MODE, USB_MODE_NTP },
+        { "USB MODE CZAS", USB_CMD_SET_MODE, USB_MODE_NTP },
+        { "usb mode zegar ntp", USB_CMD_SET_MODE, USB_MODE_NTP },
+        { "USB MODE NCM", USB_CMD_SET_MODE, USB_MODE_NTP },
+        { "USB MODE NMEA", USB_CMD_SET_MODE, USB_MODE_NTP },
+        { "USB MODE 1", USB_CMD_SET_MODE, USB_MODE_NTP },
         { "USB MODE 0", USB_CMD_SET_MODE, USB_MODE_MONITOR },
-        { "USB MODE RADIOX", USB_CMD_BAD_MODE, USB_MODE_MONITOR },
-        { "USB MODE 4", USB_CMD_BAD_MODE, USB_MODE_MONITOR },
+        { "USB MODE RADIO", USB_CMD_BAD_MODE, USB_MODE_MONITOR },
+        { "USB MODE RADIO_TIME", USB_CMD_BAD_MODE, USB_MODE_MONITOR },
+        { "USB MODE AUDIO", USB_CMD_BAD_MODE, USB_MODE_MONITOR },
+        { "USB MODE 2", USB_CMD_BAD_MODE, USB_MODE_MONITOR },
+        { "USB MODE BOOT", USB_CMD_BAD_MODE, USB_MODE_MONITOR },
         { "USB STATUS", USB_CMD_STATUS, USB_MODE_MONITOR },
         { "usb mode", USB_CMD_STATUS, USB_MODE_MONITOR },
         { "BOOTLOADER", USB_CMD_BOOTLOADER, USB_MODE_MONITOR },
@@ -122,23 +129,84 @@ static int test_cmd_parse(void)
     return 0;
 }
 
-static int test_status_line(void)
+static int test_http_target(void)
 {
-    char buf[160];
-    char tiny[8];
-    size_t n = usb_mode_format_status(buf, sizeof buf, USB_MODE_RADIO_TIME);
+    eczas_usb_mode_t m = USB_MODE_NTP;
 
-    if (n == 0u || strcmp(buf, "USB mode=radio_time pid=0x4004 vid=0x303A profile=UAC1+CDC-IAD "
-                               "cdc=1 uac=1 product=\"PCSK-225 Radio+Czas\"") != 0) {
+    if (usb_mode_parse_target("monitor", &m) != USB_CMD_SET_MODE || m != USB_MODE_MONITOR)
+        return fail("mode=monitor");
+    if (usb_mode_parse_target("NTP", &m) != USB_CMD_SET_MODE || m != USB_MODE_NTP)
+        return fail("mode=NTP");
+    if (usb_mode_parse_target("time", &m) != USB_CMD_SET_MODE || m != USB_MODE_NTP)
+        return fail("mode=time alias");
+    if (usb_mode_parse_target("boot", &m) != USB_CMD_BOOTLOADER ||
+        usb_mode_parse_target("Bootloader", NULL) != USB_CMD_BOOTLOADER)
+        return fail("mode=boot");
+    if (usb_mode_parse_target("radio", &m) != USB_CMD_BAD_MODE ||
+        usb_mode_parse_target("", &m) != USB_CMD_BAD_MODE ||
+        usb_mode_parse_target(NULL, &m) != USB_CMD_BAD_MODE ||
+        usb_mode_parse_target("monitorxxxxxxxxxxxxxxxxxxxxxxx", &m) != USB_CMD_BAD_MODE)
+        return fail("unknown / empty / over-long target");
+    return 0;
+}
+
+static int test_status_and_serial(void)
+{
+    char buf[200];
+    char tiny[8];
+    char ser[24];
+    static const uint8_t mac[6] = { 0xC4, 0x9E, 0x7E, 0x09, 0xAC, 0xE0 };
+    size_t n = usb_mode_format_status(buf, sizeof buf, USB_MODE_NTP);
+
+    if (n == 0u || strcmp(buf, "USB mode=ntp pid=0x4002 vid=0x303A profile=CDC-NCM cdc=0 ncm=1 "
+                               "ip=192.168.7.1 product=\"PCSK-225 Zegar NTP\"") != 0) {
         fprintf(stderr, "%s\n", buf);
-        return fail("status line");
+        return fail("NTP status line");
+    }
+    n = usb_mode_format_status(buf, sizeof buf, USB_MODE_MONITOR);
+    if (n == 0u || strcmp(buf, "USB mode=monitor pid=0x4001 vid=0x303A profile=CDC-ACM cdc=1 ncm=0 "
+                               "ip=- product=\"PCSK-225 Monitor\"") != 0) {
+        fprintf(stderr, "%s\n", buf);
+        return fail("Monitor status line");
     }
     n = usb_mode_format_status(tiny, sizeof tiny, USB_MODE_MONITOR);
     if (n != sizeof tiny - 1u || tiny[sizeof tiny - 1u] != '\0')
         return fail("status truncation");
+    /* Monitor keeps the historic serial (existing COM-port binding). */
+    if (usb_mode_serial(ser, sizeof ser, mac, USB_MODE_MONITOR) != 12u || strcmp(ser, "C49E7E09ACE0") != 0)
+        return fail("Monitor serial");
+    if (usb_mode_serial(ser, sizeof ser, mac, USB_MODE_NTP) != 15u || strcmp(ser, "C49E7E09ACE0NCM") != 0)
+        return fail("Zegar NTP serial");
+    if (usb_mode_serial(tiny, sizeof tiny, mac, USB_MODE_NTP) != sizeof tiny - 1u)
+        return fail("serial truncation");
     return 0;
 }
 
+static int test_net_mac(void)
+{
+    static const uint8_t uni[6] = { 0xC4, 0x9E, 0x7E, 0x09, 0xAC, 0xE3 };
+    static const uint8_t local[6] = { 0x02, 0x11, 0x22, 0x33, 0x44, 0x55 };
+    static const uint8_t mcast[6] = { 0x01, 0x00, 0x5E, 0x00, 0x00, 0x01 };
+    uint8_t h[6];
+    char s[13];
+
+    usb_net_host_mac(uni, h);
+    if (h[0] != 0xC6 || memcmp(h + 1, uni + 1, 5) != 0)
+        return fail("universal MAC -> locally administered host MAC");
+    usb_net_host_mac(local, h);
+    if ((h[0] & 0x03u) != 0x02u || memcmp(h, local, 6) == 0)
+        return fail("already-local MAC still yields a different host MAC");
+    usb_net_host_mac(mcast, h);
+    if ((h[0] & 0x01u) != 0u || (h[0] & 0x02u) == 0u)
+        return fail("host MAC is unicast + locally administered");
+    usb_net_mac_string(uni, s);
+    if (strcmp(s, "C49E7E09ACE3") != 0)
+        return fail("iMACAddress string");
+    if (strcmp(ECZAS_USB_NET_IP_STR, "192.168.7.1") != 0 || ECZAS_USB_NET_DEV != 1u ||
+        ECZAS_USB_NET_POOL_FIRST <= ECZAS_USB_NET_DEV || ECZAS_USB_NET_POOL_LAST >= 255u)
+        return fail("USB network plan");
+    return 0;
+}
 static int test_line_tracker(void)
 {
     usb_line_tracker_t t;
@@ -164,11 +232,11 @@ static int test_line_tracker(void)
     if (usb_line_on_state(&t, true, false, 1100u) != USB_LINE_ACT_BOOTLOADER)
         return fail("esptool classic reset in Monitor mode");
 
-    /* Same sequence with esptool reset disabled (NMEA modes) is ignored. */
+    /* Same sequence with esptool reset disabled is ignored. */
     usb_line_init(&t, false);
     (void)usb_line_on_state(&t, false, true, 1000u);
     if (usb_line_on_state(&t, true, false, 1100u) != USB_LINE_ACT_NONE)
-        return fail("NMEA modes ignore the esptool sequence");
+        return fail("esptool sequence ignored when disabled");
 
     /* Too slow or interrupted by (0,0): ignored; uint32 ms wrap-safe. */
     usb_line_init(&t, true);
@@ -194,162 +262,23 @@ static int test_line_tracker(void)
     return 0;
 }
 
-static int test_zda(void)
-{
-    char out[64];
-    const char *rmc = "$GPRMC,225446,A,5214.5098,N,02100.0504,E,0.00,000.0,011226,,E,A*7C\r\n";
-    size_t n = usb_nmea_zda_from_rmc(rmc, strlen(rmc), out, sizeof out);
-    uint8_t cs = 0u;
-    unsigned want = 0u;
-
-    if (n == 0u || strncmp(out, "$GPZDA,225446.00,01,12,2026,00,00*", 34) != 0 ||
-        strcmp(out + n - 2u, "\r\n") != 0) {
-        fprintf(stderr, "%s\n", out);
-        return fail("ZDA from active RMC");
-    }
-    for (const char *p = out + 1; *p != '*'; ++p)
-        cs = (uint8_t)(cs ^ (uint8_t)*p);
-    if (sscanf(out + 34, "%2X", &want) != 1 || want != cs)
-        return fail("ZDA checksum");
-    if (usb_nmea_zda_from_rmc("$GPRMC,225446,V,5214.5098,N,02100.0504,E,0.00,000.0,011226,,E,N*6B\r\n",
-                              70u, out, sizeof out) != 0u)
-        return fail("holdover (V) RMC yields no ZDA");
-    if (usb_nmea_zda_from_rmc("$GPRMC,,V,,,,,,,,,,N*53\r\n", 25u, out, sizeof out) != 0u)
-        return fail("empty RMC yields no ZDA");
-    if (usb_nmea_zda_from_rmc("$GPGGA,1,2,3", 12u, out, sizeof out) != 0u)
-        return fail("non-RMC");
-    if (usb_nmea_zda_from_rmc(rmc, strlen(rmc), out, 20u) != 0u)
-        return fail("small output buffer");
-    /* 23:59:60 leap second keeps its 60. */
-    n = usb_nmea_zda_from_rmc("$GPRMC,235960,A,5214.5098,N,02100.0504,E,0.00,000.0,311226,,E,A*00",
-                              67u, out, sizeof out);
-    if (n == 0u || strncmp(out, "$GPZDA,235960.00,31,12,2026,", 28) != 0)
-        return fail("leap second ZDA");
-    return 0;
-}
-
-static double tone_gain_db(float f_hz)
-{
-    usb_notch_t n;
-    double in_e = 0.0;
-    double out_e = 0.0;
-    const double two_pi = 6.283185307179586;
-
-    usb_notch_init(&n, 8000.0f, ECZAS_NOTCH_HZ, ECZAS_NOTCH_Q);
-    for (int i = 0; i < 16000; ++i) {
-        int16_t x = (int16_t)lrint(12000.0 * sin(two_pi * (double)f_hz * (double)i / 8000.0));
-        int16_t y = usb_notch_process(&n, x);
-        if (i >= 8000) {
-            in_e += (double)x * (double)x;
-            out_e += (double)y * (double)y;
-        }
-    }
-    return 10.0 * log10((out_e + 1e-9) / in_e);
-}
-
-static int test_notch(void)
-{
-    double g_c = tone_gain_db(ECZAS_NOTCH_HZ);
-    double g_lo = tone_gain_db(300.0f);
-    double g_hi = tone_gain_db(2500.0f);
-    double g_near = tone_gain_db(1300.0f);
-    usb_notch_t n;
-
-    printf("notch 988.7 Hz %.1f dB | 300 Hz %.2f dB | 1300 Hz %.2f dB | 2500 Hz %.2f dB\n",
-           g_c, g_lo, g_near, g_hi);
-    if (g_c > -30.0)
-        return fail("988.7 Hz carrier whistle must drop by > 30 dB");
-    if (fabs(g_lo) > 1.0 || fabs(g_hi) > 1.0)
-        return fail("speech band (300 / 2500 Hz) within +-1 dB");
-    if (g_near < -6.0)
-        return fail("notch must stay narrow (1300 Hz > -6 dB)");
-    usb_notch_init(&n, 8000.0f, 5000.0f, 4.0f);
-    if (usb_notch_process(&n, 1234) != 1234)
-        return fail("invalid notch parameters fall back to pass-through");
-    usb_notch_init(&n, 8000.0f, ECZAS_NOTCH_HZ, ECZAS_NOTCH_Q);
-    for (int i = 0; i < 200; ++i) {
-        int16_t y = usb_notch_process(&n, (i & 1) ? 32767 : -32768);
-        (void)y;
-    }
-    usb_notch_reset(&n);
-    if (usb_notch_process(&n, 0) != 0)
-        return fail("reset clears state");
-    return 0;
-}
-
-static int test_upsampler(void)
-{
-    usb_up2_t up;
-    int16_t o[2];
-    static const int16_t in[5] = { 1000, 3000, -32768, 32767, 32767 };
-    static const int16_t want[10] = { 500, 1000, 2000, 3000, -14884, -32768, 0, 32767, 32767, 32767 };
-
-    usb_up2_init(&up);
-    for (int i = 0; i < 5; ++i) {
-        usb_up2_process(&up, in[i], o);
-        if (o[0] != want[2 * i] || o[1] != want[2 * i + 1]) {
-            fprintf(stderr, "i=%d got %d %d\n", i, o[0], o[1]);
-            return fail("2x linear interpolation");
-        }
-    }
-    return 0;
-}
-
-static int test_ring(void)
-{
-    static usb_pcm_ring_t r;
-    int16_t pair[2];
-    int16_t out[64];
-    uint32_t got;
-
-    usb_pcm_ring_init(&r);
-    if (usb_pcm_ring_count(&r) != 0u || usb_pcm_ring_pop(&r, out, 64u) != 0u)
-        return fail("empty ring");
-    for (uint32_t i = 0u; i < USB_PCM_RING_LEN / 2u; ++i) {
-        pair[0] = (int16_t)(2u * i);
-        pair[1] = (int16_t)(2u * i + 1u);
-        if (!usb_pcm_ring_push2(&r, pair))
-            return fail("push into free ring");
-    }
-    if (usb_pcm_ring_count(&r) != USB_PCM_RING_LEN || usb_pcm_ring_push2(&r, pair) || r.dropped != 1u)
-        return fail("full ring drops (never overwrites)");
-    got = usb_pcm_ring_pop(&r, out, 16u);
-    if (got != 16u || out[0] != 0 || out[15] != 15)
-        return fail("FIFO order");
-    usb_pcm_ring_flush(&r);
-    if (usb_pcm_ring_count(&r) != 0u)
-        return fail("flush");
-    /* Index wrap-around past UINT32_MAX. */
-    r.head = r.tail = 0xFFFFFFFEu;
-    pair[0] = 7;
-    pair[1] = 8;
-    if (!usb_pcm_ring_push2(&r, pair) || usb_pcm_ring_count(&r) != 2u)
-        return fail("wrap push");
-    got = usb_pcm_ring_pop(&r, out, 8u);
-    if (got != 2u || out[0] != 7 || out[1] != 8 || r.tail != 0u)
-        return fail("wrap pop");
-    return 0;
-}
-
 int main(void)
 {
     if (test_mode_table_and_sanitize() != 0)
+        return 1;
+    if (test_legacy_nvs() != 0)
         return 1;
     if (test_after_patch() != 0)
         return 1;
     if (test_cmd_parse() != 0)
         return 1;
-    if (test_status_line() != 0)
+    if (test_http_target() != 0)
+        return 1;
+    if (test_status_and_serial() != 0)
+        return 1;
+    if (test_net_mac() != 0)
         return 1;
     if (test_line_tracker() != 0)
-        return 1;
-    if (test_zda() != 0)
-        return 1;
-    if (test_notch() != 0)
-        return 1;
-    if (test_upsampler() != 0)
-        return 1;
-    if (test_ring() != 0)
         return 1;
     printf("usb_mode_proto: OK\n");
     return 0;

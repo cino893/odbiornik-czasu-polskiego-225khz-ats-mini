@@ -534,6 +534,19 @@ void ats_mini_update_time(int64_t posix_us, bool has_fix, bool frame_sync, float
     xSemaphoreGive(s_lock);
 }
 
+void ats_mini_get_signal(uint8_t *rssi_dbuv, uint8_t *snr_db)
+{
+    uint8_t r = 0u, s = 0u;
+
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        r = s_tel.rssi_dbuv;
+        s = s_tel.snr_db;
+        xSemaphoreGive(s_lock);
+    }
+    if (rssi_dbuv) *rssi_dbuv = r;
+    if (snr_db) *snr_db = s;
+}
+
 void ats_mini_emit_telemetry(void)
 {
     ats_ui_state_t ui;
@@ -1279,14 +1292,14 @@ static void ats_ui_task(void *arg)
                 do_radio = false;
                 (void)eczas_hal_diag_write_line("PATCH ok saved_and_active\n");
                 /* Web Serial is no longer needed after a verified patch: Monitor
-                 * switches itself to Plug & Play Czas (NMEA); any other mode the
-                 * user picked stays. Prefs (PCSK-225) are saved before reboot. */
+                 * switches itself to Plug & Play Zegar NTP (USB-NCM 192.168.7.1);
+                 * Zegar NTP stays. Prefs (PCSK-225) are saved before reboot. */
                 eczas_usb_mode_t next = usb_mode_after_patch(usb_dev_mode(), true);
                 if (next != usb_dev_mode()) {
                     (void)prefs_save_to_nvs(&ui_snap);
                     s_prefs_dirty = false;
                     if (usb_dev_request_mode(next, USB_REBOOT_DELAY_MS) == 0) {
-                        (void)eczas_hal_diag_write_line("USB MODE TIME (auto after patch; rebooting)\n");
+                        (void)eczas_hal_diag_write_line("USB MODE NTP (auto after patch; rebooting into USB-NCM " ECZAS_USB_NET_IP_STR ")\n");
                     } else {
                         (void)eczas_hal_diag_write_line("ERR USB MODE nvs_write\n");
                     }

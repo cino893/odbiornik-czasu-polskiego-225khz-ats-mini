@@ -7,6 +7,8 @@
 #if defined(ESP_PLATFORM) && defined(CONFIG_ESP_WIFI_ENABLED) && CONFIG_ESP_WIFI_ENABLED
 
 #include "wifi_dashboard_html.h"
+#include "wifi_server.h"
+#include "usb_device.h"
 
 #include "esp_err.h"
 #include "esp_http_server.h"
@@ -17,12 +19,14 @@
 
 #include "lwip/sockets.h"
 
+#include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
 
 static const char *TAG = "eczas_srv";
 
 static httpd_handle_t s_httpd;
+static uint32_t s_owners;          /* WIFI_SVC_OWNER_* bits (app_task writes) */
 static int s_ntp_active;
 static int s_wav_active;
 static int s_wav_fd = -1;
@@ -38,7 +42,7 @@ static esp_err_t http_root_handler(httpd_req_t *req)
 static esp_err_t http_status_handler(httpd_req_t *req)
 {
     net_status_snapshot_t snap;
-    char json[640];
+    char json[1024];
     int n;
 
     wifi_server_get_status_snapshot(&snap);
@@ -68,7 +72,7 @@ static void wav_stream_task(void *arg)
     (void)httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     err = httpd_resp_send_chunk(req, (const char *)hdr, (ssize_t)sizeof hdr);
 
-    while (err == ESP_OK && wifi_server_running_flag()) {
+    while (err == ESP_OK && wifi_services_active()) {
         size_t got = pcm_ringbuf_pop(rb, pcm, 256u);
 
         if (got > 0u) {
@@ -103,8 +107,9 @@ static esp_err_t http_radio_wav_handler(httpd_req_t *req)
 #ifdef BOARD_ATS_MINI_V4
     /* H5: On ATS-Mini V4, ADC2 (IO11) is paused while Wi-Fi is active; return honest 503. */
     static const char k_unavail[] =
-        "Strumień /radio.wav jest niedostępny na ATS-Mini V4 podczas pracy Wi-Fi "
-        "(ESP32-S3 dzieli ADC2 z radiem Wi-Fi). Słuchaj radia z głośnika lub przez USB Audio po wyłączeniu Wi-Fi.\n";
+        "Strumień /radio.wav nie jest dostępny na ATS-Mini V4 (ADC2/IO11 należy do odbiornika czasu "
+        "i jest wstrzymywane przy Wi-Fi). Słuchaj radia z głośnika albo w Web Monitorze "
+        "(tryb USB Monitor, strumień AUD).\n";
     (void)httpd_resp_set_status(req, "503 Service Unavailable");
     (void)httpd_resp_set_type(req, "text/plain; charset=utf-8");
     (void)httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -167,7 +172,7 @@ static void ntp_server_task(void *arg)
         return;
     }
 
-    while (wifi_server_running_flag()) {
+    while (wifi_services_active()) {
         uint8_t req[64];
         uint8_t resp[NET_PROTO_NTP_PACKET_LEN];
         struct sockaddr_in peer;
@@ -194,8 +199,92 @@ static void ntp_server_task(void *arg)
     vTaskDelete(NULL);
 }
 
-void wifi_services_start(void)
+/* Reboot delay after an HTTP USB-mode request: the JSON answer must leave the
+ * USB-NCM / Wi-Fi link before the device re-enumerates. */
+#define USB_HTTP_REBOOT_DELAY_MS 800u
+
+static esp_err_t send_json(httpd_req_t *req, const char *status, const char *json)
 {
+    if (status != NULL)
+        (void)httpd_resp_set_status(req, status);
+    (void)httpd_resp_set_type(req, "application/json");
+    (void)httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, json, HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t http_usb_get_handler(httpd_req_t *req)
+{
+    const eczas_usb_mode_info_t *mi = usb_dev_info();
+    char json[200];
+
+    snprintf(json, sizeof json,
+             "{\"usb_mode\":\"%s\",\"pid\":\"0x%04X\",\"profile\":\"%s\",\"usb_ip\":\"%s\","
+             "\"modes\":[\"monitor\",\"ntp\",\"boot\"]}",
+             mi->token, (unsigned)mi->pid, mi->profile, mi->has_ncm ? ECZAS_USB_NET_IP_STR : "");
+    return send_json(req, NULL, json);
+}
+
+/* POST /api/usb?mode=monitor|ntp|boot — switch the Plug-and-Play USB mode
+ * (persisted in NVS) or reboot into the ROM bootloader. POST only, so a
+ * browser prefetch / crawler can never reboot the radio. */
+static esp_err_t http_usb_post_handler(httpd_req_t *req)
+{
+    char query[64];
+    char word[24];
+    char json[200];
+    eczas_usb_mode_t m = USB_MODE_DEFAULT;
+    usb_cmd_kind_t kind = USB_CMD_BAD_MODE;
+
+    if (httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK &&
+        httpd_query_key_value(query, "mode", word, sizeof word) == ESP_OK)
+        kind = usb_mode_parse_target(word, &m);
+    if (kind == USB_CMD_BOOTLOADER) {
+        usb_dev_request_bootloader(USB_HTTP_REBOOT_DELAY_MS);
+        return send_json(req, NULL,
+                         "{\"ok\":true,\"action\":\"bootloader\",\"rebooting\":true,\"usb\":\"303A:1001\"}");
+    }
+    if (kind != USB_CMD_SET_MODE)
+        return send_json(req, "400 Bad Request",
+                         "{\"ok\":false,\"error\":\"mode must be monitor, ntp or boot\"}");
+    if (m == usb_dev_mode()) {
+        snprintf(json, sizeof json, "{\"ok\":true,\"usb_mode\":\"%s\",\"rebooting\":false}",
+                 usb_mode_token(m));
+        return send_json(req, NULL, json);
+    }
+    if (usb_dev_request_mode(m, USB_HTTP_REBOOT_DELAY_MS) != 0)
+        return send_json(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"nvs_write\"}");
+    snprintf(json, sizeof json,
+             "{\"ok\":true,\"usb_mode\":\"%s\",\"pid\":\"0x%04X\",\"profile\":\"%s\",\"rebooting\":true}",
+             usb_mode_token(m), (unsigned)usb_mode_pid(m), usb_mode_info(m)->profile);
+    return send_json(req, NULL, json);
+}
+
+/* POST /api/wifi?on=1|0 — Wi-Fi radio on/off without a serial CLI (Zegar NTP).
+ * HTTP/NTP keep running on USB-NCM either way. */
+static esp_err_t http_wifi_post_handler(httpd_req_t *req)
+{
+    char query[32];
+    char val[8];
+
+    if (httpd_req_get_url_query_str(req, query, sizeof query) != ESP_OK ||
+        httpd_query_key_value(query, "on", val, sizeof val) != ESP_OK ||
+        (strcmp(val, "0") != 0 && strcmp(val, "1") != 0))
+        return send_json(req, "400 Bad Request", "{\"ok\":false,\"error\":\"on must be 0 or 1\"}");
+    wifi_server_request_power(val[0] == '1');
+    return send_json(req, NULL, val[0] == '1' ? "{\"ok\":true,\"wifi\":\"on\"}" : "{\"ok\":true,\"wifi\":\"off\"}");
+}
+
+static void wifi_services_start(void)
+{
+    static const httpd_uri_t uri_usb_get = {
+        .uri = "/api/usb", .method = HTTP_GET, .handler = http_usb_get_handler, .user_ctx = NULL
+    };
+    static const httpd_uri_t uri_usb_post = {
+        .uri = "/api/usb", .method = HTTP_POST, .handler = http_usb_post_handler, .user_ctx = NULL
+    };
+    static const httpd_uri_t uri_wifi_post = {
+        .uri = "/api/wifi", .method = HTTP_POST, .handler = http_wifi_post_handler, .user_ctx = NULL
+    };
     static const httpd_uri_t uri_root = {
         .uri = "/", .method = HTTP_GET, .handler = http_root_handler, .user_ctx = NULL
     };
@@ -218,6 +307,9 @@ void wifi_services_start(void)
             (void)httpd_register_uri_handler(s_httpd, &uri_root);
             (void)httpd_register_uri_handler(s_httpd, &uri_status);
             (void)httpd_register_uri_handler(s_httpd, &uri_wav);
+            (void)httpd_register_uri_handler(s_httpd, &uri_usb_get);
+            (void)httpd_register_uri_handler(s_httpd, &uri_usb_post);
+            (void)httpd_register_uri_handler(s_httpd, &uri_wifi_post);
         } else {
             ESP_LOGE(TAG, "httpd_start failed");
             s_httpd = NULL;
@@ -233,7 +325,7 @@ void wifi_services_start(void)
     }
 }
 
-void wifi_services_stop(void)
+static void wifi_services_stop(void)
 {
     int wait_ms;
     int fd = __atomic_load_n(&s_wav_fd, __ATOMIC_ACQUIRE);
@@ -257,6 +349,26 @@ void wifi_services_stop(void)
     }
 }
 
+void wifi_services_acquire(unsigned owner)
+{
+    (void)__atomic_fetch_or(&s_owners, (uint32_t)owner, __ATOMIC_ACQ_REL);
+    /* Idempotent for an already running httpd / NTP task. */
+    wifi_services_start();
+}
+
+void wifi_services_release(unsigned owner)
+{
+    uint32_t left = __atomic_and_fetch(&s_owners, ~(uint32_t)owner, __ATOMIC_ACQ_REL);
+
+    if (left == 0u)
+        wifi_services_stop();
+}
+
+int wifi_services_active(void)
+{
+    return __atomic_load_n(&s_owners, __ATOMIC_ACQUIRE) != 0u ? 1 : 0;
+}
+
 int wifi_services_ntp_active(void)
 {
     return __atomic_load_n(&s_ntp_active, __ATOMIC_ACQUIRE) ? 1 : 0;
@@ -269,8 +381,9 @@ uint32_t wifi_services_ntp_requests(void)
 
 #else
 
-void wifi_services_start(void) {}
-void wifi_services_stop(void) {}
+void wifi_services_acquire(unsigned owner) { (void)owner; }
+void wifi_services_release(unsigned owner) { (void)owner; }
+int wifi_services_active(void) { return 0; }
 int wifi_services_ntp_active(void) { return 0; }
 uint32_t wifi_services_ntp_requests(void) { return 0u; }
 
