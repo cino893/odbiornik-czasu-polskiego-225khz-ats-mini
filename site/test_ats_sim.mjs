@@ -103,16 +103,30 @@ test('constants, enums, palette and Polish labels match the C sources', () => {
   const uenum = (name) => Number(uhdr.match(new RegExp(`\\b${name}\\s*=\\s*(\\d+)`))[1]);
   for (const [k, v] of Object.entries(sim.USB_MODE)) assert.equal(v, uenum(`USB_MODE_${k}`), `USB_MODE_${k}`);
   assert.equal(sim.ECZAS_USB_VID, Number(uhdr.match(/#define ECZAS_USB_VID\s+(0x[0-9A-Fa-f]+)u/)[1]));
-  const rows = [...usrc.split('USB_MODES[USB_MODE_COUNT] = {')[1].split('};')[0]
-    .matchAll(/\{\s*(USB_MODE_\w+),\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*(ECZAS_USB_PID_\w+),\s*(true|false),\s*(true|false)\s*\}/g)];
-  assert.equal(rows.length, sim.USB_MODE.COUNT);
-  assert.equal(sim.USB_MODE.COUNT, 2, 'two USB modes: Monitor + Zegar NTP');
-  rows.forEach((r, i) => {
-    const js = sim.USB_MODES[i];
-    const pid = Number(uhdr.match(new RegExp(`#define ${r[8]}\\s+(0x[0-9A-Fa-f]+)u`))[1]);
-    assert.deepEqual([js.token, js.cmd, js.label_pl, js.product, js.profile, js.serial_suffix, js.pid, js.has_cdc, js.has_ncm],
-      [r[2], r[3], r[4], r[5], r[6], r[7], pid, r[9] === 'true', r[10] === 'true'], `USB mode row ${i}`);
-  });
+  const rowRe = /\{\s*(USB_MODE_\w+),\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*(ECZAS_USB_PID_\w+),\s*(true|false),\s*(true|false),\s*(true|false),\s*(true|false)\s*\}/g;
+  const checkRows = (marker, jsRows, what) => {
+    const rows = [...usrc.split(marker)[1].split('};')[0].matchAll(rowRe)];
+    assert.equal(rows.length, jsRows.length, what);
+    rows.forEach((r, i) => {
+      const js = jsRows[i];
+      const pid = Number(uhdr.match(new RegExp(`#define ${r[8]}\\s+(0x[0-9A-Fa-f]+)u`))[1]);
+      assert.deepEqual([js.token, js.cmd, js.label_pl, js.product, js.profile, js.serial_suffix, js.pid, js.has_cdc,
+        js.has_ncm, js.has_uac, js.cdc_is_nmea],
+      [r[2], r[3], r[4], r[5], r[6], r[7], pid, r[9] === 'true', r[10] === 'true', r[11] === 'true', r[12] === 'true'],
+      `${what} row ${i}`);
+    });
+  };
+  assert.equal(sim.USB_MODE.COUNT, 3, 'three USB modes: Monitor + Zegar NTP + Własny');
+  checkRows('USB_MODES[USB_MODE_COUNT] = {', sim.USB_MODES, 'USB mode');
+  checkRows('USB_CUSTOM_MODES[USB_CUST_ALL] = {', sim.USB_CUSTOM_MODES, 'Własny layout');
+  const udef = (name) => Number(uhdr.match(new RegExp(`#define ${name}\\s+(0x[0-9A-Fa-f]+|\\d+)u`))[1]);
+  assert.deepEqual([sim.USB_CUST.NTP, sim.USB_CUST.AUDIO, sim.USB_CUST.NMEA, sim.USB_CUST.ALL],
+    [udef('USB_CUST_NTP'), udef('USB_CUST_AUDIO'), udef('USB_CUST_NMEA'), udef('USB_CUST_ALL')]);
+  assert.equal(sim.ECZAS_USB_EP_IN_MAX, udef('ECZAS_USB_EP_IN_MAX'));
+  assert.match(uhdr, /#define USB_CUST_DEFAULT\s+\(USB_CUST_NTP \| USB_CUST_AUDIO\)/);
+  assert.equal(sim.USB_CUST.DEFAULT, sim.USB_CUST.NTP | sim.USB_CUST.AUDIO);
+  assert.equal(def('ATS_MENU_ROWS_BASE'), sim.ATS_MENU_ROWS_BASE);
+  assert.equal(def('ATS_MENU_ROWS_CUSTOM'), sim.ATS_MENU_ROWS_CUSTOM);
   assert.equal(sim.ECZAS_USB_NET_IP, uhdr.match(/#define ECZAS_USB_NET_IP_STR\s+"([^"]+)"/)[1]);
 
   const proto = readSrc('si4732_proto.h');
@@ -230,10 +244,11 @@ test('boot defaults match ats_ui_init()', () => {
   assert.equal(ui.volume, 45);
   assert.equal(ui.backlight_pct, 80);
   assert.equal(ui.lw_freq_khz, 225);
-  assert.equal(ui.speaker_on, true);
+  assert.equal(ui.speaker_on, false, 'speaker amplifier off at boot (it disturbs 225 kHz)');
   assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.rotate_180, ui.enc_half_step], [false, false, false, false, false]);
   assert.deepEqual([ui.usb_mode, ui.edit_val, ui.menu_editing, ui.eczas_editing], [sim.USB_MODE.MONITOR, 0, false, false],
     'fresh flash boots in USB Monitor mode');
+  assert.equal(ui.usb_custom_mask, sim.USB_CUST.NTP | sim.USB_CUST.AUDIO, 'Własny default: NTP + Radio');
   assert.equal(uiTakeActions(ui), ACT.RADIO_APPLY | ACT.BACKLIGHT_APPLY | ACT.ROTATION_APPLY);
   assert.equal(uiTakeActions(ui), 0);
 });
@@ -270,7 +285,7 @@ test('menu scroll, numeric edit bounds and checkbox toggles', () => {
   uiStep(ui, 0, BTN.LONG);
   for (let i = 0; i < 20; i++) uiRotate(ui, 1);
   assert.equal(ui.menu_cursor, MENU.BACK);
-  assert.equal(ui.menu_scroll, MENU.COUNT - sim.ATS_MENU_VISIBLE_ROWS);
+  assert.equal(ui.menu_scroll, sim.ATS_MENU_ROWS_BASE - sim.ATS_MENU_VISIBLE_ROWS);
   for (let i = 0; i < 20; i++) uiRotate(ui, -1);
   assert.deepEqual([ui.menu_cursor, ui.menu_scroll], [0, 0]);
 
@@ -347,21 +362,23 @@ test('menu scroll, numeric edit bounds and checkbox toggles', () => {
   edit(MENU.WIFI, 1, 1);
   assert.equal(commit(), ACT.NONE, 'even number of detents: back to the committed value');
   edit(MENU.USB_MODE, -1);
-  assert.equal(ui.edit_val, sim.USB_MODE.NTP, 'Monitor wraps back to Zegar NTP');
+  assert.equal(ui.edit_val, sim.USB_MODE.CUSTOM, 'Monitor wraps back to Własny');
+  uiRotate(ui, -1);
+  assert.equal(ui.edit_val, sim.USB_MODE.NTP);
   assert.equal(ui.usb_mode, sim.USB_MODE.MONITOR);
   assert.equal(commit(), ACT.USB_MODE_APPLY, '2nd click: persist + reboot');
   assert.equal(ui.usb_mode, sim.USB_MODE.NTP);
-  edit(MENU.USB_MODE, 1, 1);
-  assert.equal(commit(), ACT.NONE, 'two detents: Zegar NTP -> Monitor -> Zegar NTP, no reboot');
+  edit(MENU.USB_MODE, 1, 1, 1);
+  assert.equal(commit(), ACT.NONE, 'three detents: Zegar NTP -> Własny -> Monitor -> Zegar NTP, no reboot');
   edit(MENU.USB_MODE);
   assert.equal(commit(), ACT.NONE, 'unchanged mode: no reboot');
   goto(MENU.BOOTLOADER);
   assert.equal(uiButton(ui, BTN.SHORT), ACT.BOOTLOADER, 'actions still run on a single click');
   assert.deepEqual([ui.view, ui.menu_editing], [VIEW.MENU, false]);
   edit(MENU.SPEAKER, 1);
-  assert.equal(ui.speaker_on, true);
+  assert.equal(ui.speaker_on, false);
   assert.equal(commit(), ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE);
-  assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.speaker_on], [true, true, false, false]);
+  assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.speaker_on], [true, true, false, true]);
 
   ui.speaker_on = true;
   ui.mode = MODE.LW_TUNE;
@@ -382,6 +399,70 @@ test('menu scroll, numeric edit bounds and checkbox toggles', () => {
   goto(MENU.BACK);
   uiButton(ui, BTN.SHORT);
   assert.equal(ui.view, VIEW.CLOCK);
+});
+
+test('Własny USB mode: mask rules (never empty, max 4 IN endpoints) and conditional menu checkboxes', () => {
+  const { NTP, AUDIO, NMEA } = sim.USB_CUST;
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(sim.usbCustomInEps), [2, 1, 3, 2, 4, 3, 5]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 255, -1].map(sim.usbCustomSanitize), [1, 1, 3, 3, 4, 5, 6, 3, 1, 1, 1]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].filter(sim.usbCustomMaskValid), [1, 3, 4, 5, 6], 'Radio alone has no command channel');
+  assert.equal(sim.usbCustomSet(NTP, NTP, false), NTP, 'last function cannot be switched off');
+  assert.equal(sim.usbCustomSet(NTP | AUDIO, NTP, false), NTP | AUDIO, 'last command channel (NTP/NMEA) stays on');
+  assert.equal(sim.usbCustomSet(AUDIO | NMEA, NMEA, false), AUDIO | NMEA);
+  assert.equal(sim.usbCustomSet(NTP | AUDIO, NMEA, true), AUDIO | NMEA, 'NMEA on a full mask drops NTP');
+  assert.equal(sim.usbCustomSet(AUDIO | NMEA, NTP, true), NTP | AUDIO, 'NTP on a full mask drops NMEA');
+  assert.equal(sim.usbCustomSet(NTP | NMEA, AUDIO, true), NTP | AUDIO, 'Radio on NTP+NMEA drops NMEA');
+  assert.equal(sim.usbCustomSet(NTP, NMEA, true), NTP | NMEA, 'NTP+NMEA = 4 IN endpoints fits');
+  assert.equal(sim.usbCustomSet(NTP | AUDIO, AUDIO, false), NTP);
+  assert.equal(sim.usbCustomFormat(NTP | AUDIO), 'NTP+Radio');
+  assert.equal(sim.usbCustomFormat(0), '-');
+  assert.equal(sim.usbModeResolve(sim.USB_MODE.CUSTOM, 7).profile, 'NCM+UAC1');
+  assert.equal(sim.usbModeResolve(sim.USB_MODE.NTP, 6).profile, 'CDC-NCM', 'mask ignored outside Własny');
+
+  const ui = createSimState();
+  uiStep(ui, 0, BTN.LONG);
+  const items = (u) => Array.from({ length: sim.menuRowCount(u) }, (_, r) => sim.menuRowItem(u, r));
+  assert.deepEqual(items(ui), Array.from({ length: 15 }, (_, i) => i), 'Monitor: menu exactly as before');
+  ui.usb_mode = sim.USB_MODE.NTP;
+  assert.equal(sim.menuRowCount(ui), 15, 'Zegar NTP: no USB checkboxes');
+  assert.equal(sim.menuItemRow(ui, MENU.USB_NMEA), MENU.USB_MODE, 'hidden checkbox maps to Tryb USB');
+  ui.usb_mode = sim.USB_MODE.CUSTOM;
+  assert.deepEqual(items(ui), [0, 1, 2, 3, 4, MENU.USB_NTP, MENU.USB_AUDIO, MENU.USB_NMEA, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  for (let r = 0; r < 18; r++) assert.equal(sim.menuItemRow(ui, sim.menuRowItem(ui, r)), r, `row ${r} round trip`);
+  assert.deepEqual(['USB: NTP + WWW', 'USB: Radio (Audio)', 'USB: Czas (NMEA)'],
+    [MENU.USB_NTP, MENU.USB_AUDIO, MENU.USB_NMEA].map(sim.menuItemLabelPl));
+
+  for (let i = 0; i < 4; i++) uiRotate(ui, 1);
+  assert.equal(ui.menu_cursor, MENU.USB_MODE);
+  uiRotate(ui, 1);
+  assert.equal(ui.menu_cursor, MENU.USB_NTP, 'first checkbox right below Tryb USB');
+  uiRotate(ui, 1);
+  uiRotate(ui, 1);
+  assert.equal(ui.menu_cursor, MENU.USB_NMEA);
+  uiTakeActions(ui);
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.NONE, '1st click: edit');
+  assert.equal(ui.edit_val, 0);
+  assert.equal(uiRotate(ui, 1), ACT.NONE);
+  assert.equal(ui.usb_custom_mask, NTP | AUDIO, 'draft only');
+  assert.equal(uiButton(ui, BTN.LONG), ACT.NONE, 'long press cancels');
+  assert.equal(ui.usb_custom_mask, NTP | AUDIO);
+  uiButton(ui, BTN.SHORT);
+  uiRotate(ui, 1);
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.USB_MODE_APPLY, '2nd click: NVS + USB restart');
+  assert.equal(ui.usb_custom_mask, AUDIO | NMEA);
+  uiRotate(ui, 1);
+  assert.equal(ui.menu_cursor, MENU.SPEAKER, 'after the checkboxes comes Głośnik wewnętrzny');
+  for (let i = 0; i < 30; i++) uiRotate(ui, 1);
+  assert.deepEqual([ui.menu_cursor, ui.menu_scroll], [MENU.BACK, 18 - sim.ATS_MENU_VISIBLE_ROWS]);
+  const f = renderFrameRgb565(ui, syncTelemetry());
+  assert.equal(f.length, ATS_LCD_W * ATS_LCD_H);
+  const w = (t) => sim.fontMeasurePx(t, 1);
+  for (const t of ['USB: NTP + WWW', 'USB: Radio (Audio)', 'USB: Czas (NMEA)']) assert.ok(28 + w(t) + 8 <= 260, `row label fits: ${t}`);
+  for (let m = 1; m <= 6; m++) {
+    assert.ok(12 + w(`Własny: ${sim.usbCustomFormat(m)}`) <= 157 - 4, `radio USB card fits mask ${m}`);
+    const mi = sim.usbModeResolve(2, m);
+    assert.ok(w(`${mi.profile} | PID 0x4003`) <= 290, `overlay fits mask ${m}`);
+  }
 });
 
 test('Auto-strojenie ant.: click = scan / cancel / back to AUTO; LCD texts fit; telemetry antcap fields', () => {
@@ -454,9 +535,9 @@ test('Zakładka PCSK-225: scroll, checkbox toggles, quick views and back', () =>
   assert.deepEqual([ui.eczas_cursor, ui.usb_mode, ui.eczas_editing], [ECZAS.USB_MODE, sim.USB_MODE.NTP, false]);
   assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.NONE, 'Głośnik: edit');
   assert.equal(uiRotate(ui, 1), ACT.NONE);
-  assert.equal(ui.speaker_on, true, 'speaker unchanged while rotating');
+  assert.equal(ui.speaker_on, false, 'speaker unchanged while rotating');
   assert.equal(uiStep(ui, 0, BTN.SHORT), ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE);
-  assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.speaker_on], [true, true, false, false]);
+  assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.speaker_on], [true, true, false, true]);
   const w = (t) => sim.fontMeasurePx(t, 1);
   assert.ok(8 + w('Klik: edytuj / otwórz') + 6 <= 314 - w('Długi: Menu'), 'tab footer fits');
   for (let i = 0; i < 10; i++) uiRotate(ui, 1);
@@ -649,10 +730,14 @@ test('sync window LCD texts fit 320×170 and telemetry line exposes sync_win/syn
     ...syncTelemetry(), wifi_sync_window: true, wifi_sync_auto: true, wifi_sync_rem_s: 165, wifi_state: WIFI.OFF,
   };
   const line = sim.formatTelemetryLine(ui, tel);
-  assert.match(line, / panel=ST7789 sync_win=1 sync_rem=165 usb_mode=monitor$/);
+  assert.match(line, / panel=ST7789 sync_win=1 sync_rem=165 usb_mode=monitor usb_cust=3$/);
   ui.usb_mode = sim.USB_MODE.NTP;
-  assert.match(sim.formatTelemetryLine(ui, tel), / usb_mode=ntp$/);
+  assert.match(sim.formatTelemetryLine(ui, tel), / usb_mode=ntp usb_cust=3$/);
+  ui.usb_mode = sim.USB_MODE.CUSTOM;
+  ui.usb_custom_mask = 7;
+  assert.match(sim.formatTelemetryLine(ui, tel), / usb_mode=custom usb_cust=3$/, '5-IN mask is never reported');
   ui.usb_mode = sim.USB_MODE.MONITOR;
+  ui.usb_custom_mask = 3;
   const f = renderFrameRgb565(ui, tel);
   assert.equal(f[3 * ATS_LCD_W + 93], COL.AMBER, 'NASŁUCH pill amber frame');
   assert.equal(f[5 * ATS_LCD_W + 95], COL.CYAN, 'NASŁUCH pill cyan body');
@@ -865,6 +950,28 @@ const PARITY_SCENARIOS = [
   sc('overlay_usb_mode_switch', { ui: { usb_mode: 1 }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
   sc('overlay_usb_mode_time_patch', { ui: { mode: MODE.ECZAS_SSB, usb_mode: 1, view: VIEW.ANTENNA }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
   sc('overlay_bootloader', { ops: [LONG, ...rots(13)], tel: { usb_reboot: sim.USB_REBOOT.BOOTLOADER } }),
+  // Własny (3rd USB mode): checkbox rows appear below Tryb USB only while it is active
+  sc('menu_usb_editing_custom_draft', { ops: [LONG, ...rots(4), SHORT, rot(-1)] }),
+  sc('menu_usb_custom_applied', { ops: [LONG, ...rots(4), SHORT, rot(-1), SHORT] }),
+  sc('menu_from_clock_custom', { ui: { usb_mode: 2 }, ops: [LONG] }),
+  sc('menu_usb_custom_rows', { ui: { usb_mode: 2 }, ops: [LONG, ...rots(4)] }),
+  sc('menu_usb_custom_ntp_row', { ui: { usb_mode: 2 }, ops: [LONG, ...rots(5)] }),
+  sc('menu_usb_custom_nmea_draft', { ui: { usb_mode: 2 }, ops: [LONG, ...rots(7), SHORT, rot(1)] }),
+  sc('menu_usb_custom_nmea_applied', { ui: { usb_mode: 2 }, ops: [LONG, ...rots(7), SHORT, rot(1), SHORT] }),
+  sc('menu_usb_custom_audio_off', { ui: { usb_mode: 2 }, ops: [LONG, ...rots(6), SHORT, rot(1), SHORT] }),
+  sc('menu_usb_custom_last_off_refused', { ui: { usb_mode: 2, usb_custom_mask: 1 }, ops: [LONG, ...rots(5), SHORT, rot(1), SHORT] }),
+  sc('menu_usb_custom_ntp_off_refused', { ui: { usb_mode: 2 }, ops: [LONG, ...rots(5), SHORT, rot(1), SHORT] }),
+  sc('menu_usb_custom_audio_only_mask', { ui: { usb_mode: 2, usb_custom_mask: 2 }, ops: [LONG, ...rots(4)] }),
+  sc('menu_usb_custom_ntp_on_nmea', { ui: { usb_mode: 2, usb_custom_mask: 6 }, ops: [LONG, ...rots(5), SHORT, rot(1), SHORT] }),
+  sc('menu_usb_custom_speaker_row', { ui: { usb_mode: 2 }, ops: [LONG, ...rots(8)] }),
+  sc('menu_usb_custom_scrolled_back', { ui: { usb_mode: 2 }, ops: [LONG, ...rots(25)] }),
+  sc('menu_usb_custom_corrupt_mask', { ui: { usb_mode: 2, usb_custom_mask: 0 }, ops: [LONG, ...rots(6)] }),
+  sc('radio_usb_custom_radio_nmea', { ui: { view: VIEW.RADIO, usb_mode: 2, usb_custom_mask: 6 } }),
+  sc('radio_usb_custom_ntp_radio', { ui: { view: VIEW.RADIO, usb_mode: 2, usb_custom_mask: 3 }, tel: { rssi_dbuv: 45 } }),
+  sc('clock_usb_custom_ntp_net_line', { ui: { mode: MODE.ECZAS_SSB, usb_mode: 2, usb_custom_mask: 5 } }),
+  sc('clock_usb_custom_no_ntp', { ui: { mode: MODE.ECZAS_SSB, usb_mode: 2, usb_custom_mask: 2 } }),
+  sc('overlay_usb_custom_switch', { ui: { usb_mode: 2, usb_custom_mask: 5 }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
+  sc('eczas_tab_usb_custom', { ui: { usb_mode: 2 }, ops: [LONG, SHORT, ...rots(2)] }),
   sc('radio_ap_hostname', {
     ui: { view: VIEW.RADIO, wifi_on: true },
     tel: { wifi_paused_adc: true, wifi_state: WIFI.AP, wifi_ssid: sim.ATS_DEFAULT_HOSTNAME, wifi_ip: '192.168.4.1', wifi_sync_auto: true },
@@ -903,7 +1010,7 @@ function runJs(s) {
   const state = `state ${s.name} mode=${ui.mode} view=${ui.view} prev_view=${ui.prev_view} ` +
     `menu_cursor=${ui.menu_cursor} menu_scroll=${ui.menu_scroll} eczas_cursor=${ui.eczas_cursor} ` +
     `eczas_scroll=${ui.eczas_scroll} menu_editing=${b(ui.menu_editing)} eczas_editing=${b(ui.eczas_editing)} ` +
-    `usb_mode=${ui.usb_mode} edit_val=${ui.edit_val} lw_freq_khz=${ui.lw_freq_khz} ` +
+    `usb_mode=${ui.usb_mode} usb_custom_mask=${ui.usb_custom_mask} edit_val=${ui.edit_val} lw_freq_khz=${ui.lw_freq_khz} ` +
     `bfo_hz=${ui.bfo_hz} volume=${ui.volume} speaker_on=${b(ui.speaker_on)} backlight_pct=${ui.backlight_pct} ` +
     `rotate_180=${b(ui.rotate_180)} enc_half_step=${b(ui.enc_half_step)} wifi_on=${b(ui.wifi_on)} ` +
     `dnr_on=${b(ui.dnr_on)} usb_audio_on=${b(ui.usb_audio_on)} antcap=${ui.antcap} ant_tune_busy=${b(ui.ant_tune_busy)} ` +

@@ -293,6 +293,8 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
     char esc_host[NET_HOSTNAME_MAX * 2u + 2u];
     char esc_usb[40];
     char esc_usb_ip[40];
+    char esc_funcs[52];
+    char esc_radio[20];
     char win_min[12];
     const char *time_in;
     const char *ip_in;
@@ -313,6 +315,9 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
     (void)json_escape_str(st->hostname, esc_host, sizeof esc_host);
     (void)json_escape_str(st->usb_mode[0] != '\0' ? st->usb_mode : "monitor", esc_usb, sizeof esc_usb);
     (void)json_escape_str(st->usb_ip, esc_usb_ip, sizeof esc_usb_ip);
+    (void)json_escape_str(st->usb_funcs, esc_funcs, sizeof esc_funcs);
+    (void)json_escape_str(st->radio[0] != '\0' ? st->radio : (st->rx_mode_radio ? "am" : "eczas"),
+                          esc_radio, sizeof esc_radio);
     if (st->auto_sync)
         snprintf(win_min, sizeof win_min, "%d", st->sync_window_min);
     else
@@ -324,7 +329,7 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         "\"cnr_db\":%.1f,\"phase_rms_deg\":%.1f,\"f_if_hz\":%.2f,"
         "\"rssi_dbuv\":%d,\"snr_db\":%d,"
         "\"mode\":\"%s\",\"audio_pin\":%s,\"audio_usb\":%s,\"dnr\":%s,\"usb_mode\":\"%s\","
-        "\"usb_ip\":\"%s\",\"usb_link\":%s,"
+        "\"usb_ip\":\"%s\",\"usb_link\":%s,\"usb_custom_mask\":%d,\"usb_funcs\":\"%s\",\"radio\":\"%s\","
         "\"ntp_stratum\":%d,\"stratum\":%d,\"ntp\":%s,\"ntp_requests\":%lu,"
         "\"adc_ovf\":%lu,\"adc_miss\":%lu,\"heap_free\":%lu,\"heap_min\":%lu,\"uptime_s\":%lu,"
         "\"wifi_rssi\":%d,\"ip\":\"%s\","
@@ -347,6 +352,9 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         esc_usb,
         esc_usb_ip,
         st->usb_link ? "true" : "false",
+        st->usb_custom_mask,
+        esc_funcs,
+        esc_radio,
         st->ntp_stratum,
         st->ntp_stratum,
         st->ntp_active ? "true" : "false",

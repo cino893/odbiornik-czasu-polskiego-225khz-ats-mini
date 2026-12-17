@@ -233,7 +233,10 @@ static void test_encoder_hardware_and_screens(void)
     CHECK(ui.wifi_on == false);
     CHECK(ui.dnr_on == false);
     CHECK(ui.usb_audio_on == false);
-    CHECK(ui.speaker_on == true);
+    CHECK(ui.speaker_on == false); /* the speaker amplifier disturbs 225 kHz: opt-in */
+    CHECK(ui.usb_mode == (uint8_t)USB_MODE_MONITOR);
+    CHECK(ui.usb_custom_mask == (uint8_t)(USB_CUST_NTP | USB_CUST_AUDIO));
+    CHECK(ats_menu_row_count(&ui) == ATS_MENU_ROWS_BASE);
     CHECK(ui.enc_half_step == false);
     CHECK(ats_ui_effective_freq_khz(&ui) == 225u);
     (void)ats_ui_take_actions(&ui);
@@ -340,7 +343,8 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(act == (uint32_t)ATS_ACT_NONE);
     (void)ats_ui_on_rotate(&ui, 1);
     (void)ats_ui_on_rotate(&ui, 1);
-    CHECK(ui.edit_val == 0); /* only two modes: Monitor -> Zegar NTP -> Monitor */
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.edit_val == 0); /* three modes: Monitor -> Zegar NTP -> Własny -> Monitor */
     (void)ats_ui_on_rotate(&ui, 1);
     CHECK(ui.eczas_cursor == ATS_ECZAS_USB_MODE);
     CHECK(ui.edit_val == 1);
@@ -353,11 +357,11 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(act == (uint32_t)ATS_ACT_NONE);
-    /* Rotating backwards wraps Monitor -> Zegar NTP */
+    /* Rotating backwards wraps Monitor -> Własny */
     ui.usb_mode = 0u;
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     (void)ats_ui_on_rotate(&ui, -1);
-    CHECK(ui.edit_val == 1);
+    CHECK(ui.edit_val == 2);
     /* Long press cancels the selection and stays in the tab */
     (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
     CHECK(ui.eczas_editing == false);
@@ -366,16 +370,16 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(ui.eczas_cursor == ATS_ECZAS_USB_MODE);
     (void)ats_ui_take_actions(&ui);
 
-    /* Item 3: Głośnik wewnętrzny (speaker stays ON until the 2nd click) */
+    /* Item 3: Głośnik wewnętrzny (speaker stays OFF until the 2nd click) */
     (void)ats_ui_on_rotate(&ui, 1);
     CHECK(ui.eczas_cursor == ATS_ECZAS_SPEAKER);
     ui.dirty_radio = false;
     CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE);
     CHECK(ats_ui_on_rotate(&ui, 1) == (uint32_t)ATS_ACT_NONE);
-    CHECK(ui.speaker_on == true);
+    CHECK(ui.speaker_on == false);
     CHECK(ui.dirty_radio == false);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
-    CHECK(ui.speaker_on == false);
+    CHECK(ui.speaker_on == true);
     CHECK(ui.dirty_radio == true);
     CHECK((act & ATS_ACT_SPEAKER_TOGGLE) != 0u);
     CHECK((act & ATS_ACT_RADIO_APPLY) != 0u);
@@ -1340,6 +1344,106 @@ static void test_usb_mode_menu_and_overlay(void)
     CHECK(frame_count_color(frame, 14, 44, 292, 2, amber) == 0);
 }
 
+/* Własny: the three USB checkboxes are MENU rows only while Tryb USB = Własny */
+static void test_usb_custom_menu_rows(void)
+{
+    static uint16_t frame[ATS_LCD_W * ATS_LCD_H];
+    ats_ui_state_t ui;
+    ats_ui_telemetry_t tel;
+    char line[360];
+    const uint16_t amber = (uint16_t)(((251u & 0xF8u) << 8) | ((191u & 0xFCu) << 3) | (36u >> 3));
+
+    ats_ui_init(&ui);
+    memset(&tel, 0, sizeof(tel));
+    /* Monitor and Zegar NTP: the menu is exactly the 15 rows it always was */
+    for (int m = 0; m < 2; ++m) {
+        ui.usb_mode = (uint8_t)m;
+        CHECK(ats_menu_row_count(&ui) == 15u);
+        for (uint8_t r = 0u; r < 15u; ++r) {
+            CHECK(ats_menu_row_item(&ui, r) == (ats_menu_item_t)r);
+            CHECK(ats_menu_item_row(&ui, (ats_menu_item_t)r) == r);
+        }
+        CHECK(ats_menu_item_row(&ui, ATS_MENU_USB_NMEA) == (uint8_t)ATS_MENU_USB_MODE);
+    }
+    ui.usb_mode = (uint8_t)USB_MODE_CUSTOM;
+    CHECK(ats_menu_row_count(&ui) == 18u);
+    CHECK(ats_menu_row_item(&ui, 4u) == ATS_MENU_USB_MODE);
+    CHECK(ats_menu_row_item(&ui, 5u) == ATS_MENU_USB_NTP);
+    CHECK(ats_menu_row_item(&ui, 6u) == ATS_MENU_USB_AUDIO);
+    CHECK(ats_menu_row_item(&ui, 7u) == ATS_MENU_USB_NMEA);
+    CHECK(ats_menu_row_item(&ui, 8u) == ATS_MENU_SPEAKER);
+    CHECK(ats_menu_row_item(&ui, 17u) == ATS_MENU_BACK);
+    CHECK(ats_menu_row_item(&ui, 40u) == ATS_MENU_BACK);
+    for (uint8_t r = 0u; r < 18u; ++r) {
+        CHECK(ats_menu_item_row(&ui, ats_menu_row_item(&ui, r)) == r);
+    }
+    CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_USB_NTP), "USB: NTP + WWW") == 0);
+    CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_USB_AUDIO), "USB: Radio (Audio)") == 0);
+    CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_USB_NMEA), "USB: Czas (NMEA)") == 0);
+    CHECK(ats_menu_usb_cust_bit(ATS_MENU_USB_AUDIO) == USB_CUST_AUDIO && ats_menu_usb_cust_bit(ATS_MENU_WIFI) == 0u);
+
+    /* Navigation: Tryb USB -> NTP -> Radio -> NMEA -> Głośnik wewnętrzny */
+    ui.view = ATS_VIEW_MENU;
+    ui.menu_cursor = ATS_MENU_USB_MODE;
+    (void)ats_ui_take_actions(&ui);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.menu_cursor == ATS_MENU_USB_NTP);
+    (void)ats_ui_on_rotate(&ui, 1);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.menu_cursor == ATS_MENU_USB_NMEA);
+    CHECK(ui.menu_scroll == 3u);
+
+    /* Two-click edit: NMEA on (draft) -> long press cancels -> NMEA on commits.
+     * NTP + Radio + NMEA would need 5 IN endpoints, so NTP is dropped. */
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.menu_editing == true && ui.edit_val == 0);
+    CHECK(ats_ui_on_rotate(&ui, 1) == (uint32_t)ATS_ACT_NONE);
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 260, 26 + 4 * 23 + 3, 44, 15, amber) > 300);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_LONG) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.usb_custom_mask == (uint8_t)(USB_CUST_NTP | USB_CUST_AUDIO) && ui.view == ATS_VIEW_MENU);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_USB_MODE_APPLY);
+    CHECK(ui.usb_custom_mask == (uint8_t)(USB_CUST_AUDIO | USB_CUST_NMEA));
+    CHECK(ats_ui_take_actions(&ui) == (uint32_t)ATS_ACT_USB_MODE_APPLY);
+    /* Switching off the last command channel (NMEA, Radio stays) is refused */
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.usb_custom_mask == (uint8_t)(USB_CUST_AUDIO | USB_CUST_NMEA));
+    /* NTP on drops NMEA again */
+    (void)ats_ui_on_rotate(&ui, -1);
+    (void)ats_ui_on_rotate(&ui, -1);
+    CHECK(ui.menu_cursor == ATS_MENU_USB_NTP);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, -1);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_USB_MODE_APPLY);
+    CHECK(ui.usb_custom_mask == (uint8_t)(USB_CUST_NTP | USB_CUST_AUDIO));
+    /* Scroll to the end: 18 rows */
+    for (int i = 0; i < 30; ++i) {
+        (void)ats_ui_on_rotate(&ui, 1);
+    }
+    CHECK(ui.menu_cursor == ATS_MENU_BACK && ui.menu_scroll == 13u);
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+
+    /* Telemetry reports the stored (sanitized) Własny mask */
+    CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 0u);
+    CHECK(strstr(line, " usb_mode=custom usb_cust=3") != NULL);
+    ui.usb_custom_mask = 2u;
+    CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 0u);
+    CHECK(strstr(line, " usb_cust=3") != NULL); /* Radio alone -> NTP + Radio */
+    for (int k = 1; k <= 6; ++k) {
+        char funcs[24];
+        char buf[64];
+        (void)usb_custom_format(funcs, sizeof(funcs), usb_custom_sanitize(k));
+        snprintf(buf, sizeof(buf), "Własny: %s", funcs);
+        CHECK(12 + ats_font_measure_px(buf, 1) <= 6 + 151 - 4);
+        snprintf(buf, sizeof(buf), "%s | PID 0x4003", usb_mode_resolve(USB_MODE_CUSTOM, k)->profile);
+        CHECK(ats_font_measure_px(buf, 1) <= 288);
+    }
+}
+
 int main(void)
 {
     test_si4732_builders_and_parsers();
@@ -1354,6 +1458,7 @@ int main(void)
     test_hourly_sync_window_scheduler();
     test_sync_window_lcd_and_hostname();
     test_usb_mode_menu_and_overlay();
+    test_usb_custom_menu_rows();
     test_usb_ntp_net_line();
     test_prefs_v2_migration_and_antcap();
     test_ant_tune_planner();

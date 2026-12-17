@@ -329,6 +329,18 @@ void wifi_server_get_status_snapshot(net_status_snapshot_t *snap)
     snap->audio_usb = tu.audio_usb ? 1 : 0;
     snap->dnr = tu.dnr ? 1 : 0;
     snprintf(snap->usb_mode, sizeof snap->usb_mode, "%s", usb_mode_token((eczas_usb_mode_t)tu.usb_mode));
+    snap->usb_custom_mask = (int)usb_custom_sanitize(tu.usb_custom_mask);
+    {
+        const eczas_usb_mode_info_t *mi = usb_mode_resolve((eczas_usb_mode_t)tu.usb_mode, tu.usb_custom_mask);
+        int fm = (mi->has_ncm ? (int)USB_CUST_NTP : 0) | (mi->has_uac ? (int)USB_CUST_AUDIO : 0) |
+                 (mi->cdc_is_nmea ? (int)USB_CUST_NMEA : 0);
+
+        if (fm != 0)
+            (void)usb_custom_format(snap->usb_funcs, sizeof snap->usb_funcs, fm);
+    }
+#ifdef BOARD_ATS_MINI_V4
+    snprintf(snap->radio, sizeof snap->radio, "%s", ats_mode_name(ats_mini_get_radio_mode()));
+#endif
     {
         usb_net_info_t ni;
 
@@ -655,6 +667,19 @@ int wifi_server_take_power_request(void)
     return __atomic_exchange_n(&s_power_req, -1, __ATOMIC_ACQ_REL);
 }
 
+static int s_radio_req = -1;
+
+void wifi_server_request_radio(int mode)
+{
+    __atomic_store_n(&s_radio_req, mode == WIFI_RADIO_REQ_AM ? WIFI_RADIO_REQ_AM : WIFI_RADIO_REQ_ECZAS,
+                     __ATOMIC_RELEASE);
+}
+
+int wifi_server_take_radio_request(void)
+{
+    return __atomic_exchange_n(&s_radio_req, -1, __ATOMIC_ACQ_REL);
+}
+
 void wifi_server_get_ui_info(wifi_ui_info_t *out)
 {
     if (!out)
@@ -693,5 +718,7 @@ void wifi_server_get_ui_info(wifi_ui_info_t *out)
 }
 void wifi_server_request_power(int on) { (void)on; }
 int wifi_server_take_power_request(void) { return -1; }
+void wifi_server_request_radio(int mode) { (void)mode; }
+int wifi_server_take_radio_request(void) { return -1; }
 
 #endif

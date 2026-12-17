@@ -208,7 +208,9 @@ static void on_ip_assigned(void *arg, esp_event_base_t base, int32_t id, void *d
     if (ev == NULL || ev->esp_netif != __atomic_load_n(&s_netif, __ATOMIC_ACQUIRE))
         return;
     __atomic_fetch_add(&s_leases, 1u, __ATOMIC_RELAXED);
-    ESP_LOGI(TAG, "DHCP lease " IPSTR " (no router, no DNS)", IP2STR(&ev->ip));
+    ESP_LOGI(TAG, "DHCP lease %u.%u.%u.%u (no router, no DNS)",
+             (unsigned)esp_ip4_addr1_16(&ev->ip), (unsigned)esp_ip4_addr2_16(&ev->ip),
+             (unsigned)esp_ip4_addr3_16(&ev->ip), (unsigned)esp_ip4_addr4_16(&ev->ip));
 }
 
 int usb_net_start(void)

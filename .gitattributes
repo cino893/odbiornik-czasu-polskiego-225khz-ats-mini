@@ -21,6 +21,10 @@ CMakeLists.txt text eol=lf
 *.kicad_prl text eol=lf
 *.txt text eol=lf
 
+# Windows batch files need CRLF (cmd.exe label / GOTO parsing).
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
 # Binary assets (do not attempt EOL conversion or text diff).
 *.png binary
 *.pdf binary

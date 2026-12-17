@@ -40,7 +40,10 @@ static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
     "Obrót ekranu",
     "Enkoder",
     "Tryb wgrywania (BOOT)",
-    "Powrót"
+    "Powrót",
+    "USB: NTP + WWW",
+    "USB: Radio (Audio)",
+    "USB: Czas (NMEA)"
 };
 
 /* Dedicated PCSK-225 tab items (checkboxes + quick views) in Flash .rodata */
@@ -154,7 +157,8 @@ void ats_ui_init(ats_ui_state_t *ui)
     ui->lw_freq_khz = SI4732_ECZAS_AM_KHZ;
     ui->bfo_hz = SI4732_ECZAS_BFO_DEFAULT;
     ui->volume = 45u;
-    ui->speaker_on = true;
+    /* The speaker amplifier disturbs 225 kHz reception: off until the user opts in */
+    ui->speaker_on = false;
     ui->backlight_pct = 80u;
     ui->rotate_180 = false;
     /* All optional toggles strictly OFF (WYŁ) by default at boot */
@@ -162,6 +166,7 @@ void ats_ui_init(ats_ui_state_t *ui)
     ui->dnr_on = false;
     ui->usb_audio_on = false;
     ui->usb_mode = (uint8_t)USB_MODE_DEFAULT;
+    ui->usb_custom_mask = (uint8_t)USB_CUST_DEFAULT;
     ui->dirty_radio = true;
     ui->dirty_backlight = true;
     ui->dirty_rotation = true;
@@ -217,11 +222,73 @@ static uint32_t adjust_lw_freq(ats_ui_state_t *ui, int8_t delta)
     return (uint32_t)ATS_ACT_RADIO_APPLY;
 }
 
+/* ---- MENU PROJEKTU rows (Własny checkboxes only while Tryb USB = Własny) ---- */
+
+static bool menu_custom_rows(const ats_ui_state_t *ui)
+{
+    return usb_mode_sanitize((int)ui->usb_mode) == USB_MODE_CUSTOM;
+}
+
+uint8_t ats_menu_row_count(const ats_ui_state_t *ui)
+{
+    return (ui != NULL && menu_custom_rows(ui)) ? (uint8_t)ATS_MENU_ROWS_CUSTOM : (uint8_t)ATS_MENU_ROWS_BASE;
+}
+
+ats_menu_item_t ats_menu_row_item(const ats_ui_state_t *ui, uint8_t row)
+{
+    uint8_t n = ats_menu_row_count(ui);
+    if (row >= n) {
+        row = (uint8_t)(n - 1u);
+    }
+    if (n == ATS_MENU_ROWS_BASE || row <= (uint8_t)ATS_MENU_USB_MODE) {
+        return (ats_menu_item_t)row;
+    }
+    if (row <= (uint8_t)ATS_MENU_USB_MODE + 3u) {
+        return (ats_menu_item_t)((uint8_t)ATS_MENU_USB_NTP + (row - (uint8_t)ATS_MENU_USB_MODE - 1u));
+    }
+    return (ats_menu_item_t)(row - 3u);
+}
+
+uint8_t ats_menu_item_row(const ats_ui_state_t *ui, ats_menu_item_t item)
+{
+    bool custom = (ui != NULL && menu_custom_rows(ui));
+    if ((int)item < 0 || item >= ATS_MENU_COUNT) {
+        return 0u;
+    }
+    if (item >= ATS_MENU_USB_NTP) {
+        return custom ? (uint8_t)((uint8_t)ATS_MENU_USB_MODE + 1u + (uint8_t)(item - ATS_MENU_USB_NTP))
+                      : (uint8_t)ATS_MENU_USB_MODE;
+    }
+    if (custom && item > ATS_MENU_USB_MODE) {
+        return (uint8_t)((uint8_t)item + 3u);
+    }
+    return (uint8_t)item;
+}
+
+uint8_t ats_menu_usb_cust_bit(ats_menu_item_t item)
+{
+    switch (item) {
+        case ATS_MENU_USB_NTP:   return (uint8_t)USB_CUST_NTP;
+        case ATS_MENU_USB_AUDIO: return (uint8_t)USB_CUST_AUDIO;
+        case ATS_MENU_USB_NMEA:  return (uint8_t)USB_CUST_NMEA;
+        default:                 return 0u;
+    }
+}
+
+static void menu_clamp_scroll(ats_ui_state_t *ui)
+{
+    clamp_scroll(ats_menu_item_row(ui, (ats_menu_item_t)ui->menu_cursor), &ui->menu_scroll,
+                 ATS_MENU_VISIBLE_ROWS, ats_menu_row_count(ui));
+}
+
 /* ---- Uniform two-click editing (draft in ui->edit_val) ---- */
 
 static bool menu_item_editable(ats_menu_item_t item)
 {
     switch (item) {
+        case ATS_MENU_USB_NTP:
+        case ATS_MENU_USB_AUDIO:
+        case ATS_MENU_USB_NMEA:
         case ATS_MENU_MODE:
         case ATS_MENU_WIFI:
         case ATS_MENU_DNR:
@@ -265,6 +332,10 @@ static int16_t edit_committed_value(const ats_ui_state_t *ui, ats_menu_item_t it
         case ATS_MENU_BACKLIGHT: return (int16_t)ui->backlight_pct;
         case ATS_MENU_ROTATION:  return ui->rotate_180 ? 1 : 0;
         case ATS_MENU_ENCODER:   return ui->enc_half_step ? 1 : 0;
+        case ATS_MENU_USB_NTP:
+        case ATS_MENU_USB_AUDIO:
+        case ATS_MENU_USB_NMEA:
+            return (usb_custom_sanitize((int)ui->usb_custom_mask) & ats_menu_usb_cust_bit(item)) != 0u ? 1 : 0;
         default:                 return 0;
     }
 }
@@ -281,6 +352,9 @@ static int16_t edit_step_value(ats_menu_item_t item, int16_t val, int8_t delta)
         case ATS_MENU_SPEAKER:
         case ATS_MENU_ROTATION:
         case ATS_MENU_ENCODER:
+        case ATS_MENU_USB_NTP:
+        case ATS_MENU_USB_AUDIO:
+        case ATS_MENU_USB_NMEA:
             return (val != 0) ? 0 : 1;
         case ATS_MENU_USB_MODE:
             return (int16_t)usb_mode_next(usb_mode_sanitize((int)val), dir);
@@ -350,6 +424,19 @@ static uint32_t edit_commit(ats_ui_state_t *ui, ats_menu_item_t item)
         case ATS_MENU_ENCODER:
             ui->enc_half_step = (v != 0);
             return (uint32_t)ATS_ACT_ENCODER_APPLY;
+        case ATS_MENU_USB_NTP:
+        case ATS_MENU_USB_AUDIO:
+        case ATS_MENU_USB_NMEA: {
+            /* Never empty, never 5 IN endpoints (usb_custom_set drops the NTP/NMEA partner) */
+            uint8_t cur = usb_custom_sanitize((int)ui->usb_custom_mask);
+            uint8_t next = usb_custom_set((int)cur, ats_menu_usb_cust_bit(item), v != 0);
+            if (next == cur) {
+                return (uint32_t)ATS_ACT_NONE;
+            }
+            /* Applied by the board: NVS custom_mask + esp_restart -> new composite */
+            ui->usb_custom_mask = next;
+            return (uint32_t)ATS_ACT_USB_MODE_APPLY;
+        }
         default:
             return (uint32_t)ATS_ACT_NONE;
     }
@@ -386,11 +473,12 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta)
     } else if (ui->view == ATS_VIEW_MENU && ui->menu_editing) {
         ui->edit_val = edit_step_value((ats_menu_item_t)ui->menu_cursor, ui->edit_val, delta);
     } else if (ui->view == ATS_VIEW_MENU) {
-        int next = (int)ui->menu_cursor + (delta > 0 ? 1 : -1);
+        int rows = (int)ats_menu_row_count(ui);
+        int next = (int)ats_menu_item_row(ui, (ats_menu_item_t)ui->menu_cursor) + (delta > 0 ? 1 : -1);
         if (next < 0) next = 0;
-        if (next >= ATS_MENU_COUNT) next = ATS_MENU_COUNT - 1;
-        ui->menu_cursor = (uint8_t)next;
-        clamp_scroll(ui->menu_cursor, &ui->menu_scroll, ATS_MENU_VISIBLE_ROWS, ATS_MENU_COUNT);
+        if (next >= rows) next = rows - 1;
+        ui->menu_cursor = (uint8_t)ats_menu_row_item(ui, (uint8_t)next);
+        menu_clamp_scroll(ui);
     } else if (ui->view == ATS_VIEW_ANTENNA) {
         act = (ui->mode == ATS_MODE_LW_TUNE)
                   ? adjust_lw_freq(ui, delta)
@@ -503,7 +591,7 @@ uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev)
         ui->view = ATS_VIEW_MENU;
         ui->menu_editing = false;
         ui->eczas_editing = false;
-        clamp_scroll(ui->menu_cursor, &ui->menu_scroll, ATS_MENU_VISIBLE_ROWS, ATS_MENU_COUNT);
+        menu_clamp_scroll(ui);
     }
     return act;
 }
@@ -934,7 +1022,7 @@ size_t ats_format_telemetry_line(char *out,
         out, out_cap,
         "ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u antcap=%u antcap_rd=%u vol=%u spk=%d bl=%u rot=%u "
         "vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d wifi_pause=%d "
-        "wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s",
+        "wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s usb_cust=%u",
         ats_mode_name(ui->mode),
         (unsigned)ats_ui_tuned_freq_khz(ui, tel->ssb_active),
         (int)ui->bfo_hz,
@@ -960,7 +1048,8 @@ size_t ats_format_telemetry_line(char *out,
         tel->panel_name[0] ? tel->panel_name : "NONE",
         tel->wifi_sync_window ? 1 : 0,
         (unsigned)tel->wifi_sync_rem_s,
-        usb_mode_token((eczas_usb_mode_t)ui->usb_mode)
+        usb_mode_token((eczas_usb_mode_t)ui->usb_mode),
+        (unsigned)usb_custom_sanitize((int)ui->usb_custom_mask)
     );
     if (n < 0) {
         out[0] = '\0';

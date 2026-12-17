@@ -75,11 +75,13 @@ target_include_directories(net_proto PRIVATE
 target_compile_features(net_proto PRIVATE c_std_11)
 add_test(NAME net_proto COMMAND net_proto)
 
-# Pure-C TinyUSB Plug-and-Play USB modes: mode/PID table, USB MODE / BOOTLOADER CLI,
-# 1200-baud + esptool line-state triggers, $GPZDA, 2x upsampler, 988.7 Hz notch, SPSC ring.
+# Pure-C TinyUSB Plug-and-Play USB modes: mode/PID table, Własny mask + endpoint budget,
+# USB MODE / USB CUSTOM / BOOTLOADER CLI, 1200-baud + esptool line-state triggers,
+# $GPZDA, 2x upsampler, 988.7 Hz notch, SPSC ring.
 add_executable(usb_mode_proto
     ${CMAKE_SOURCE_DIR}/firmware/test/test_usb_mode_proto.c
-    ${CMAKE_SOURCE_DIR}/firmware/src/usb_mode_proto.c)
+    ${CMAKE_SOURCE_DIR}/firmware/src/usb_mode_proto.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/usb_audio_proto.c)
 target_link_libraries(usb_mode_proto PRIVATE m)
 target_include_directories(usb_mode_proto PRIVATE
     ${CMAKE_SOURCE_DIR}/firmware/src)

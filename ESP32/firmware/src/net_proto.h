@@ -65,9 +65,12 @@ typedef struct net_status_snapshot {
     int audio_pin;
     int audio_usb;
     int dnr;
-    char usb_mode[16];    /* TinyUSB mode token: "monitor" | "ntp" */
+    char usb_mode[16];    /* TinyUSB mode token: "monitor" | "ntp" | "custom" */
     char usb_ip[16];      /* "192.168.7.1" while USB-NCM is up, else "" */
     int usb_link;         /* host opened the USB-NCM network */
+    int usb_custom_mask;  /* stored Własny mask (USB_CUST_*: 1 NTP, 2 Radio, 4 NMEA) */
+    char usb_funcs[24];   /* enumerated functions, e.g. "NTP+Radio" ("" = none / Monitor) */
+    char radio[8];        /* receiver mode token: "eczas" | "am" | "lw" */
     int ntp_active;       /* UDP:123 server task running */
     uint32_t ntp_requests;/* NTP replies served since boot */
     int rssi_dbuv;        /* SI4732 RSSI (ATS-Mini V4), 0 elsewhere */

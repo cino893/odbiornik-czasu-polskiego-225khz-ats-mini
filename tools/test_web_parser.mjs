@@ -17,6 +17,7 @@ import {
   buildUsbAudioToggleCommands,
   diagnoseSsbPatchFile,
   buildUsbModeCommand,
+  buildUsbCustomCommand,
   normalizeUsbModeToken,
   USB_MODE_TOKENS,
   USB_NTP_IP,
@@ -387,23 +388,41 @@ test('USB Plug & Play: status / switch / bootloader lines, CFG + ATS usb_mode', 
   const sw = parseSerialLine('USB MODE NTP (rebooting; new USB PID 0x4002 CDC-NCM)');
   assert.deepEqual([sw.mode, sw.rebooting, sw.autoAfterPatch], ['ntp', true, false]);
   assert.equal(parseSerialLine('USB MODE TIME (auto after patch; rebooting)').mode, 'ntp', 'v2.2 TIME -> Zegar NTP');
-  assert.equal(parseSerialLine('USB MODE RADIO (LCD menu; rebooting)').mode, 'monitor', 'v2.2 RADIO -> Monitor');
+  assert.equal(parseSerialLine('USB MODE RADIO (LCD menu; rebooting)').mode, 'custom', 'v2.2 RADIO -> Własny (UAC1)');
+  const cus = parseSerialLine('USB mode=custom pid=0x4003 vid=0x303A profile=NCM+UAC1 cdc=0 ncm=1 uac=1 nmea=0 mask=3 ip=192.168.7.1 product="PCSK-225 Wlasny NTP+Radio" uac_stream=1 uac_drop=0 uac_underrun=0');
+  assert.deepEqual([cus.type, cus.mode, cus.pid, cus.profile, cus.cdc, cus.ncm, cus.uac, cus.nmea, cus.customMask, cus.ip, cus.product],
+    ['USB', 'custom', 0x4003, 'NCM+UAC1', false, true, true, false, 3, USB_NTP_IP, 'PCSK-225 Wlasny NTP+Radio']);
+  const nm = parseSerialLine('USB mode=custom pid=0x4003 vid=0x303A profile=UAC1+CDC-NMEA cdc=1 ncm=0 uac=1 nmea=1 mask=6 ip=- product="PCSK-225 Wlasny Radio+NMEA"');
+  assert.deepEqual([nm.cdc, nm.ncm, nm.uac, nm.nmea, nm.customMask, nm.ip], [true, false, true, true, 6, '']);
+  const csw = parseSerialLine('USB CUSTOM NTP+NMEA mask=5 (rebooting; USB PID 0x4003 NCM+CDC-NMEA)');
+  assert.deepEqual([csw.type, csw.mode, csw.customMask, csw.rebooting], ['USB_SWITCH', 'custom', 5, true]);
+  const lcd = parseSerialLine('USB MODE CUSTOM mask=3 (LCD menu; rebooting)');
+  assert.deepEqual([lcd.type, lcd.mode, lcd.customMask, lcd.rebooting], ['USB_SWITCH', 'custom', 3, true]);
+  assert.equal(parseSerialLine('USB CUSTOM NTP+Radio mask=3 (already active)').already, true);
   assert.equal(parseSerialLine('USB MODE MONITOR (already active)').already, true);
   assert.equal(parseSerialLine('USB BOOTLOADER (rebooting into ROM USB download mode, USB JTAG/serial 303A:1001)').type, 'USB_BOOT');
   assert.equal(parseSerialLine('USB mode=bogus pid=0x4001 vid=0x303A profile=X cdc=1 ncm=0').type, 'RAW');
-  assert.equal(parseSerialLine('ERR USB MODE expects MONITOR|NTP').type, 'RAW');
+  assert.equal(parseSerialLine('ERR USB MODE expects MONITOR|NTP|CUSTOM').type, 'RAW');
 
-  const cfg = parseSerialLine('CFG mode=time audio_pin=0 audio_usb=0 dnr=0 lo_hz=225989 usb_mode=ntp');
-  assert.equal(cfg.usbMode, 'ntp');
+  const cfg = parseSerialLine('CFG mode=time audio_pin=0 audio_usb=0 dnr=0 lo_hz=225989 usb_mode=ntp usb_cust=5');
+  assert.deepEqual([cfg.usbMode, cfg.usbCustomMask], ['ntp', 5]);
+  assert.equal(parseSerialLine('CFG mode=time audio_pin=0 audio_usb=0 dnr=0 lo_hz=225989 usb_mode=custom usb_cust=7').usbCustomMask, null,
+    'NTP+Radio+NMEA never valid');
   assert.equal(parseSerialLine('CFG mode=time audio_pin=0 audio_usb=0 dnr=0 lo_hz=225989 usb_mode=time').usbMode, 'ntp');
   assert.equal(parseSerialLine('CFG mode=time audio_pin=0 audio_usb=0 dnr=0 lo_hz=225989').usbMode, null, 'older firmware');
   const ats = parseAtsLine('ATS mode=eczas freq=224 bfo=-21 rssi=40 snr=20 vol=10 spk=0 bl=80 rot=0 vbat=3950 pct=76 usb=0 adc=55 si4732=1 patch=1 wifi_pause=0 wifi=0 dnr=0 aud=0 view=clock panel=ST7789 sync_win=0 sync_rem=0 usb_mode=ntp');
   assert.equal(ats.usbMode, 'ntp');
-  assert.equal(normalizeUsbModeToken('radio'), 'monitor');
+  assert.equal(ats.usbCustomMask, null, 'older firmware without usb_cust=');
+  const atsC = parseAtsLine('ATS mode=eczas freq=224 bfo=-21 rssi=40 snr=20 vol=10 spk=0 bl=80 rot=0 vbat=3950 pct=76 usb=0 adc=55 si4732=1 patch=1 wifi_pause=0 wifi=0 dnr=0 aud=0 view=clock panel=ST7789 sync_win=0 sync_rem=0 usb_mode=custom usb_cust=6');
+  assert.deepEqual([atsC.usbMode, atsC.usbCustomMask], ['custom', 6]);
+  assert.equal(normalizeUsbModeToken('radio'), 'custom');
+  assert.equal(normalizeUsbModeToken('custom'), 'custom');
   assert.equal(normalizeUsbModeToken('bogus'), null);
 
-  assert.deepEqual(USB_MODE_TOKENS, ['monitor', 'ntp']);
-  assert.deepEqual(USB_MODE_TOKENS.map(buildUsbModeCommand), ['USB MODE MONITOR', 'USB MODE NTP']);
+  assert.deepEqual(USB_MODE_TOKENS, ['monitor', 'ntp', 'custom']);
+  assert.deepEqual(USB_MODE_TOKENS.map(buildUsbModeCommand), ['USB MODE MONITOR', 'USB MODE NTP', 'USB MODE CUSTOM']);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(buildUsbCustomCommand),
+    ['USB CUSTOM MASK 1', null, 'USB CUSTOM MASK 3', 'USB CUSTOM MASK 4', 'USB CUSTOM MASK 5', 'USB CUSTOM MASK 6', null]);
   assert.equal(buildUsbModeCommand('nope'), null);
   assert.equal(buildUsbModeCommand('time'), null, 'only current tokens build commands');
 });

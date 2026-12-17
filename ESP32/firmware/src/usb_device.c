@@ -1,5 +1,6 @@
 #include "usb_device.h"
 #include "hal_esp32.h"
+#include "usb_audio_proto.h"
 #include "usb_net.h"
 
 #include "tusb.h"
@@ -17,18 +18,25 @@
 #include "soc/rtc_cntl_reg.h"
 #include "soc/soc.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "usb";
 
 #define USB_NVS_NS       "eczas_usb"
 #define USB_NVS_KEY      "usb_mode"
+#define USB_NVS_KEY_MASK "custom_mask"
 
 #define EP_NOTIF         0x81
 #define EP_DATA_OUT      0x02
 #define EP_DATA_IN       0x82
+
+#define UAC_FU_ID        0x02 /* Feature Unit ID in TUD_AUDIO10_MIC_ONE_CH_DESCRIPTOR */
+#define UAC_VOL_MIN_DB   (-60)
+#define UAC_VOL_MAX_DB   0
 
 /* bMS_VendorCode of the MS OS 2.0 platform capability (BOS). */
 #define MS_OS_20_VENDOR_CODE 0x01
@@ -40,6 +48,8 @@ enum {
     STRID_SERIAL,
     STRID_FUNC,
     STRID_MAC,
+    STRID_AUDIO,
+    STRID_NMEA,
     STRID_COUNT
 };
 
@@ -65,6 +75,23 @@ static const uint8_t s_cfg_ncm[] = {
 
 _Static_assert(sizeof(s_cfg_cdc) == CFG_LEN_CDC, "CDC configuration length");
 _Static_assert(sizeof(s_cfg_ncm) == CFG_LEN_NCM, "NCM configuration length");
+
+/* Własny (0x4003): composite assembled at start from the custom mask, always
+ * in the order IAD{CDC-NCM} (itf 0+1) -> IAD{UAC1 AC+AS} -> IAD{CDC-ACM NMEA}.
+ * IN endpoints are numbered 0x81.. in that order (at most 4: the ESP32-S3
+ * OTG FS has 4 TX FIFOs besides EP0), a bulk OUT shares its IN number. NCM
+ * always starts at interface 0, so the MS OS 2.0 function subset below
+ * (bFirstInterface = 0) is correct for Zegar NTP and every Własny mask. */
+#define UAC_DESC_LEN   TUD_AUDIO10_MIC_ONE_CH_DESC_LEN(1)
+#define UAC_IAD_LEN    8
+#define CFG_LEN_CUSTOM_MAX (TUD_CONFIG_DESC_LEN + TUD_CDC_NCM_DESC_LEN + UAC_IAD_LEN + UAC_DESC_LEN + \
+                            TUD_CDC_DESC_LEN)
+
+_Static_assert(ECZAS_UAC_EP_SIZE == TUD_AUDIO_EP_SIZE(false, ECZAS_UAC_RATE_HZ, 2, 1),
+               "UAC1 wMaxPacketSize = (16 + 1) samples * 2 B");
+_Static_assert(ECZAS_UAC_EP_SIZE == CFG_TUD_AUDIO_FUNC_1_EP_IN_SZ_MAX, "tusb_config.h EP size");
+
+static uint8_t s_cfg_custom[CFG_LEN_CUSTOM_MAX];
 
 /* Windows 10/11 (incl. ARM64): the MS OS 2.0 compatible ID "WINNCM" binds the
  * inbox UsbNcm.sys to the NCM function without any .inf; Linux (cdc_ncm) and
@@ -103,14 +130,82 @@ static uint16_t s_str_buf[33];
 /* ---------------------------------------------------------------- state */
 
 static eczas_usb_mode_t s_mode = USB_MODE_DEFAULT;
+static uint8_t s_custom_mask = USB_CUST_DEFAULT;
 static const eczas_usb_mode_info_t *s_info;
 static usb_phy_handle_t s_phy;
 static TaskHandle_t s_usb_task;
 static usb_line_tracker_t s_line;
+static bool s_prev_dtr;
 
 static uint32_t s_reboot_kind;      /* usb_dev_reboot_t */
 static uint32_t s_reboot_mode;
+static uint32_t s_reboot_mask;
 static uint32_t s_reboot_at_ms;
+
+/* UAC1: the 8 kHz PCM ring (8 KB) is heap-allocated when the host first opens
+ * the stream, so Monitor / Zegar NTP / an unused Własny mic keep the heap. */
+static usb_pcm_ring_t *s_ring;
+static usb_up2_t s_up;              /* USB-OTG ISR only */
+static uint32_t s_streaming;
+static uint32_t s_flush_req;
+static bool s_primed;               /* USB-OTG ISR only */
+static uint32_t s_underruns;        /* USB-OTG ISR writes, any task reads */
+static uint32_t s_mute;
+static int32_t s_gain_q15 = 32767;
+static int16_t s_vol_db256;
+
+/* ---------------------------------------------------------------- Własny descriptor */
+
+static size_t put(size_t off, const uint8_t *src, size_t n)
+{
+    if (off + n > sizeof s_cfg_custom)
+        return off;
+    memcpy(s_cfg_custom + off, src, n);
+    return off + n;
+}
+
+static void build_custom_config(uint8_t mask)
+{
+    size_t off = TUD_CONFIG_DESC_LEN;
+    uint8_t itf = 0u;
+    uint8_t ep = 1u;
+
+    if ((mask & USB_CUST_NTP) != 0u) {
+        const uint8_t d[] = {
+            TUD_CDC_NCM_DESCRIPTOR(itf, STRID_FUNC, STRID_MAC, (uint8_t)(0x80u | ep), 64,
+                                   (uint8_t)(ep + 1u), (uint8_t)(0x80u | (ep + 1u)), 64, CFG_TUD_NET_MTU, 50,
+                                   (uint8_t)((uint8_t)NCM_NETWORK_CAPS_ETH_FILTER |
+                                             (uint8_t)NCM_NETWORK_CAPS_NTB_INPUT_SIZE)),
+        };
+        off = put(off, d, sizeof d);
+        itf = (uint8_t)(itf + 2u);
+        ep = (uint8_t)(ep + 2u);
+    }
+    if ((mask & USB_CUST_AUDIO) != 0u) {
+        const uint8_t d[] = {
+            UAC_IAD_LEN, TUSB_DESC_INTERFACE_ASSOCIATION, itf, 2, TUSB_CLASS_AUDIO,
+            AUDIO_SUBCLASS_CONTROL, AUDIO_FUNC_PROTOCOL_CODE_UNDEF, STRID_AUDIO,
+            TUD_AUDIO10_MIC_ONE_CH_DESCRIPTOR(itf, STRID_AUDIO, 2, 16, (uint8_t)(0x80u | ep),
+                                              ECZAS_UAC_EP_SIZE, ECZAS_UAC_RATE_HZ),
+        };
+        off = put(off, d, sizeof d);
+        itf = (uint8_t)(itf + 2u);
+        ep = (uint8_t)(ep + 1u);
+    }
+    if ((mask & USB_CUST_NMEA) != 0u) {
+        const uint8_t d[] = {
+            TUD_CDC_DESCRIPTOR(itf, STRID_NMEA, (uint8_t)(0x80u | ep), 8, (uint8_t)(ep + 1u),
+                               (uint8_t)(0x80u | (ep + 1u)), CFG_TUD_CDC_EP_BUFSIZE),
+        };
+        off = put(off, d, sizeof d);
+        itf = (uint8_t)(itf + 2u);
+    }
+    {
+        const uint8_t hdr[] = { TUD_CONFIG_DESCRIPTOR(1, itf, 0, off, 0x00, 500) };
+
+        memcpy(s_cfg_custom, hdr, sizeof hdr);
+    }
+}
 
 /* ---------------------------------------------------------------- NVS */
 
@@ -158,6 +253,40 @@ int usb_dev_save_mode(eczas_usb_mode_t mode)
     return ok ? 0 : -1;
 }
 
+uint8_t usb_dev_load_custom_mask(void)
+{
+    nvs_handle_t h;
+    uint8_t v = USB_CUST_DEFAULT;
+    bool found = false;
+    uint8_t m;
+
+    nvs_ready();
+    if (nvs_open(USB_NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        found = nvs_get_u8(h, USB_NVS_KEY_MASK, &v) == ESP_OK;
+        nvs_close(h);
+    }
+    if (!found)
+        return USB_CUST_DEFAULT;
+    m = usb_custom_sanitize((int)v);
+    if (m != v)
+        (void)usb_dev_save_custom_mask(m);
+    return m;
+}
+
+int usb_dev_save_custom_mask(uint8_t mask)
+{
+    nvs_handle_t h;
+    bool ok;
+
+    nvs_ready();
+    if (nvs_open(USB_NVS_NS, NVS_READWRITE, &h) != ESP_OK)
+        return -1;
+    ok = nvs_set_u8(h, USB_NVS_KEY_MASK, usb_custom_sanitize((int)mask)) == ESP_OK &&
+         nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    return ok ? 0 : -1;
+}
+
 /* ---------------------------------------------------------------- TinyUSB descriptor callbacks */
 
 uint8_t const *tud_descriptor_device_cb(void)
@@ -168,6 +297,8 @@ uint8_t const *tud_descriptor_device_cb(void)
 uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
 {
     (void)index;
+    if (s_mode == USB_MODE_CUSTOM)
+        return s_cfg_custom;
     return s_info->has_ncm ? s_cfg_ncm : s_cfg_cdc;
 }
 
@@ -204,6 +335,8 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
     case STRID_SERIAL:       str = s_serial; break;
     case STRID_FUNC:         str = s_info->has_ncm ? "PCSK-225 NTP " ECZAS_USB_NET_IP_STR : "PCSK-225 Monitor CLI"; break;
     case STRID_MAC:          str = s_mac_str; break;
+    case STRID_AUDIO:        str = "PCSK-225 Radio 16 kHz"; break;
+    case STRID_NMEA:         str = "PCSK-225 NMEA 0183"; break;
     default:                 return NULL;
     }
     n = strlen(str);
@@ -229,13 +362,16 @@ void tud_cdc_line_coding_cb(uint8_t itf, cdc_line_coding_t const *p_line_coding)
         (void)usb_line_on_coding(&s_line, p_line_coding->bit_rate, now_ms());
 }
 
-/* TinyUSB task context. 1200-baud touch and the esptool / esptool-js classic
- * reset enter the ROM USB download mode. */
+/* TinyUSB task context. 1200-baud touch (every CDC port) and the esptool /
+ * esptool-js classic reset (Monitor only) enter the ROM USB download mode.
+ * A freshly opened NMEA port starts without stale bytes. */
 void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts)
 {
-    (void)itf;
     if (usb_line_on_state(&s_line, dtr, rts, now_ms()) == USB_LINE_ACT_BOOTLOADER)
         usb_dev_request_bootloader(20u);
+    if (dtr && !s_prev_dtr && s_info->cdc_is_nmea)
+        (void)tud_cdc_n_write_clear(itf);
+    s_prev_dtr = dtr;
 }
 
 size_t usb_dev_cdc_read(uint8_t *buf, size_t cap)
@@ -260,6 +396,206 @@ void usb_dev_cdc_flush(void)
         (void)tud_cdc_write_flush();
 }
 
+void usb_dev_cdc_write_nmea(const uint8_t *buf, size_t n)
+{
+    if (!s_info || !s_info->cdc_is_nmea || buf == NULL || n == 0u || !tud_mounted())
+        return;
+    if (tud_cdc_write_available() < CFG_TUD_CDC_TX_BUFSIZE)
+        (void)tud_cdc_write_clear();
+    (void)tud_cdc_write(buf, (uint32_t)n);
+    (void)tud_cdc_write_flush();
+}
+
+/* ---------------------------------------------------------------- UAC1 */
+
+bool usb_dev_uac_streaming(void)
+{
+    return __atomic_load_n(&s_ring, __ATOMIC_ACQUIRE) != NULL &&
+           __atomic_load_n(&s_streaming, __ATOMIC_ACQUIRE) != 0u;
+}
+
+void usb_dev_uac_push_8k(int16_t pcm)
+{
+    if (!usb_dev_uac_streaming())
+        return;
+    (void)usb_pcm_ring_push(s_ring, pcm);
+}
+
+uint32_t usb_dev_uac_dropped(void)
+{
+    return s_ring != NULL ? s_ring->dropped : 0u;
+}
+
+uint32_t usb_dev_uac_underruns(void)
+{
+    return __atomic_load_n(&s_underruns, __ATOMIC_RELAXED);
+}
+
+bool tud_audio_set_itf_cb(uint8_t rhport, tusb_control_request_t const *p_request)
+{
+    uint8_t alt = tu_u16_low(tu_le16toh(p_request->wValue));
+
+    (void)rhport;
+    if (alt != 0u) {
+        if (s_info->has_uac && __atomic_load_n(&s_ring, __ATOMIC_ACQUIRE) == NULL) {
+            /* TinyUSB task context: allocate once, never freed (ISR + dsp task use it) */
+            usb_pcm_ring_t *r = (usb_pcm_ring_t *)malloc(sizeof *r);
+
+            if (r != NULL) {
+                usb_pcm_ring_init(r);
+                __atomic_store_n(&s_ring, r, __ATOMIC_RELEASE);
+            }
+        }
+        __atomic_store_n(&s_flush_req, 1u, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_streaming, 1u, __ATOMIC_RELEASE);
+    } else {
+        __atomic_store_n(&s_streaming, 0u, __ATOMIC_RELEASE);
+    }
+    return true;
+}
+
+bool tud_audio_set_itf_close_ep_cb(uint8_t rhport, tusb_control_request_t const *p_request)
+{
+    (void)rhport;
+    (void)p_request;
+    __atomic_store_n(&s_streaming, 0u, __ATOMIC_RELEASE);
+    return true;
+}
+
+/* Runs in the USB-OTG interrupt (TinyUSB audio xfer_isr path, not the TinyUSB
+ * task): lock-free ring -> TinyUSB EP IN FIFO, no heap, no blocking. */
+bool tud_audio_tx_done_isr(uint8_t rhport, uint16_t n_bytes_sent, uint8_t func_id, uint8_t ep_in,
+                           uint8_t cur_alt_setting)
+{
+    int16_t in[16];
+    int16_t tmp[32];
+    tu_fifo_t *ff;
+    uint32_t space;
+    uint32_t mute = __atomic_load_n(&s_mute, __ATOMIC_RELAXED);
+    int32_t gain = __atomic_load_n(&s_gain_q15, __ATOMIC_RELAXED);
+
+    (void)rhport;
+    (void)n_bytes_sent;
+    (void)ep_in;
+    (void)cur_alt_setting;
+    if (__atomic_load_n(&s_ring, __ATOMIC_ACQUIRE) == NULL)
+        return true;
+    if (__atomic_exchange_n(&s_flush_req, 0u, __ATOMIC_ACQ_REL) != 0u) {
+        usb_pcm_ring_flush(s_ring);
+        usb_up2_init(&s_up);
+        s_primed = false;
+    }
+    ff = tud_audio_n_get_ep_in_ff(func_id);
+    if (ff == NULL)
+        return true;
+    /* Start (and restart after an underrun) only with a 250 ms cushion, so the
+     * bursty dsp producer never leaves the host with empty ISO packets. */
+    if (!s_primed) {
+        if (usb_pcm_ring_count(s_ring) < USB_PCM_PRIME_SAMPLES)
+            return true;
+        s_primed = true;
+    } else if (usb_pcm_ring_count(s_ring) == 0u && tu_fifo_count(ff) < 2u * ECZAS_UAC_BYTES_PER_MS) {
+        s_primed = false;
+        __atomic_store_n(&s_underruns, s_underruns + 1u, __ATOMIC_RELAXED);
+        return true;
+    }
+    /* FIFO space in 8 kHz samples: each one becomes two 16 kHz samples. */
+    space = tu_fifo_remaining(ff) / 4u;
+    while (space > 0u) {
+        uint32_t want = space < 16u ? space : 16u;
+        uint32_t got = usb_pcm_ring_pop(s_ring, in, want);
+
+        if (got == 0u)
+            break;
+        for (uint32_t i = 0u; i < got; ++i) {
+            usb_up2_process(&s_up, in[i], &tmp[2u * i]);
+            tmp[2u * i] = mute ? 0 : (int16_t)(((int32_t)tmp[2u * i] * gain) >> 15);
+            tmp[2u * i + 1u] = mute ? 0 : (int16_t)(((int32_t)tmp[2u * i + 1u] * gain) >> 15);
+        }
+        (void)tud_audio_n_write(func_id, tmp, (uint16_t)(got * 4u));
+        space -= got;
+    }
+    return true;
+}
+
+bool tud_audio_get_req_ep_cb(uint8_t rhport, tusb_control_request_t const *p_request)
+{
+    uint8_t sel = TU_U16_HIGH(p_request->wValue);
+
+    if (sel == AUDIO10_EP_CTRL_SAMPLING_FREQ && p_request->bRequest == AUDIO10_CS_REQ_GET_CUR) {
+        uint8_t freq[3] = {
+            (uint8_t)(ECZAS_UAC_RATE_HZ & 0xFFu),
+            (uint8_t)((ECZAS_UAC_RATE_HZ >> 8) & 0xFFu),
+            (uint8_t)((ECZAS_UAC_RATE_HZ >> 16) & 0xFFu),
+        };
+        return tud_audio_buffer_and_schedule_control_xfer(rhport, p_request, freq, sizeof freq);
+    }
+    return false;
+}
+
+bool tud_audio_set_req_ep_cb(uint8_t rhport, tusb_control_request_t const *p_request, uint8_t *pBuff)
+{
+    uint8_t sel = TU_U16_HIGH(p_request->wValue);
+
+    (void)rhport;
+    if (sel == AUDIO10_EP_CTRL_SAMPLING_FREQ && p_request->bRequest == AUDIO10_CS_REQ_SET_CUR &&
+        p_request->wLength == 3u)
+        return (tu_unaligned_read32(pBuff) & 0x00FFFFFFu) == ECZAS_UAC_RATE_HZ;
+    return false;
+}
+
+bool tud_audio_get_req_entity_cb(uint8_t rhport, tusb_control_request_t const *p_request)
+{
+    uint8_t sel = TU_U16_HIGH(p_request->wValue);
+    uint8_t entity = TU_U16_HIGH(p_request->wIndex);
+    int16_t v;
+
+    if (entity != UAC_FU_ID)
+        return false;
+    if (sel == AUDIO10_FU_CTRL_MUTE && p_request->bRequest == AUDIO10_CS_REQ_GET_CUR) {
+        uint8_t m = __atomic_load_n(&s_mute, __ATOMIC_RELAXED) ? 1u : 0u;
+        return tud_audio_buffer_and_schedule_control_xfer(rhport, p_request, &m, 1u);
+    }
+    if (sel != AUDIO10_FU_CTRL_VOLUME)
+        return false;
+    switch (p_request->bRequest) {
+    case AUDIO10_CS_REQ_GET_CUR: v = s_vol_db256; break;
+    case AUDIO10_CS_REQ_GET_MIN: v = (int16_t)(UAC_VOL_MIN_DB * 256); break;
+    case AUDIO10_CS_REQ_GET_MAX: v = (int16_t)(UAC_VOL_MAX_DB * 256); break;
+    case AUDIO10_CS_REQ_GET_RES: v = 256; break;
+    default: return false;
+    }
+    return tud_audio_buffer_and_schedule_control_xfer(rhport, p_request, &v, sizeof v);
+}
+
+bool tud_audio_set_req_entity_cb(uint8_t rhport, tusb_control_request_t const *p_request, uint8_t *pBuff)
+{
+    uint8_t sel = TU_U16_HIGH(p_request->wValue);
+    uint8_t entity = TU_U16_HIGH(p_request->wIndex);
+
+    (void)rhport;
+    if (entity != UAC_FU_ID || p_request->bRequest != AUDIO10_CS_REQ_SET_CUR)
+        return false;
+    if (sel == AUDIO10_FU_CTRL_MUTE && p_request->wLength == 1u) {
+        __atomic_store_n(&s_mute, pBuff[0] ? 1u : 0u, __ATOMIC_RELAXED);
+        return true;
+    }
+    if (sel == AUDIO10_FU_CTRL_VOLUME && p_request->wLength == 2u) {
+        int32_t db256 = (int16_t)tu_unaligned_read16(pBuff);
+        float g;
+
+        if (db256 < UAC_VOL_MIN_DB * 256)
+            db256 = UAC_VOL_MIN_DB * 256;
+        if (db256 > UAC_VOL_MAX_DB * 256)
+            db256 = UAC_VOL_MAX_DB * 256;
+        s_vol_db256 = (int16_t)db256;
+        g = powf(10.0f, ((float)db256 / 256.0f) / 20.0f) * 32767.0f;
+        __atomic_store_n(&s_gain_q15, (int32_t)g, __ATOMIC_RELAXED);
+        return true;
+    }
+    return false;
+}
+
 /* ---------------------------------------------------------------- reboot */
 
 usb_dev_reboot_t usb_dev_pending_reboot(void)
@@ -270,6 +606,11 @@ usb_dev_reboot_t usb_dev_pending_reboot(void)
 eczas_usb_mode_t usb_dev_pending_mode(void)
 {
     return usb_mode_sanitize((int)__atomic_load_n(&s_reboot_mode, __ATOMIC_ACQUIRE));
+}
+
+uint8_t usb_dev_pending_custom_mask(void)
+{
+    return usb_custom_sanitize((int)__atomic_load_n(&s_reboot_mask, __ATOMIC_ACQUIRE));
 }
 
 static void arm_reboot(usb_dev_reboot_t kind, uint32_t delay_ms)
@@ -285,17 +626,24 @@ static void arm_reboot(usb_dev_reboot_t kind, uint32_t delay_ms)
     }
 }
 
-int usb_dev_request_mode(eczas_usb_mode_t mode, uint32_t delay_ms)
+int usb_dev_request_config(eczas_usb_mode_t mode, uint8_t custom_mask, uint32_t delay_ms)
 {
     eczas_usb_mode_t m = usb_mode_sanitize((int)mode);
+    uint8_t k = usb_custom_sanitize((int)custom_mask);
 
     if (usb_dev_pending_reboot() == USB_DEV_REBOOT_BOOTLOADER)
         return -1;
-    if (usb_dev_save_mode(m) != 0)
+    if (usb_dev_save_custom_mask(k) != 0 || usb_dev_save_mode(m) != 0)
         return -1;
     __atomic_store_n(&s_reboot_mode, (uint32_t)m, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_reboot_mask, (uint32_t)k, __ATOMIC_RELEASE);
     arm_reboot(USB_DEV_REBOOT_MODE, delay_ms);
     return 0;
+}
+
+int usb_dev_request_mode(eczas_usb_mode_t mode, uint32_t delay_ms)
+{
+    return usb_dev_request_config(mode, s_custom_mask, delay_ms);
 }
 
 void usb_dev_request_bootloader(uint32_t delay_ms)
@@ -381,18 +729,23 @@ static void usb_task(void *arg)
     }
 }
 
-int usb_dev_start(eczas_usb_mode_t mode)
+int usb_dev_start(eczas_usb_mode_t mode, uint8_t custom_mask)
 {
     usb_phy_config_t phy;
     uint8_t mac[6] = { 0 };
     esp_err_t err;
 
     s_mode = usb_mode_sanitize((int)mode);
-    s_info = usb_mode_info(s_mode);
+    s_custom_mask = usb_custom_sanitize((int)custom_mask);
+    s_info = usb_mode_resolve(s_mode, s_custom_mask);
+    __atomic_store_n(&s_reboot_mask, (uint32_t)s_custom_mask, __ATOMIC_RELEASE);
     usb_line_init(&s_line, s_mode == USB_MODE_MONITOR);
+    if (s_mode == USB_MODE_CUSTOM)
+        build_custom_config(s_custom_mask);
+    usb_up2_init(&s_up);
 
     (void)esp_efuse_mac_get_default(mac);
-    (void)usb_mode_serial(s_serial, sizeof s_serial, mac, s_mode);
+    (void)usb_mode_serial(s_serial, sizeof s_serial, mac, s_mode, s_custom_mask);
     if (s_info->has_ncm) {
         uint8_t host_mac[6];
 
@@ -408,7 +761,7 @@ int usb_dev_start(eczas_usb_mode_t mode)
     /* 2.01 announces the BOS descriptor (MS OS 2.0) — NCM only, so the
      * Monitor COM-port binding stays exactly as before. */
     s_dev_desc.bcdUSB = s_info->has_ncm ? 0x0201 : 0x0200;
-    /* Both functions are IAD-wrapped CDC. */
+    /* Every function (CDC-ACM, CDC-NCM, UAC1 in Własny) is IAD-wrapped. */
     s_dev_desc.bDeviceClass = TUSB_CLASS_MISC;
     s_dev_desc.bDeviceSubClass = MISC_SUBCLASS_COMMON;
     s_dev_desc.bDeviceProtocol = MISC_PROTOCOL_IAD;
@@ -442,9 +795,14 @@ eczas_usb_mode_t usb_dev_mode(void)
     return s_mode;
 }
 
+uint8_t usb_dev_custom_mask(void)
+{
+    return s_custom_mask;
+}
+
 const eczas_usb_mode_info_t *usb_dev_info(void)
 {
-    return usb_mode_info(s_mode);
+    return s_info != NULL ? s_info : usb_mode_resolve(s_mode, s_custom_mask);
 }
 
 bool usb_dev_mounted(void)

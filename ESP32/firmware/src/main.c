@@ -1,6 +1,7 @@
 #include "am_radio_dsp.h"
 #include "hal_esp32.h"
 #include "net_proto.h"
+#include "usb_audio_proto.h"
 #include "usb_device.h"
 #include "usb_mode_proto.h"
 #include "usb_net.h"
@@ -313,10 +314,10 @@ static void emit_cfg_line(void)
     char line[128];
 
     snprintf(line, sizeof line,
-             "CFG mode=%s audio_pin=%d audio_usb=%d dnr=%d lo_hz=%lu usb_mode=%s\n",
+             "CFG mode=%s audio_pin=%d audio_usb=%d dnr=%d lo_hz=%lu usb_mode=%s usb_cust=%u\n",
              mode == ECZAS_RX_MODE_WIDEBAND_RADIO ? "radio" : "time",
              pin ? 1 : 0, usb ? 1 : 0, dnr ? 1 : 0, (unsigned long)lo_hz,
-             usb_mode_token(usb_dev_mode()));
+             usb_mode_token(usb_dev_mode()), (unsigned)usb_dev_custom_mask());
     (void)eczas_hal_diag_write_line(line);
 }
 
@@ -346,6 +347,7 @@ static void sync_wifi_time_snapshot(int force)
     upd.audio_usb = __atomic_load_n(&g_cfg_audio_usb, __ATOMIC_ACQUIRE) ? 1 : 0;
     upd.dnr = __atomic_load_n(&g_cfg_dnr, __ATOMIC_ACQUIRE) ? 1 : 0;
     upd.usb_mode = (int)usb_dev_mode();
+    upd.usb_custom_mask = (int)usb_dev_custom_mask();
     wifi_server_update_time(&upd);
 #ifdef BOARD_ATS_MINI_V4
     {
@@ -495,22 +497,48 @@ static void poll_ats_board_requests(void)
 }
 #endif
 
-/* USB MODE / USB STATUS / BOOTLOADER (Monitor CDC; Zegar NTP uses POST /api/usb). */
+/* USB MODE / USB CUSTOM / USB STATUS / BOOTLOADER (Monitor CLI or the Własny
+ * NMEA port; Zegar NTP and Własny+NTP also take POST /api/usb). */
 static int handle_usb_cmd(const char *raw)
 {
     eczas_usb_mode_t m = USB_MODE_DEFAULT;
-    char line[200];
+    uint8_t mask = usb_dev_custom_mask();
+    char line[220];
+    char funcs[24];
     size_t n;
 
-    switch (usb_mode_parse_cmd(raw, &m)) {
+    switch (usb_mode_parse_cmd(raw, &m, &mask)) {
     case USB_CMD_STATUS:
-        n = usb_mode_format_status(line, sizeof line - 1u, usb_dev_mode());
+        n = usb_mode_format_status(line, sizeof line - 1u, usb_dev_mode(), usb_dev_custom_mask());
+        if (usb_dev_info()->has_uac && n + 64u < sizeof line) {
+            int k = snprintf(line + n, sizeof line - 1u - n, " uac_stream=%d uac_drop=%lu uac_underrun=%lu",
+                             usb_dev_uac_streaming() ? 1 : 0, (unsigned long)usb_dev_uac_dropped(),
+                             (unsigned long)usb_dev_uac_underruns());
+            if (k > 0 && (size_t)k < sizeof line - 1u - n)
+                n += (size_t)k;
+        }
         line[n] = '\n';
         line[n + 1u] = '\0';
         (void)eczas_hal_diag_write_line(line);
         return 1;
     case USB_CMD_BAD_MODE:
-        (void)eczas_hal_diag_write_line("ERR USB MODE expects MONITOR|NTP\n");
+        (void)eczas_hal_diag_write_line("ERR USB MODE expects MONITOR|NTP|CUSTOM\n");
+        return 1;
+    case USB_CMD_BAD_CUSTOM:
+        (void)eczas_hal_diag_write_line(
+            "ERR USB CUSTOM expects NTP|NMEA [AUDIO] (MASK 1|3|4|5|6): AUDIO needs NTP or NMEA, NTP+AUDIO+NMEA needs 5 IN endpoints (ESP32-S3 max 4)\n");
+        return 1;
+    case USB_CMD_SET_CUSTOM:
+        (void)usb_custom_format(funcs, sizeof funcs, mask);
+        if (usb_dev_mode() == USB_MODE_CUSTOM && mask == usb_dev_custom_mask()) {
+            snprintf(line, sizeof line, "USB CUSTOM %s mask=%u (already active)\n", funcs, (unsigned)mask);
+        } else if (usb_dev_request_config(USB_MODE_CUSTOM, mask, ECZAS_USB_REBOOT_DELAY_MS) == 0) {
+            snprintf(line, sizeof line, "USB CUSTOM %s mask=%u (rebooting; USB PID 0x%04X %s)\n", funcs,
+                     (unsigned)mask, (unsigned)ECZAS_USB_PID_CUSTOM, usb_mode_resolve(USB_MODE_CUSTOM, mask)->profile);
+        } else {
+            snprintf(line, sizeof line, "ERR USB CUSTOM nvs_write\n");
+        }
+        (void)eczas_hal_diag_write_line(line);
         return 1;
     case USB_CMD_BOOTLOADER:
         (void)eczas_hal_diag_write_line(
@@ -522,7 +550,8 @@ static int handle_usb_cmd(const char *raw)
             snprintf(line, sizeof line, "USB MODE %s (already active)\n", usb_mode_info(m)->cmd_name);
         } else if (usb_dev_request_mode(m, ECZAS_USB_REBOOT_DELAY_MS) == 0) {
             snprintf(line, sizeof line, "USB MODE %s (rebooting; new USB PID 0x%04X %s)\n",
-                     usb_mode_info(m)->cmd_name, (unsigned)usb_mode_pid(m), usb_mode_info(m)->profile);
+                     usb_mode_info(m)->cmd_name, (unsigned)usb_mode_pid(m),
+                     usb_mode_resolve(m, usb_dev_custom_mask())->profile);
         } else {
             snprintf(line, sizeof line, "ERR USB MODE %s nvs_write\n", usb_mode_info(m)->cmd_name);
         }
@@ -635,7 +664,9 @@ static void poll_usb_commands(void)
     for (n = 0; n < 4; n++) {
         if (!eczas_hal_usb_read_cmd(raw, sizeof raw))
             break;
+        eczas_hal_diag_reply_begin();
         dispatch_cmd(raw);
+        eczas_hal_diag_reply_end();
     }
 }
 
@@ -656,6 +687,25 @@ static void poll_http_wifi_request(void)
     sync_wifi_time_snapshot(1);
     wifi_server_emit_status();
 #endif
+}
+
+/* HTTP POST /api/radio: PCSK-225 or Jedynka AM (same path as the RADIO CLI). */
+static void poll_http_radio_request(void)
+{
+    int req = wifi_server_take_radio_request();
+
+    if (req < 0)
+        return;
+#ifdef BOARD_ATS_MINI_V4
+    (void)ats_mini_handle_cmd(req == WIFI_RADIO_REQ_AM ? "RADIO AM" : "RADIO ECZAS");
+#else
+    __atomic_store_n(&g_cfg_mode, req == WIFI_RADIO_REQ_AM ? (int)ECZAS_RX_MODE_WIDEBAND_RADIO
+                                                            : (int)ECZAS_RX_MODE_NARROWBAND,
+                     __ATOMIC_RELEASE);
+    (void)eczas_hal_set_rx_mode((eczas_rx_mode_t)__atomic_load_n(&g_cfg_mode, __ATOMIC_ACQUIRE));
+    emit_cfg_line();
+#endif
+    sync_wifi_time_snapshot(1);
 }
 
 #ifndef BOARD_ATS_MINI_V4
@@ -714,6 +764,7 @@ static void drain_adc(void)
         int dnr;
         int audio_pin;
         int audio_usb;
+        int uac;
 
         if (n <= 0)
             continue;
@@ -739,6 +790,7 @@ static void drain_adc(void)
         dnr = __atomic_load_n(&g_cfg_dnr, __ATOMIC_ACQUIRE);
         audio_pin = __atomic_load_n(&g_cfg_audio_pin, __ATOMIC_ACQUIRE);
         audio_usb = __atomic_load_n(&g_cfg_audio_usb, __ATOMIC_ACQUIRE);
+        uac = usb_dev_uac_streaming() ? 1 : 0;
 
         if (g_am_dsp.mode != (eczas_rx_mode_t)mode) {
             am_radio_dsp_set_mode(&g_am_dsp, (eczas_rx_mode_t)mode);
@@ -761,7 +813,9 @@ static void drain_adc(void)
                                             &time_s, &audio_s, &audio_ready);
                 buf[i] = time_s;
                 if (audio_ready) {
-                    /* XIAO: demodulated Polskie Radio Jedynka AM (+ optional DNR) */
+                    /* XIAO: demodulated Polskie Radio Jedynka AM (+ optional DNR) -> UAC1 */
+                    if (uac)
+                        usb_dev_uac_push_8k(audio_s);
                     wifi_server_push_audio_pcm(audio_s);
                     if (audio_pin)
                         eczas_hal_audio_pwm_set(1, audio_s);
@@ -776,22 +830,33 @@ static void drain_adc(void)
             }
         }
 #ifdef BOARD_ATS_MINI_V4
-        else if (audio_usb) {
+        else if (audio_usb || uac) {
             /* C1: ATS-Mini ADC2 runs natively at 8 kS/s — 1:1 audio without 5:1 decimation!
              * buf[] itself stays untouched: the PCSK-225 phase demodulator always gets
-             * the raw IO11 samples. */
+             * the raw IO11 samples; only the UAC1 copy is notch-filtered. */
             static ats_audio_decim_t s_ats_dec;
+            static usb_notch_t s_notch;
             static int s_ats_dec_init;
+            bool ssb = ats_mini_get_radio_mode() == ATS_MODE_ECZAS_SSB;
             if (!s_ats_dec_init) {
                 ats_audio_decim_init(&s_ats_dec);
+                usb_notch_init(&s_notch, (float)ECZAS_ADC_FS_HZ, ECZAS_NOTCH_HZ, ECZAS_NOTCH_Q);
                 s_ats_dec_init = 1;
             }
             for (int i = 0; i < n; i++) {
                 int16_t pcm = ats_audio_process_8k_sample(&s_ats_dec, buf[i], dnr != 0);
-                wifi_server_push_audio_pcm(pcm);
-                g_ulaw_pkt[g_ulaw_len++] = am_ulaw_encode(pcm);
-                if (g_ulaw_len >= AM_RADIO_PACKET_SAMPLES) flush_usb_audio_packet();
+                if (uac) {
+                    /* PCSK-225 (224 kHz USB): remove the 988.7 Hz carrier whistle for listening;
+                     * Jedynka AM stays clean AM. */
+                    usb_dev_uac_push_8k(ssb ? usb_notch_process(&s_notch, pcm) : pcm);
+                }
+                if (audio_usb) {
+                    wifi_server_push_audio_pcm(pcm);
+                    g_ulaw_pkt[g_ulaw_len++] = am_ulaw_encode(pcm);
+                    if (g_ulaw_len >= AM_RADIO_PACKET_SAMPLES) flush_usb_audio_packet();
+                }
             }
+            if (!audio_usb) g_ulaw_len = 0u;
         } else { g_ulaw_len = 0u; }
 #endif
 
@@ -889,6 +954,7 @@ static void app_task(void *arg)
 
         poll_usb_commands();
         poll_http_wifi_request();
+        poll_http_radio_request();
 #ifdef BOARD_ATS_MINI_V4
         poll_ats_board_requests();
         ats_sync_poll();
@@ -971,6 +1037,7 @@ void app_main(void)
 {
     int demod_ok;
     eczas_usb_mode_t usb_mode;
+    uint8_t usb_custom;
 
     if (eczas_hal_bringup() != 0) {
         ESP_LOGE(TAG, "timebase failed");
@@ -995,7 +1062,13 @@ void app_main(void)
         (void)gpio_config(&io);
     }
 #endif
-    if (usb_dev_start(usb_mode) != 0)
+    usb_custom = usb_dev_load_custom_mask();
+#ifndef BOARD_ATS_MINI_V4
+    /* Własny + Radio (UAC1) on XIAO needs the wideband LO for the Jedynka AM audio. */
+    if (usb_mode_resolve(usb_mode, usb_custom)->has_uac)
+        g_cfg_mode = ECZAS_RX_MODE_WIDEBAND_RADIO;
+#endif
+    if (usb_dev_start(usb_mode, usb_custom) != 0)
         ESP_LOGE(TAG, "TinyUSB start failed");
 #ifdef BOARD_ATS_MINI_V4
     ats_mini_board_start();

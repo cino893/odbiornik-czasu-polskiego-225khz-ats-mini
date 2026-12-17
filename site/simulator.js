@@ -42,7 +42,8 @@ import {
   USB_REBOOT,
   ECZAS_USB_VID,
   ECZAS_USB_NET_IP,
-  usbModeInfo,
+  usbModeResolve,
+  usbCustomFormat,
   editDraftLabelPl,
 } from './ats_sim.js';
 
@@ -54,6 +55,7 @@ const WIFI_IP = '192.168.1.42';
 const USB_HOST_DRIVERS = [
   'Linux cdc_acm → /dev/ttyACM0 • Windows usbser.sys → COMx (Web Monitor)',
   'Windows UsbNcm.sys (MS OS 2.0 WINNCM) • Linux cdc_ncm • macOS → 192.168.7.1 (w32time / chrony)',
+  'Windows usbccgp composite: UsbNcm (192.168.7.1) / usbaudio (mikrofon 16 kHz) / usbser (COMx NMEA)',
 ];
 /* Simulated esp_restart() after the LCD notice (firmware: 300–400 ms + re-enumeration). */
 const USB_REBOOT_SIM_MS = 1800;
@@ -234,8 +236,8 @@ function processActions(fromRotate = false) {
   }
   if (acts & ACT.DNR_TOGGLE) log('hw', `Odszumianie DNR (USB/PCM) → ${ui.dnr_on ? 'WŁ' : 'WYŁ'}`);
   if (acts & ACT.USB_MODE_APPLY) {
-    const mi = usbModeInfo(ui.usb_mode);
-    log('hw', `Tryb USB → ${mi.label_pl}: NVS usb_mode=${mi.token}, restart → PID 0x${mi.pid.toString(16).toUpperCase()} ${mi.profile}`);
+    const mi = usbModeResolve(ui.usb_mode, ui.usb_custom_mask);
+    log('hw', `Tryb USB → ${mi.label_pl}: NVS usb_mode=${mi.token} custom_mask=${ui.usb_custom_mask}, restart → PID 0x${mi.pid.toString(16).toUpperCase()} ${mi.profile}`);
     simulateUsbReboot(USB_REBOOT.MODE);
   }
   if (acts & ACT.ANT_TUNE) {
@@ -286,7 +288,7 @@ function simulateUsbReboot(kind) {
     if (kind === USB_REBOOT.BOOTLOADER) {
       log('hw', 'ROM download mode: wgraj firmware w Web Flasherze (symulacja wraca do aplikacji)');
     } else {
-      const mi = usbModeInfo(ui.usb_mode);
+      const mi = usbModeResolve(ui.usb_mode, ui.usb_custom_mask);
       log('hw', `Ponowne wyliczenie USB: ${mi.product} (${ECZAS_USB_VID.toString(16).toUpperCase()}:${mi.pid.toString(16).toUpperCase()})`);
     }
   }, USB_REBOOT_SIM_MS);
@@ -611,15 +613,17 @@ function updateInspector() {
       tel.usb_power ? 'ok' : pct >= 35 ? '' : pct >= 15 ? 'warn' : 'bad'),
   ].join(''));
 
-  const umi = usbModeInfo(ui.usb_mode);
+  const umi = usbModeResolve(ui.usb_mode, ui.usb_custom_mask);
+  const custom = ui.usb_mode === USB_MODE.CUSTOM;
   const hex4 = (v) => v.toString(16).toUpperCase().padStart(4, '0');
   const usbState = tel.usb_reboot === USB_REBOOT.BOOTLOADER ? ['ROM bootloader • USB JTAG/serial 303A:1001', 'warn']
     : tel.usb_reboot === USB_REBOOT.MODE ? ['Restart → ponowne wyliczenie USB…', 'warn'] : ['Zamontowane (USB-OTG, Full-Speed)', 'ok'];
   setHtml('insp-usb', 'usb', [
-    row('Tryb USB', `${umi.label_pl}${ui.usb_mode === USB_MODE.MONITOR ? ' (domyślny)' : ''}`, umi.has_ncm ? 'ok' : ''),
+    row('Tryb USB', `${umi.label_pl}${ui.usb_mode === USB_MODE.MONITOR ? ' (domyślny)' : ''}${custom ? `: ${usbCustomFormat(ui.usb_custom_mask)} (maska ${ui.usb_custom_mask})` : ''}`, umi.has_ncm ? 'ok' : ''),
     row('VID:PID', `${hex4(ECZAS_USB_VID)}:${hex4(umi.pid)} • bcdDevice 0x0300`),
     row('Produkt (iProduct)', umi.product),
-    row('Profil', umi.has_ncm ? 'CDC-NCM (karta sieciowa USB, DHCP bez bramy i DNS)' : 'CDC-ACM (CLI + telemetria)', umi.has_ncm ? 'ok' : ''),
+    row('Profil', custom ? `${umi.profile} (composite IAD, serial <MAC>${umi.serial_suffix})`
+      : umi.has_ncm ? 'CDC-NCM (karta sieciowa USB, DHCP bez bramy i DNS)' : 'CDC-ACM (CLI + telemetria)', umi.has_ncm ? 'ok' : ''),
     row('Sterownik w PC', USB_HOST_DRIVERS[ui.usb_mode] || USB_HOST_DRIVERS[0]),
     row('Sieć USB', umi.has_ncm
       ? `${ECZAS_USB_NET_IP}/24 • NTP Stratum 1 UDP:123 • http://${ECZAS_USB_NET_IP}/`

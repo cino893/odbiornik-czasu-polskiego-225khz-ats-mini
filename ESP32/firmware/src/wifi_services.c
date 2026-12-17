@@ -42,7 +42,7 @@ static esp_err_t http_root_handler(httpd_req_t *req)
 static esp_err_t http_status_handler(httpd_req_t *req)
 {
     net_status_snapshot_t snap;
-    char json[1024];
+    char json[1280];
     int n;
 
     wifi_server_get_status_snapshot(&snap);
@@ -215,29 +215,43 @@ static esp_err_t send_json(httpd_req_t *req, const char *status, const char *jso
 static esp_err_t http_usb_get_handler(httpd_req_t *req)
 {
     const eczas_usb_mode_info_t *mi = usb_dev_info();
-    char json[200];
+    uint8_t mask = usb_dev_custom_mask();
+    char funcs[24];
+    char json[320];
 
+    (void)usb_custom_format(funcs, sizeof funcs, mask);
     snprintf(json, sizeof json,
              "{\"usb_mode\":\"%s\",\"pid\":\"0x%04X\",\"profile\":\"%s\",\"usb_ip\":\"%s\","
-             "\"modes\":[\"monitor\",\"ntp\",\"boot\"]}",
-             mi->token, (unsigned)mi->pid, mi->profile, mi->has_ncm ? ECZAS_USB_NET_IP_STR : "");
+             "\"ncm\":%s,\"uac\":%s,\"nmea\":%s,\"custom_mask\":%u,\"custom\":\"%s\","
+             "\"modes\":[\"monitor\",\"ntp\",\"custom\",\"boot\"]}",
+             mi->token, (unsigned)mi->pid, mi->profile, mi->has_ncm ? ECZAS_USB_NET_IP_STR : "",
+             mi->has_ncm ? "true" : "false", mi->has_uac ? "true" : "false",
+             mi->cdc_is_nmea ? "true" : "false", (unsigned)mask, funcs);
     return send_json(req, NULL, json);
 }
 
-/* POST /api/usb?mode=monitor|ntp|boot — switch the Plug-and-Play USB mode
- * (persisted in NVS) or reboot into the ROM bootloader. POST only, so a
- * browser prefetch / crawler can never reboot the radio. */
+/* POST /api/usb?mode=monitor|ntp|custom|boot[&mask=ntp,audio|1|3|4|5|6] — switch
+ * the Plug-and-Play USB mode (persisted in NVS), set the Własny functions
+ * (mask alone implies mode=custom) or reboot into the ROM bootloader. POST
+ * only, so a browser prefetch / crawler can never reboot the radio. */
 static esp_err_t http_usb_post_handler(httpd_req_t *req)
 {
-    char query[64];
+    char query[96];
     char word[24];
-    char json[200];
+    char mask_txt[40];
+    char json[240];
     eczas_usb_mode_t m = USB_MODE_DEFAULT;
     usb_cmd_kind_t kind = USB_CMD_BAD_MODE;
+    uint8_t mask = usb_dev_custom_mask();
+    bool has_query = httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK;
+    bool has_mask = has_query && httpd_query_key_value(query, "mask", mask_txt, sizeof mask_txt) == ESP_OK;
 
-    if (httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK &&
-        httpd_query_key_value(query, "mode", word, sizeof word) == ESP_OK)
+    if (has_query && httpd_query_key_value(query, "mode", word, sizeof word) == ESP_OK)
         kind = usb_mode_parse_target(word, &m);
+    else if (has_mask) {
+        kind = USB_CMD_SET_MODE;
+        m = USB_MODE_CUSTOM;
+    }
     if (kind == USB_CMD_BOOTLOADER) {
         usb_dev_request_bootloader(USB_HTTP_REBOOT_DELAY_MS);
         return send_json(req, NULL,
@@ -245,18 +259,50 @@ static esp_err_t http_usb_post_handler(httpd_req_t *req)
     }
     if (kind != USB_CMD_SET_MODE)
         return send_json(req, "400 Bad Request",
-                         "{\"ok\":false,\"error\":\"mode must be monitor, ntp or boot\"}");
-    if (m == usb_dev_mode()) {
-        snprintf(json, sizeof json, "{\"ok\":true,\"usb_mode\":\"%s\",\"rebooting\":false}",
-                 usb_mode_token(m));
+                         "{\"ok\":false,\"error\":\"mode must be monitor, ntp, custom or boot\"}");
+    if (has_mask) {
+        for (char *p = mask_txt; *p != '\0'; ++p) {
+            if (*p == '+')
+                *p = ',';
+        }
+        if (!usb_custom_parse_list(mask_txt, &mask))
+            return send_json(req, "400 Bad Request",
+                             "{\"ok\":false,\"error\":\"mask: ntp|nmea [+audio] (1, 3, 4, 5, 6); audio needs ntp or nmea, ntp+audio+nmea needs 5 IN endpoints\"}");
+    }
+    if (m == usb_dev_mode() && mask == usb_dev_custom_mask()) {
+        snprintf(json, sizeof json, "{\"ok\":true,\"usb_mode\":\"%s\",\"custom_mask\":%u,\"rebooting\":false}",
+                 usb_mode_token(m), (unsigned)mask);
         return send_json(req, NULL, json);
     }
-    if (usb_dev_request_mode(m, USB_HTTP_REBOOT_DELAY_MS) != 0)
+    if (usb_dev_request_config(m, mask, USB_HTTP_REBOOT_DELAY_MS) != 0)
         return send_json(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"nvs_write\"}");
     snprintf(json, sizeof json,
-             "{\"ok\":true,\"usb_mode\":\"%s\",\"pid\":\"0x%04X\",\"profile\":\"%s\",\"rebooting\":true}",
-             usb_mode_token(m), (unsigned)usb_mode_pid(m), usb_mode_info(m)->profile);
+             "{\"ok\":true,\"usb_mode\":\"%s\",\"pid\":\"0x%04X\",\"profile\":\"%s\",\"custom_mask\":%u,"
+             "\"rebooting\":true}",
+             usb_mode_token(m), (unsigned)usb_mode_pid(m), usb_mode_resolve(m, mask)->profile, (unsigned)mask);
     return send_json(req, NULL, json);
+}
+
+/* POST /api/radio?mode=eczas|am — receiver mode (PCSK-225 224 kHz USB or
+ * Polskie Radio Jedynka 225 kHz AM) without a serial CLI. */
+static esp_err_t http_radio_post_handler(httpd_req_t *req)
+{
+    char query[32];
+    char val[12];
+    int r = -1;
+
+    if (httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK &&
+        httpd_query_key_value(query, "mode", val, sizeof val) == ESP_OK) {
+        if (strcmp(val, "eczas") == 0 || strcmp(val, "pcsk") == 0 || strcmp(val, "time") == 0)
+            r = WIFI_RADIO_REQ_ECZAS;
+        else if (strcmp(val, "am") == 0 || strcmp(val, "radio") == 0 || strcmp(val, "jedynka") == 0)
+            r = WIFI_RADIO_REQ_AM;
+    }
+    if (r < 0)
+        return send_json(req, "400 Bad Request", "{\"ok\":false,\"error\":\"mode must be eczas or am\"}");
+    wifi_server_request_radio(r);
+    return send_json(req, NULL, r == WIFI_RADIO_REQ_AM ? "{\"ok\":true,\"radio\":\"am\"}"
+                                                       : "{\"ok\":true,\"radio\":\"eczas\"}");
 }
 
 /* POST /api/wifi?on=1|0 — Wi-Fi radio on/off without a serial CLI (Zegar NTP).
@@ -285,6 +331,9 @@ static void wifi_services_start(void)
     static const httpd_uri_t uri_wifi_post = {
         .uri = "/api/wifi", .method = HTTP_POST, .handler = http_wifi_post_handler, .user_ctx = NULL
     };
+    static const httpd_uri_t uri_radio_post = {
+        .uri = "/api/radio", .method = HTTP_POST, .handler = http_radio_post_handler, .user_ctx = NULL
+    };
     static const httpd_uri_t uri_root = {
         .uri = "/", .method = HTTP_GET, .handler = http_root_handler, .user_ctx = NULL
     };
@@ -310,6 +359,7 @@ static void wifi_services_start(void)
             (void)httpd_register_uri_handler(s_httpd, &uri_usb_get);
             (void)httpd_register_uri_handler(s_httpd, &uri_usb_post);
             (void)httpd_register_uri_handler(s_httpd, &uri_wifi_post);
+            (void)httpd_register_uri_handler(s_httpd, &uri_radio_post);
         } else {
             ESP_LOGE(TAG, "httpd_start failed");
             s_httpd = NULL;

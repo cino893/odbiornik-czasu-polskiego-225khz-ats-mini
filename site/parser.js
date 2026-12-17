@@ -394,7 +394,7 @@ function parseNmeaZda(line) {
 }
 
 function parseCfgLine(line) {
-  // CFG mode=time|radio audio_pin=0|1 audio_usb=0|1 dnr=0|1 lo_hz=225989 usb_mode=monitor
+  // CFG mode=time|radio audio_pin=0|1 audio_usb=0|1 dnr=0|1 lo_hz=225989 usb_mode=monitor usb_cust=3
   if (!line.startsWith('CFG ')) return null;
   const tokens = line.slice(4).trim().split(/\s+/);
   const kv = Object.create(null);
@@ -420,15 +420,34 @@ function parseCfgLine(line) {
     dnr,
     loHz,
     usbMode: normalizeUsbModeToken(kv.usb_mode),
+    usbCustomMask: parseUsbCustomMask(kv.usb_cust),
     raw: line,
   };
 }
 
-/** Tokeny dwóch trybów TinyUSB Plug & Play (usb_mode_proto.c): Monitor (CDC-ACM) i Zegar NTP (USB-NCM). */
-export const USB_MODE_TOKENS = Object.freeze(['monitor', 'ntp']);
-const USB_CMD_TO_TOKEN = Object.freeze({ MONITOR: 'monitor', NTP: 'ntp' });
-/** Tokeny firmware v2.2.x (4 tryby) -> obecne 2 tryby (jak usb_mode_from_nvs()). */
-const USB_LEGACY_TOKENS = Object.freeze({ time: 'ntp', radio_time: 'ntp', radio: 'monitor' });
+/**
+ * Tokeny trzech trybów TinyUSB Plug & Play (usb_mode_proto.c): Monitor (CDC-ACM),
+ * Zegar NTP (USB-NCM) i Własny (składany z funkcji maski: NTP + WWW / Radio UAC1 / Czas NMEA).
+ */
+export const USB_MODE_TOKENS = Object.freeze(['monitor', 'ntp', 'custom']);
+const USB_CMD_TO_TOKEN = Object.freeze({ MONITOR: 'monitor', NTP: 'ntp', CUSTOM: 'custom' });
+/** Tokeny firmware v2.2.x (4 tryby) -> obecne tryby (jak usb_mode_from_nvs()). */
+const USB_LEGACY_TOKENS = Object.freeze({ time: 'ntp', radio_time: 'ntp', radio: 'custom' });
+/** Bity maski trybu Własny (USB_CUST_*). Poprawne maski: 1, 3, 4, 5, 6. */
+export const USB_CUST = Object.freeze({ NTP: 1, AUDIO: 2, NMEA: 4 });
+export const USB_CUSTOM_VALID_MASKS = Object.freeze([1, 3, 4, 5, 6]);
+
+/** Maska Własny z telemetrii (usb_cust=) albo null. */
+export function parseUsbCustomMask(text) {
+  if (text === undefined || !/^\d+$/.test(text)) return null;
+  const v = Number.parseInt(text, 10);
+  return USB_CUSTOM_VALID_MASKS.includes(v) ? v : null;
+}
+
+/** Komenda ustawiająca funkcje trybu Własny (radio zapisuje NVS i robi restart). */
+export function buildUsbCustomCommand(mask) {
+  return USB_CUSTOM_VALID_MASKS.includes(mask) ? `USB CUSTOM MASK ${mask}` : null;
+}
 /** Adres USB-NCM trybu Zegar NTP (serwer NTP Stratum 1 + panel WWW). */
 export const USB_NTP_IP = '192.168.7.1';
 
@@ -446,14 +465,15 @@ export function buildUsbModeCommand(token) {
 
 /**
  * Linie trybu USB z firmware:
- *   USB mode=ntp pid=0x4002 vid=0x303A profile=CDC-NCM cdc=0 ncm=1 ip=192.168.7.1 product="..."
+ *   USB mode=custom pid=0x4003 vid=0x303A profile=NCM+UAC1 cdc=0 ncm=1 uac=1 nmea=0 mask=3 ip=192.168.7.1 product="..."
  *   USB MODE NTP (auto after patch; rebooting into USB-NCM 192.168.7.1)
  *   USB MODE NTP (rebooting; new USB PID 0x4002 CDC-NCM) | USB MODE MONITOR (already active)
- *   (starsze firmware: uac=0|1 zamiast ncm=, tokeny time / radio / radio_time)
+ *   USB CUSTOM NTP+Radio mask=3 (rebooting; USB PID 0x4003 NCM+UAC1) | USB MODE CUSTOM mask=3 (LCD menu; rebooting)
+ *   (starsze firmware: bez uac= / nmea= / mask=, albo uac=0|1 zamiast ncm=, tokeny time / radio / radio_time)
  *   USB BOOTLOADER (rebooting into ROM USB download mode, ...)
  */
 function parseUsbLine(line) {
-  let m = line.match(/^USB mode=(\w+) pid=0x([0-9A-Fa-f]{4}) vid=0x([0-9A-Fa-f]{4}) profile=(\S+) cdc=([01]) (ncm|uac)=([01])(?: ip=(\S+))?(?: product="([^"]*)")?/);
+  let m = line.match(/^USB mode=(\w+) pid=0x([0-9A-Fa-f]{4}) vid=0x([0-9A-Fa-f]{4}) profile=(\S+) cdc=([01]) (ncm|uac)=([01])(?: uac=([01]))?(?: nmea=([01]))?(?: mask=(\d+))?(?: ip=(\S+))?(?: product="([^"]*)")?/);
   if (m) {
     const mode = normalizeUsbModeToken(m[1]);
     if (!mode) return null;
@@ -466,17 +486,21 @@ function parseUsbLine(line) {
       profile: m[4],
       cdc: m[5] === '1',
       ncm,
-      ip: ncm && m[8] && m[8] !== '-' ? m[8] : '',
-      product: m[9] || '',
+      uac: m[6] === 'uac' ? m[7] === '1' : m[8] === '1',
+      nmea: m[9] === '1',
+      customMask: parseUsbCustomMask(m[10]),
+      ip: ncm && m[11] && m[11] !== '-' ? m[11] : '',
+      product: m[12] || '',
       raw: line,
     };
   }
-  m = line.match(/^USB MODE (MONITOR|NTP|TIME|RADIO_TIME|RADIO) \(([^)]*)\)/);
+  m = line.match(/^USB (?:MODE (MONITOR|NTP|CUSTOM|TIME|RADIO_TIME|RADIO)|CUSTOM (\S+))(?: mask=(\d+))? \(([^)]*)\)/);
   if (m) {
-    const info = m[2];
+    const info = m[4];
     return {
       type: 'USB_SWITCH',
-      mode: normalizeUsbModeToken(m[1].toLowerCase()),
+      mode: m[1] ? normalizeUsbModeToken(m[1].toLowerCase()) : 'custom',
+      customMask: parseUsbCustomMask(m[3]),
       rebooting: /rebooting/.test(info),
       already: /already active/.test(info),
       autoAfterPatch: /auto after patch/.test(info),
@@ -611,6 +635,7 @@ export function parseAtsLine(line) {
     backlightPct: kv.bl !== undefined ? Number.parseInt(kv.bl, 10) : null,
     rotDeg: kv.rot !== undefined ? Number.parseInt(kv.rot, 10) : null,
     usbMode: normalizeUsbModeToken(kv.usb_mode),
+    usbCustomMask: parseUsbCustomMask(kv.usb_cust),
     syncWindow: kv.sync_win === '1',
     syncRemS: kv.sync_rem !== undefined ? Number.parseInt(kv.sync_rem, 10) || 0 : 0,
     // SI4732 ANTCAP (0 = AUTO, 1..6143 ręcznie) + READANTCAP; null w starszym firmware

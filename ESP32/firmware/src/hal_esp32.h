@@ -90,9 +90,12 @@ void eczas_hal_diag_flush(void);
 int eczas_hal_log_evt(const char *text);
 
 /* Write one pre-formatted NUL-terminated line (including '\n') into the diag ring.
- * Lines go to the TinyUSB CDC port in Monitor mode; in Zegar NTP (USB-NCM,
- * no CDC) everything is dropped. */
+ * Lines go to the TinyUSB CDC port in Monitor mode; on the Własny NMEA port only
+ * app_task replies inside eczas_hal_diag_reply_begin/end() are kept, and without
+ * a CDC port (Zegar NTP, Własny without NMEA) everything is dropped. */
 int eczas_hal_diag_write_line(const char *line);
+void eczas_hal_diag_reply_begin(void);
+void eczas_hal_diag_reply_end(void);
 
 /* Switch LO LEDC frequency between NARROWBAND (225.989 kHz, 0xB100) and
  * WIDEBAND_RADIO (215.054 kHz, 0xBA00). Returns 0 if divider verified. */

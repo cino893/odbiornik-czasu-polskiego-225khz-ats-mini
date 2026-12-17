@@ -28,7 +28,8 @@ typedef struct wifi_time_update {
     int audio_pin;
     int audio_usb;
     int dnr;
-    int usb_mode;               /* eczas_usb_mode_t (Monitor / Zegar NTP) */
+    int usb_mode;               /* eczas_usb_mode_t (Monitor / Zegar NTP / Własny) */
+    int usb_custom_mask;        /* stored Własny mask (USB_CUST_*) */
 } wifi_time_update_t;
 
 /* Initialize NVS and load saved Wi-Fi credentials.
@@ -79,5 +80,14 @@ void wifi_server_get_ui_info(wifi_ui_info_t *out);
 void wifi_server_request_power(int on);
 /* app_task: pending request (0/1, consumed) or -1. */
 int wifi_server_take_power_request(void);
+
+/* Any task (HTTP POST /api/radio): ask app_task to switch the receiver to
+ * PCSK-225 (WIFI_RADIO_REQ_ECZAS) or Polskie Radio Jedynka AM
+ * (WIFI_RADIO_REQ_AM), same path as the `RADIO ECZAS` / `RADIO AM` CLI. */
+#define WIFI_RADIO_REQ_ECZAS 0
+#define WIFI_RADIO_REQ_AM    1
+void wifi_server_request_radio(int mode);
+/* app_task: pending WIFI_RADIO_REQ_* (consumed) or -1. */
+int wifi_server_take_radio_request(void);
 
 #endif

@@ -6,7 +6,7 @@
  *   ESP32/firmware/src/ats_mini_font.{h,c}   — 5×10 UTF-8 bitmap font (Polish diacritics)
  *   ESP32/firmware/src/ats_mini_ui.{h,c}     — encoder + UI state machine, labels, helpers
  *   ESP32/firmware/src/ats_mini_render.c     — RGB565 strip renderer (all 5 screens)
- *   ESP32/firmware/src/usb_mode_proto.{h,c}  — 2 TinyUSB Plug-and-Play USB modes (Monitor / Zegar NTP)
+ *   ESP32/firmware/src/usb_mode_proto.{h,c}  — 3 TinyUSB Plug-and-Play USB modes (Monitor / Zegar NTP / Własny + mask)
  *
  * Pure ES module: no DOM access, importable from Node (tests) and the browser.
  * UI state / telemetry objects use the exact C struct field names.
@@ -37,7 +37,8 @@ export const MODE = Object.freeze({ ECZAS_SSB: 0, JEDYNKA_AM: 1, LW_TUNE: 2, COU
 export const VIEW = Object.freeze({ CLOCK: 0, RADIO: 1, ANTENNA: 2, MENU: 3, ECZAS_TAB: 4, LIVE_COUNT: 3, COUNT: 5 });
 export const MENU = Object.freeze({
   ECZAS_TAB: 0, MODE: 1, WIFI: 2, DNR: 3, USB_MODE: 4, SPEAKER: 5, VOLUME: 6,
-  BFO: 7, ANT_TUNE: 8, LW_FREQ: 9, BACKLIGHT: 10, ROTATION: 11, ENCODER: 12, BOOTLOADER: 13, BACK: 14, COUNT: 15,
+  BFO: 7, ANT_TUNE: 8, LW_FREQ: 9, BACKLIGHT: 10, ROTATION: 11, ENCODER: 12, BOOTLOADER: 13, BACK: 14,
+  USB_NTP: 15, USB_AUDIO: 16, USB_NMEA: 17, COUNT: 18,
 });
 export const ECZAS = Object.freeze({
   HTTP_WIFI: 0, DNR: 1, USB_MODE: 2, SPEAKER: 3, OPEN_CLOCK: 4, OPEN_ANTENNA: 5, BACK: 6, COUNT: 7,
@@ -66,17 +67,74 @@ export const USB_REBOOT = Object.freeze({ NONE: 0, MODE: 1, BOOTLOADER: 2 });
 
 /* ===================== TinyUSB Plug-and-Play USB modes (usb_mode_proto.c) ===================== */
 
-export const USB_MODE = Object.freeze({ MONITOR: 0, NTP: 1, COUNT: 2 });
+export const USB_MODE = Object.freeze({ MONITOR: 0, NTP: 1, CUSTOM: 2, COUNT: 3 });
 export const ECZAS_USB_VID = 0x303a;
 /** USB-NCM network of the Zegar NTP mode (no router / DNS in the DHCP offer). */
 export const ECZAS_USB_NET_IP = '192.168.7.1';
+const usbRow = (mode, token, cmd, label_pl, product, profile, serial_suffix, pid, has_cdc, has_ncm, has_uac, cdc_is_nmea) =>
+  Object.freeze({ mode, token, cmd, label_pl, product, profile, serial_suffix, pid, has_cdc, has_ncm, has_uac, cdc_is_nmea });
 export const USB_MODES = Object.freeze([
-  Object.freeze({ mode: 0, token: 'monitor', cmd: 'MONITOR', label_pl: 'Monitor', product: 'PCSK-225 Monitor', profile: 'CDC-ACM', serial_suffix: '', pid: 0x4001, has_cdc: true, has_ncm: false }),
-  Object.freeze({ mode: 1, token: 'ntp', cmd: 'NTP', label_pl: 'Zegar NTP', product: 'PCSK-225 Zegar NTP', profile: 'CDC-NCM', serial_suffix: 'NCM', pid: 0x4002, has_cdc: false, has_ncm: true }),
+  usbRow(0, 'monitor', 'MONITOR', 'Monitor', 'PCSK-225 Monitor', 'CDC-ACM', '', 0x4001, true, false, false, false),
+  usbRow(1, 'ntp', 'NTP', 'Zegar NTP', 'PCSK-225 Zegar NTP', 'CDC-NCM', 'NCM', 0x4002, false, true, false, false),
+  usbRow(2, 'custom', 'CUSTOM', 'Własny', 'PCSK-225 Wlasny', 'CUSTOM', 'K', 0x4003, false, false, false, false),
+]);
+/** Własny (USB_MODE_CUSTOM) function mask bits (usb_mode_proto.h USB_CUST_*). */
+export const USB_CUST = Object.freeze({ NTP: 1, AUDIO: 2, NMEA: 4, ALL: 7, DEFAULT: 3, FALLBACK: 1, CONTROL: 5 });
+/** ESP32-S3 OTG FS: 4 IN endpoints besides EP0 (ECZAS_USB_EP_IN_MAX). */
+export const ECZAS_USB_EP_IN_MAX = 4;
+/** Własny interface layouts indexed by the sanitized mask (USB_CUSTOM_MODES). */
+export const USB_CUSTOM_MODES = Object.freeze([
+  usbRow(2, 'custom', 'CUSTOM', 'Własny', 'PCSK-225 Wlasny', 'CUSTOM', 'K', 0x4003, false, false, false, false),
+  usbRow(2, 'custom', 'CUSTOM', 'Własny', 'PCSK-225 Wlasny NTP', 'CDC-NCM', 'K1', 0x4003, false, true, false, false),
+  usbRow(2, 'custom', 'CUSTOM', 'Własny', 'PCSK-225 Wlasny Radio', 'UAC1', 'K2', 0x4003, false, false, true, false),
+  usbRow(2, 'custom', 'CUSTOM', 'Własny', 'PCSK-225 Wlasny NTP+Radio', 'NCM+UAC1', 'K3', 0x4003, false, true, true, false),
+  usbRow(2, 'custom', 'CUSTOM', 'Własny', 'PCSK-225 Wlasny NMEA', 'CDC-ACM-NMEA', 'K4', 0x4003, true, false, false, true),
+  usbRow(2, 'custom', 'CUSTOM', 'Własny', 'PCSK-225 Wlasny NTP+NMEA', 'NCM+CDC-NMEA', 'K5', 0x4003, true, true, false, true),
+  usbRow(2, 'custom', 'CUSTOM', 'Własny', 'PCSK-225 Wlasny Radio+NMEA', 'UAC1+CDC-NMEA', 'K6', 0x4003, true, false, true, true),
 ]);
 
 export const usbModeSanitize = (m) => (Number.isInteger(m) && m >= 0 && m < USB_MODE.COUNT ? m : USB_MODE.MONITOR);
 export const usbModeInfo = (m) => USB_MODES[usbModeSanitize(m)];
+/** Port of usb_custom_in_eps(): NCM 2 IN, UAC1 1 IN, CDC-ACM NMEA 2 IN. */
+export const usbCustomInEps = (mask) =>
+  (mask & USB_CUST.NTP ? 2 : 0) + (mask & USB_CUST.AUDIO ? 1 : 0) + (mask & USB_CUST.NMEA ? 2 : 0);
+/** Port of usb_custom_mask_valid(): 1, 3, 4, 5, 6 (a command channel, max 4 IN endpoints). */
+export const usbCustomMaskValid = (mask) =>
+  Number.isInteger(mask) && mask > 0 && (mask & ~USB_CUST.ALL) === 0 && (mask & USB_CUST.CONTROL) !== 0 &&
+  usbCustomInEps(mask) <= ECZAS_USB_EP_IN_MAX;
+/** Port of usb_custom_sanitize(): never empty, never Radio alone, never 5 IN endpoints. */
+export function usbCustomSanitize(mask) {
+  if (usbCustomMaskValid(mask)) return mask;
+  if (!Number.isInteger(mask) || mask <= 0 || (mask & ~USB_CUST.ALL) !== 0) return USB_CUST.FALLBACK;
+  let m = mask;
+  if (usbCustomInEps(m) > ECZAS_USB_EP_IN_MAX) m &= ~USB_CUST.NMEA;
+  if ((m & USB_CUST.CONTROL) === 0) m |= USB_CUST.NTP;
+  return m;
+}
+/** Port of usb_custom_set(): last function / command channel stays on, NMEA <-> NTP partner drop on a 5-IN mask. */
+export function usbCustomSet(mask, bit, on) {
+  const cur = usbCustomSanitize(mask);
+  const b = bit & USB_CUST.ALL;
+  if (b === 0 || (b & (b - 1)) !== 0) return cur;
+  if (!on) {
+    const next = cur & ~b;
+    return usbCustomMaskValid(next) ? next : cur;
+  }
+  let next = cur | b;
+  if (!usbCustomMaskValid(next)) next &= b === USB_CUST.NMEA ? ~USB_CUST.NTP : ~USB_CUST.NMEA;
+  return usbCustomSanitize(next);
+}
+/** Port of usb_custom_format(): "NTP+Radio+NMEA" ("-" when empty). */
+export function usbCustomFormat(mask) {
+  const parts = [];
+  if (mask & USB_CUST.NTP) parts.push('NTP');
+  if (mask & USB_CUST.AUDIO) parts.push('Radio');
+  if (mask & USB_CUST.NMEA) parts.push('NMEA');
+  return parts.length ? parts.join('+') : '-';
+}
+/** Port of usb_mode_resolve(): the interface layout really enumerated. */
+export const usbModeResolve = (m, mask) =>
+  usbModeSanitize(m) === USB_MODE.CUSTOM ? USB_CUSTOM_MODES[usbCustomSanitize(mask)] : usbModeInfo(m);
 export const usbModeLabelPl = (m) => usbModeInfo(m).label_pl;
 export const usbModeToken = (m) => usbModeInfo(m).token;
 export function usbModeNext(m, delta) {
@@ -495,7 +553,7 @@ export function classifyPress(durationMs) {
 
 export const UI_FIELDS = Object.freeze([
   'mode', 'view', 'prev_view', 'menu_cursor', 'menu_scroll', 'eczas_cursor', 'eczas_scroll',
-  'menu_editing', 'eczas_editing', 'usb_mode', 'edit_val', 'lw_freq_khz', 'bfo_hz', 'volume',
+  'menu_editing', 'eczas_editing', 'usb_mode', 'usb_custom_mask', 'edit_val', 'lw_freq_khz', 'bfo_hz', 'volume',
   'speaker_on', 'backlight_pct', 'rotate_180',
   'enc_half_step', 'wifi_on', 'dnr_on', 'usb_audio_on', 'antcap', 'ant_tune_busy', 'dirty_radio', 'dirty_backlight',
   'dirty_rotation', 'pending_actions',
@@ -514,11 +572,12 @@ export function createSimState() {
     menu_editing: false,
     eczas_editing: false,
     usb_mode: USB_MODE.MONITOR,
+    usb_custom_mask: USB_CUST.DEFAULT,
     edit_val: 0,
     lw_freq_khz: SI4732_ECZAS_AM_KHZ,
     bfo_hz: SI4732_ECZAS_BFO_DEFAULT,
     volume: 45,
-    speaker_on: true,
+    speaker_on: false, // the speaker amplifier disturbs 225 kHz: opt-in in the menu
     backlight_pct: 80,
     rotate_180: false,
     enc_half_step: false,
@@ -575,11 +634,53 @@ function adjustLwFreq(ui, delta) {
   return ACT.RADIO_APPLY;
 }
 
+/* ---- MENU PROJEKTU rows (Własny checkboxes only while Tryb USB = Własny) ---- */
+
+export const ATS_MENU_ROWS_BASE = 15;
+export const ATS_MENU_ROWS_CUSTOM = 18;
+const menuCustomRows = (ui) => usbModeSanitize(ui.usb_mode) === USB_MODE.CUSTOM;
+
+/** Port of ats_menu_row_count(). */
+export const menuRowCount = (ui) => (ui && menuCustomRows(ui) ? ATS_MENU_ROWS_CUSTOM : ATS_MENU_ROWS_BASE);
+
+/** Port of ats_menu_row_item(): on-screen row -> item id. */
+export function menuRowItem(ui, row) {
+  const n = menuRowCount(ui);
+  if (row >= n) row = n - 1;
+  if (n === ATS_MENU_ROWS_BASE || row <= MENU.USB_MODE) return row;
+  if (row <= MENU.USB_MODE + 3) return MENU.USB_NTP + (row - MENU.USB_MODE - 1);
+  return row - 3;
+}
+
+/** Port of ats_menu_item_row(): item id -> row (hidden Własny checkbox -> Tryb USB row). */
+export function menuItemRow(ui, item) {
+  const custom = !!ui && menuCustomRows(ui);
+  if (item < 0 || item >= MENU.COUNT) return 0;
+  if (item >= MENU.USB_NTP) return custom ? MENU.USB_MODE + 1 + (item - MENU.USB_NTP) : MENU.USB_MODE;
+  if (custom && item > MENU.USB_MODE) return item + 3;
+  return item;
+}
+
+/** Port of ats_menu_usb_cust_bit(). */
+export function menuUsbCustBit(item) {
+  switch (item) {
+    case MENU.USB_NTP: return USB_CUST.NTP;
+    case MENU.USB_AUDIO: return USB_CUST.AUDIO;
+    case MENU.USB_NMEA: return USB_CUST.NMEA;
+    default: return 0;
+  }
+}
+
+function menuClampScroll(ui) {
+  ui.menu_scroll = clampScroll(menuItemRow(ui, ui.menu_cursor), ui.menu_scroll, ATS_MENU_VISIBLE_ROWS, menuRowCount(ui));
+}
+
 /* ---- Uniform two-click editing (draft in ui.edit_val), port of ats_mini_ui.c ---- */
 
 const EDITABLE_MENU_ITEMS = new Set([
   MENU.MODE, MENU.WIFI, MENU.DNR, MENU.USB_MODE, MENU.SPEAKER, MENU.VOLUME,
   MENU.BFO, MENU.LW_FREQ, MENU.BACKLIGHT, MENU.ROTATION, MENU.ENCODER,
+  MENU.USB_NTP, MENU.USB_AUDIO, MENU.USB_NMEA,
 ]);
 
 /** True for settings edited with click -> rotate -> click (actions run on one click). */
@@ -609,6 +710,10 @@ function editCommittedValue(ui, item) {
     case MENU.BACKLIGHT: return ui.backlight_pct;
     case MENU.ROTATION: return ui.rotate_180 ? 1 : 0;
     case MENU.ENCODER: return ui.enc_half_step ? 1 : 0;
+    case MENU.USB_NTP:
+    case MENU.USB_AUDIO:
+    case MENU.USB_NMEA:
+      return (usbCustomSanitize(ui.usb_custom_mask) & menuUsbCustBit(item)) !== 0 ? 1 : 0;
     default: return 0;
   }
 }
@@ -623,6 +728,9 @@ function editStepValue(item, val, delta) {
     case MENU.SPEAKER:
     case MENU.ROTATION:
     case MENU.ENCODER:
+    case MENU.USB_NTP:
+    case MENU.USB_AUDIO:
+    case MENU.USB_NMEA:
       return val !== 0 ? 0 : 1;
     case MENU.USB_MODE: return usbModeNext(val, dir);
     case MENU.VOLUME: return stepVolume(val, delta);
@@ -679,6 +787,16 @@ function editCommit(ui, item) {
     case MENU.ENCODER:
       ui.enc_half_step = v !== 0;
       return ACT.ENCODER_APPLY;
+    case MENU.USB_NTP:
+    case MENU.USB_AUDIO:
+    case MENU.USB_NMEA: {
+      // Never empty, never 5 IN endpoints (usbCustomSet drops the NTP/NMEA partner)
+      const cur = usbCustomSanitize(ui.usb_custom_mask);
+      const next = usbCustomSet(cur, menuUsbCustBit(item), v !== 0);
+      if (next === cur) return ACT.NONE;
+      ui.usb_custom_mask = next;
+      return ACT.USB_MODE_APPLY;
+    }
     default:
       return ACT.NONE;
   }
@@ -705,7 +823,10 @@ export function editDraftLabelPl(ui) {
     case MENU.MODE: return modeLabelPl(v);
     case MENU.WIFI:
     case MENU.DNR:
-    case MENU.SPEAKER: return v ? 'WŁ' : 'WYŁ';
+    case MENU.SPEAKER:
+    case MENU.USB_NTP:
+    case MENU.USB_AUDIO:
+    case MENU.USB_NMEA: return v ? 'WŁ' : 'WYŁ';
     case MENU.USB_MODE: return usbModeLabelPl(v);
     case MENU.VOLUME: return `${v}/63`;
     case MENU.BFO: return `${v > 0 ? '+' : ''}${v} Hz`;
@@ -734,11 +855,12 @@ export function uiRotate(ui, delta) {
   } else if (ui.view === VIEW.MENU && ui.menu_editing) {
     ui.edit_val = i16(editStepValue(ui.menu_cursor, ui.edit_val, delta));
   } else if (ui.view === VIEW.MENU) {
-    let next = ui.menu_cursor + (delta > 0 ? 1 : -1);
+    const rows = menuRowCount(ui);
+    let next = menuItemRow(ui, ui.menu_cursor) + (delta > 0 ? 1 : -1);
     if (next < 0) next = 0;
-    if (next >= MENU.COUNT) next = MENU.COUNT - 1;
-    ui.menu_cursor = next;
-    ui.menu_scroll = clampScroll(ui.menu_cursor, ui.menu_scroll, ATS_MENU_VISIBLE_ROWS, MENU.COUNT);
+    if (next >= rows) next = rows - 1;
+    ui.menu_cursor = menuRowItem(ui, next);
+    menuClampScroll(ui);
   } else if (ui.view === VIEW.ANTENNA) {
     act = ui.mode === MODE.LW_TUNE
       ? adjustLwFreq(ui, delta)
@@ -832,7 +954,7 @@ export function uiButton(ui, ev) {
     ui.view = VIEW.MENU;
     ui.menu_editing = false;
     ui.eczas_editing = false;
-    ui.menu_scroll = clampScroll(ui.menu_cursor, ui.menu_scroll, ATS_MENU_VISIBLE_ROWS, MENU.COUNT);
+    menuClampScroll(ui);
   }
   return act;
 }
@@ -878,6 +1000,7 @@ export const PL_MENU_LABELS = Object.freeze([
   'Zakładka PCSK-225', 'Tryb pracy', 'Serwer HTTP + Wi-Fi', 'Filtr szumów USB', 'Tryb USB',
   'Głośnik wewnętrzny', 'Głośność', 'Strojenie BFO', 'Auto-strojenie ant.', 'Częstotliwość LW', 'Jasność ekranu',
   'Obrót ekranu', 'Enkoder', 'Tryb wgrywania (BOOT)', 'Powrót',
+  'USB: NTP + WWW', 'USB: Radio (Audio)', 'USB: Czas (NMEA)',
 ]);
 
 export const PL_ECZAS_TAB_LABELS = Object.freeze([
@@ -1069,13 +1192,14 @@ export function formatTelemetryLine(ui, tel) {
     318,
     'ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u antcap=%u antcap_rd=%u vol=%u spk=%d bl=%u rot=%u ' +
       'vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d wifi_pause=%d ' +
-      'wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s',
+      'wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s usb_cust=%u',
     modeName(ui.mode), tunedFreqKhz(ui, !!tel.ssb_active), ui.bfo_hz, u8(tel.rssi_dbuv), u8(tel.snr_db),
     u16(ui.antcap), u16(tel.antcap_read), ui.volume, ui.speaker_on ? 1 : 0, ui.backlight_pct, ui.rotate_180 ? 180 : 0, u16(tel.vbat_mv),
     batteryMvToPct(tel.vbat_mv), tel.usb_power ? 1 : 0, u8(tel.adc_rms_pct), tel.si4732_ok ? 1 : 0,
     tel.patch_loaded ? 1 : 0, tel.wifi_paused_adc ? 1 : 0, ui.wifi_on ? 1 : 0, ui.dnr_on ? 1 : 0,
     ui.usb_audio_on ? 1 : 0, viewName(ui.view), cStr(tel.panel_name, 16).length ? cStr(tel.panel_name, 16) : 'NONE',
     tel.wifi_sync_window ? 1 : 0, u16(tel.wifi_sync_rem_s), usbModeToken(ui.usb_mode),
+    usbCustomSanitize(u8(ui.usb_custom_mask)),
   );
   return new TextDecoder().decode(bytes);
 }
@@ -1364,7 +1488,7 @@ function formatWifiSummary(cap, ui, tel) {
   if (tel.wifi_state === WIFI.CONNECTING || ui.wifi_on) {
     return snprintf(cap, 'Wi-Fi: Łączenie / start serwera...');
   }
-  if (usbModeInfo(u8(ui.usb_mode)).has_ncm) {
+  if (usbModeResolve(u8(ui.usb_mode), u8(ui.usb_custom_mask)).has_ncm) {
     return snprintf(cap, 'USB NTP: %s', ECZAS_USB_NET_IP);
   }
   return snprintf(cap, 'Serwer HTTP/Wi-Fi: WYŁ (Menu → włącz)');
@@ -1372,7 +1496,7 @@ function formatWifiSummary(cap, ui, tel) {
 
 function netColor(ui, tel) {
   if (tel.wifi_sync_window) return COL.CYAN;
-  if (tel.wifi_state === WIFI.OFF && !ui.wifi_on && usbModeInfo(u8(ui.usb_mode)).has_ncm) return COL.GREEN;
+  if (tel.wifi_state === WIFI.OFF && !ui.wifi_on && usbModeResolve(u8(ui.usb_mode), u8(ui.usb_custom_mask)).has_ncm) return COL.GREEN;
   return tel.wifi_state === WIFI.CONNECTED ? COL.GREEN
     : tel.wifi_state === WIFI.AP ? COL.PURPLE
       : ui.wifi_on ? COL.AMBER : COL.MUTED;
@@ -1396,7 +1520,7 @@ function renderHeader(ctx, ui, tel) {
 
   if (ui.view === VIEW.MENU) {
     drawText(ctx, 8, 2, 'MENU PROJEKTU', 2, COL.CYAN);
-    const idx = snprintf(16, '%u/%u', u8(ui.menu_cursor + 1), MENU.COUNT);
+    const idx = snprintf(16, '%u/%u', menuItemRow(ui, ui.menu_cursor) + 1, menuRowCount(ui));
     drawTextRight(ctx, 236, 7, idx, 1, COL.MUTED);
     drawBatteryWidget(ctx, tel);
     return;
@@ -1544,11 +1668,17 @@ function renderRadioScreen(ctx, ui, tel) {
   drawText(ctx, 169, 87, 'Filtr szumów USB', 1, COL.MUTED);
   drawText(ctx, 169, 99, ui.dnr_on ? 'DNR (USB): WŁ' : 'DNR (USB): WYŁ', 1, ui.dnr_on ? COL.GREEN : COL.TEXT);
 
-  const usbNcm = usbModeInfo(u8(ui.usb_mode)).has_ncm;
+  const usbNcm = usbModeResolve(u8(ui.usb_mode), u8(ui.usb_custom_mask)).has_ncm;
   fillRect(ctx, 6, 114, 151, 26, COL.CARD);
   drawRectFrame(ctx, 6, 114, 151, 26, usbNcm ? COL.CYAN : COL.BORDER);
   drawText(ctx, 12, 116, 'Tryb USB', 1, COL.MUTED);
-  drawText(ctx, 12, 128, usbModeLabelPl(u8(ui.usb_mode)), 1, usbNcm ? COL.CYAN : COL.TEXT);
+  if (usbModeSanitize(u8(ui.usb_mode)) === USB_MODE.CUSTOM) {
+    const funcs = usbCustomFormat(usbCustomSanitize(u8(ui.usb_custom_mask)));
+    line = snprintf(64, '%s: %s', usbModeLabelPl(USB_MODE.CUSTOM), funcs);
+  } else {
+    line = snprintf(64, '%s', usbModeLabelPl(u8(ui.usb_mode)));
+  }
+  drawText(ctx, 12, 128, line, 1, usbNcm ? COL.CYAN : COL.TEXT);
 
   const syncWin = !!tel.wifi_sync_window;
   const srvOn = !syncWin && (tel.wifi_state === WIFI.CONNECTED || tel.wifi_state === WIFI.AP);
@@ -1805,13 +1935,15 @@ function renderAntTuneFooter(ctx, ui, tel) {
 }
 
 function renderMenuScreen(ctx, ui, tel) {
+  const rows = menuRowCount(ui);
   for (let slot = 0; slot < ATS_MENU_VISIBLE_ROWS; ++slot) {
     const idx = ui.menu_scroll + slot;
-    if (idx >= MENU.COUNT) break;
+    if (idx >= rows) break;
     const ry = 26 + slot * 23;
-    const sel = idx === ui.menu_cursor;
+    const item = menuRowItem(ui, idx);
+    const sel = item === ui.menu_cursor;
     const editing = sel && ui.menu_editing;
-    const item = idx;
+    const custBit = menuUsbCustBit(item);
 
     fillRect(ctx, 4, ry, 306, 21, sel ? COL.CARD_HI : COL.CARD);
     if (sel) {
@@ -1819,9 +1951,10 @@ function renderMenuScreen(ctx, ui, tel) {
       drawRectFrame(ctx, 4, ry, 306, 21, editing ? COL.AMBER : COL.CYAN);
     }
 
-    const isChk = item === MENU.WIFI || item === MENU.DNR || item === MENU.SPEAKER;
+    const isChk = item === MENU.WIFI || item === MENU.DNR || item === MENU.SPEAKER || custBit !== 0;
     if (isChk) {
       const checked = editing ? ui.edit_val !== 0
+        : custBit !== 0 ? (usbCustomSanitize(u8(ui.usb_custom_mask)) & custBit) !== 0
         : item === MENU.WIFI ? ui.wifi_on
           : item === MENU.DNR ? ui.dnr_on : ui.speaker_on;
       drawCheckbox(ctx, 10, ry + 4, checked, sel);
@@ -1876,11 +2009,12 @@ function renderMenuScreen(ctx, ui, tel) {
     }
   }
 
-  drawScrollbar(ctx, 26, 113, ui.menu_scroll, ATS_MENU_VISIBLE_ROWS, MENU.COUNT);
+  drawScrollbar(ctx, 26, 113, ui.menu_scroll, ATS_MENU_VISIBLE_ROWS, rows);
 
   renderFooterBar(ctx);
   if (ui.menu_editing) {
-    drawText(ctx, 8, 152, ui.menu_cursor === MENU.USB_MODE ? EDIT_HINT_USB : EDIT_HINT, 1, COL.AMBER);
+    const usbRow = ui.menu_cursor === MENU.USB_MODE || menuUsbCustBit(ui.menu_cursor) !== 0;
+    drawText(ctx, 8, 152, usbRow ? EDIT_HINT_USB : EDIT_HINT, 1, COL.AMBER);
   } else if (ui.menu_cursor === MENU.ANT_TUNE) {
     renderAntTuneFooter(ctx, ui, tel);
   } else if (ui.wifi_on || tel.wifi_state !== WIFI.OFF) {
@@ -1905,7 +2039,7 @@ function renderUsbRebootOverlay(ctx, ui, tel) {
     drawTextCentered(ctx, ATS_LCD_W / 2, 94, 'port: USB JTAG/serial (303A:1001)', 1, COL.MUTED);
     drawTextCentered(ctx, ATS_LCD_W / 2, 110, 'Wyjście: wyłącz i włącz zasilanie', 1, COL.MUTED);
   } else {
-    const mi = usbModeInfo(u8(ui.usb_mode));
+    const mi = usbModeResolve(u8(ui.usb_mode), u8(ui.usb_custom_mask));
     drawTextCentered(ctx, ATS_LCD_W / 2, 52, 'ZMIANA TRYBU USB', 2, col);
     drawTextCentered(ctx, ATS_LCD_W / 2, 80, snprintf(64, 'Restart → %s', mi.label_pl), 1, COL.TEXT);
     drawTextCentered(ctx, ATS_LCD_W / 2, 94, snprintf(64, '%s | PID 0x%04X', mi.profile, mi.pid), 1, COL.MUTED);

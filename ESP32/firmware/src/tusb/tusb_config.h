@@ -3,9 +3,10 @@
 
 /* TinyUSB configuration for the PCSK-225 receiver (ESP32-S3 USB-OTG,
  * internal full-speed PHY on GPIO19/20). Injected into the espressif/tinyusb
- * component's include path by src/CMakeLists.txt. One firmware serves two
- * descriptor sets (usb_device.c): CDC-ACM (Monitor) and CDC-NCM (Zegar NTP),
- * so both class drivers are compiled in; only one is in each configuration. */
+ * component's include path by src/CMakeLists.txt. One firmware serves the
+ * descriptor sets of three USB modes (usb_device.c): CDC-ACM (Monitor),
+ * CDC-NCM (Zegar NTP) and the Własny composite (NCM / UAC1 / CDC-ACM NMEA),
+ * so all three class drivers are compiled in. */
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,7 +32,7 @@ extern "C" {
 #define CFG_TUD_HID                  0
 #define CFG_TUD_MIDI                 0
 #define CFG_TUD_VENDOR               0
-#define CFG_TUD_AUDIO                0
+#define CFG_TUD_AUDIO                1
 
 /* CDC-ACM: Monitor telemetry incl. the optional Web Serial AUD stream
  * (~11 kB/s) needs a few kB of TX FIFO; RX carries CLI lines and SSB patch
@@ -48,6 +49,19 @@ extern "C" {
 #define CFG_TUD_NCM_OUT_NTB_MAX_SIZE         2048
 #define CFG_TUD_NCM_IN_NTB_N                 1
 #define CFG_TUD_NCM_OUT_NTB_N                1
+
+/* UAC1 microphone (Własny + Radio): 16 kHz, 16-bit, mono, async ISO IN.
+ * Nominal 32 B/ms, wMaxPacketSize 34 B so flow control can add one sample per
+ * frame. The software FIFO holds 32 packets (~34 ms) because the 8 kHz DSP
+ * producer delivers 10 ms bursts. */
+#define CFG_TUD_AUDIO_ENABLE_EP_IN           1
+#define CFG_TUD_AUDIO_ENABLE_EP_OUT          0
+#define CFG_TUD_AUDIO_ENABLE_FEEDBACK_EP     0
+#define CFG_TUD_AUDIO_EP_IN_FLOW_CONTROL     1
+#define CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_TX   1
+#define CFG_TUD_AUDIO_FUNC_1_EP_IN_SZ_MAX    34
+#define CFG_TUD_AUDIO_FUNC_1_EP_IN_SW_BUF_SZ (32 * 34)
+#define CFG_TUD_AUDIO_CTRL_BUF_SZ            64
 
 #ifdef __cplusplus
 }

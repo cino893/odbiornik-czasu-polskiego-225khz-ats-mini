@@ -6,6 +6,7 @@ set(ECZAS_SRCS
     "wifi_server.c"
     "wifi_services.c"
     "usb_mode_proto.c"
+    "usb_audio_proto.c"
     "usb_device.c"
     "usb_net.c"
 )
@@ -41,7 +42,7 @@ if(ECZAS_IS_ATS_MINI)
 endif()
 
 # TinyUSB reads its configuration from "tusb_config.h": hand it ours (CDC-ACM +
-# CDC-NCM for the two USB modes). PUBLIC so this component sees the same file.
+# CDC-NCM + UAC1 for the three USB modes). PUBLIC so this component sees the same file.
 idf_build_get_property(eczas_build_components BUILD_COMPONENTS)
 if(tinyusb IN_LIST eczas_build_components)
     set(eczas_tusb_name tinyusb)

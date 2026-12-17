@@ -281,6 +281,35 @@
 
       <!-- Progressive disclosure: szczegóły schowane domyślnie -->
       <div class="disclosure-stack">
+        <details id="ats-first-start" class="disclosure" open>
+          <summary>
+            <span class="disc-icon" aria-hidden="true">🚀</span>
+            <span class="disc-title" data-i18n="first_title">Pierwsze uruchomienie krok po kroku (po złożeniu)</span>
+            <span class="disc-tag" data-i18n="first_tag">5 kroków</span>
+          </summary>
+          <div class="disclosure-body">
+            <ol class="first-steps">
+              <li data-i18n="first_s1"><strong>Antena:</strong> wkręć antenę ferrytową 225 kHz (np. cewkę z zegarka DCF77) w złącze SMA i połóż pręt <strong>prostopadle (bokiem) do kierunku na Solec Kujawski</strong>, z dala od monitora i zasilaczy impulsowych.</li>
+              <li data-i18n="first_s2"><strong>Włącz radio</strong> suwakiem z boku i upewnij się, że <strong><code>Głośnik wewnętrzny</code> jest wyłączony (<code>WYŁ</code>)</strong> — to ustawienie domyślne; wbudowany wzmacniacz głośnika zakłóca odbiór fal długich 225 kHz.</li>
+              <li data-i18n="first_s3"><strong>Auto-strojenie anteny:</strong> przytrzymaj pokrętło, żeby otworzyć <strong><code>Menu Projektu</code></strong> → wybierz <strong><code>Auto-strojenie ant.</code></strong> → kliknij raz. Układ <code>SI4732</code> przeskanuje rezonans anteny i dobierze najlepsze strojenie (<code>ANTCAP</code>; dla cewki DCF77 zwykle wygrywa <code>AUTO</code>).</li>
+              <li data-i18n="first_s4"><strong>Zegar:</strong> wróć na ekran <strong><code>Zegar Atomowy</code></strong> (krótkie kliknięcie przełącza ekrany robocze, w tym <code>Strojenie Anteny</code>). Patrz na <strong><code>CNR</code></strong> z dekodera — dobry odbiór to <code>+12…+20 dB</code>. <code>SNR</code> samego układu <code>SI4732</code> w trybie SSB naturalnie pokazuje <code>0–2 dB</code> nawet przy bardzo czystym sygnale i nie oznacza źle dostrojonej anteny. Po kilkudziesięciu sekundach status zmieni się na zielone <strong><code>SYNCHR.</code></strong> z dokładnym czasem urzędowym.</li>
+              <li data-i18n="first_s5"><strong>Komputer:</strong> podłącz kabel USB (z transmisją danych). W trybie <strong><code>Zegar NTP</code></strong> (włącza się sam po wgraniu patcha SSB) radio pojawi się w Windows 10/11 bez sterowników jako karta sieciowa <code>192.168.7.1</code>: panel <code>http://192.168.7.1/</code> i serwer NTP Stratum 1 dla zegara Windows (<code>w32time</code>).</li>
+            </ol>
+          </div>
+        </details>
+        <details id="ats-windows-time" class="disclosure">
+          <summary>
+            <span class="disc-icon" aria-hidden="true">🕒</span>
+            <span class="disc-title" data-i18n="wintime_title">Zegar Windows z radia (<code>192.168.7.1</code>)</span>
+            <span class="disc-tag" data-i18n="wintime_tag">2 minuty</span>
+          </summary>
+          <div class="disclosure-body">
+            <p data-i18n="wintime_script"><strong>Skrypt na dwuklik:</strong> pobierz <code>windows-ntp-usb.cmd</code> i kliknij dwa razy. Sam poprosi o uprawnienia Administratora (okno UAC) i pokaże proste menu: <code>[1]</code> ustaw zegar Windows na ATS-Mini V4 i zsynchronizuj teraz, <code>[2]</code> sprawdź połączenie i różnicę czasu (<code>ping</code> + <code>w32tm /stripchart</code>), <code>[3]</code> otwórz panel WWW, <code>[4]</code> przywróć <code>time.windows.com</code>, <code>[0]</code> zakończ. Z wiersza poleceń: <code>windows-ntp-usb.cmd set|check|panel|reset</code>.</p>
+            <p><a id="btn-wintime-dl" class="btn btn-secondary btn-sm" href="./tools/windows-ntp-usb.cmd" download="windows-ntp-usb.cmd" data-i18n="wintime_dl">⬇️ Pobierz windows-ntp-usb.cmd</a></p>
+            <p data-i18n="wintime_click"><strong>Bez skryptu (same kliknięcia):</strong> Panel sterowania → Zegar i region → Data i godzina (<code>timedate.cpl</code>) → zakładka „Czas z Internetu” → „Zmień ustawienia…” → wpisz <code>192.168.7.1</code> → „Aktualizuj teraz” → OK.</p>
+            <p class="muted-sm" data-i18n="wintime_cmd"><strong>Dla zaawansowanych (CMD jako administrator):</strong> <code>w32tm /config /manualpeerlist:"192.168.7.1,0x8" /syncfromflags:manual /reliable:yes /update</code>, <code>w32tm /resync /force</code>, test <code>w32tm /stripchart /computer:192.168.7.1 /dataonly /samples:3</code>; powrót: <code>w32tm /config /manualpeerlist:"time.windows.com,0x9" /syncfromflags:manual /reliable:no /update</code>.</p>
+          </div>
+        </details>
         <details id="ats-wiring-preview" class="disclosure">
           <summary>
             <span class="disc-icon" aria-hidden="true">🔧</span>
@@ -293,7 +322,7 @@
                 Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby odbierać czas atomowy PCSK-225 w ESP32-S3, przylutuj <strong>⭐ zalecany Wariant B</strong> (sprawdzony na fizycznym ATS-Mini V4): <strong>SI4732 Pin 1 (LOUT)</strong> → sam rezystor <strong>1 kΩ</strong> → <strong>ESP32-S3 Pin 19 = IO11</strong> (5. pad od lewej na dolnej krawędzi ESP32-S3-WROOM-1). Opcjonalna alternatywa: Wariant A z gniazda 3,5 mm (duże pady, 3 elementy pasywne). Kliknij rysunek, aby otworzyć go w pełnej rozdzielczości HD.
               </p>
               <p class="spk-warn" role="note" data-i18n="spk_warn">
-                🔇 <strong>Do odbioru czasu PCSK-225 wyłącz głośnik wewnętrzny (<code>SPK OFF</code>).</strong> Wzmacniacz klasy D silnie zakłóca odbiór 225 kHz; przy <code>SPK OFF</code> firmware utrzymuje optymalny poziom <code>RX_VOLUME = 58/63</code> na <code>IO11</code>.
+                🔇 <strong>Do odbioru czasu PCSK-225 zostaw <code>Głośnik wewnętrzny: WYŁ</code></strong> (od v3.1 domyślnie; komenda USB <code>SPK OFF</code>). Wbudowany wzmacniacz głośnika silnie zakłóca odbiór 225 kHz; przy wyłączonym głośniku firmware utrzymuje optymalny poziom <code>RX_VOLUME = 58/63</code> na <code>IO11</code>. Jedynki przez głośnik posłuchasz po włączeniu <code>Głośnik wewnętrzny: WŁ</code> w menu.
               </p>
               <div class="ats-preview-links">
                 <a
@@ -494,7 +523,7 @@
         </div>
 
         <p class="spk-warn" role="note" data-i18n="spk_warn">
-          🔇 <strong>Do odbioru czasu PCSK-225 wyłącz głośnik wewnętrzny (<code>SPK OFF</code>).</strong> Wzmacniacz klasy D silnie zakłóca odbiór 225 kHz; przy <code>SPK OFF</code> firmware utrzymuje optymalny poziom <code>RX_VOLUME = 58/63</code> na <code>IO11</code>.
+          🔇 <strong>Do odbioru czasu PCSK-225 zostaw <code>Głośnik wewnętrzny: WYŁ</code></strong> (od v3.1 domyślnie; komenda USB <code>SPK OFF</code>). Wbudowany wzmacniacz głośnika silnie zakłóca odbiór 225 kHz; przy wyłączonym głośniku firmware utrzymuje optymalny poziom <code>RX_VOLUME = 58/63</code> na <code>IO11</code>. Jedynki przez głośnik posłuchasz po włączeniu <code>Głośnik wewnętrzny: WŁ</code> w menu.
         </p>
         <p class="hwv-untested" data-i18n="hwv_untested">
           <strong>Jeszcze nie testowane na sprzęcie:</strong> tryb Zegar NTP na Linux (<code>cdc_ncm</code> + <code>chrony</code>) i macOS, Wariant A (gniazdo 3,5 mm) oraz płytka XIAO ESP32-S3 Rev 2.2 (<code>HEAD</code> + <code>MAIN</code>) — dla nich są na razie testy hosta, CI i symulator.
@@ -652,7 +681,7 @@
           </div>
 
           <p id="ats-spk-warn" class="spk-warn spk-warn-compact" role="note" data-i18n="spk_warn">
-            🔇 <strong>Do odbioru czasu PCSK-225 wyłącz głośnik wewnętrzny (<code>SPK OFF</code>).</strong> Wzmacniacz klasy D silnie zakłóca odbiór 225 kHz; przy <code>SPK OFF</code> firmware utrzymuje optymalny poziom <code>RX_VOLUME = 58/63</code> na <code>IO11</code>.
+            🔇 <strong>Do odbioru czasu PCSK-225 zostaw <code>Głośnik wewnętrzny: WYŁ</code></strong> (od v3.1 domyślnie; komenda USB <code>SPK OFF</code>). Wbudowany wzmacniacz głośnika silnie zakłóca odbiór 225 kHz; przy wyłączonym głośniku firmware utrzymuje optymalny poziom <code>RX_VOLUME = 58/63</code> na <code>IO11</code>. Jedynki przez głośnik posłuchasz po włączeniu <code>Głośnik wewnętrzny: WŁ</code> w menu.
           </p>
 
           <div id="ats-patch-shortcut" class="ats-patch-shortcut">
@@ -665,7 +694,7 @@
           </div>
         </div>
 
-        <!-- PANEL: TRYB USB — 2 profile TinyUSB Plug & Play: Monitor (CDC-ACM) + Zegar NTP (USB-NCM) -->
+        <!-- PANEL: TRYB USB — 3 profile TinyUSB Plug & Play: Monitor (CDC-ACM) + Zegar NTP (USB-NCM) + Własny (NCM / UAC1 / CDC NMEA) -->
         <div id="mon-panel-usb" class="panel subpanel usb-card" role="tabpanel" aria-labelledby="mon-tab-usb" hidden>
           <div class="panel-head">
             <div>
@@ -687,10 +716,15 @@
               <span class="usb-mode-pid">303A:4002 • CDC-NCM • 192.168.7.1</span>
               <span class="muted-sm" data-i18n="usb_m_ntp_d">Karta sieciowa po kablu USB: <code>192.168.7.1</code> — NTP Stratum 1 i panel WWW. Wi-Fi zostaje WYŁ.</span>
             </button>
+            <button class="usb-mode" type="button" role="radio" aria-checked="false" data-usb-mode="custom" disabled>
+              <span class="usb-mode-name" data-i18n="usb_m_custom">Własny (opcjonalny)</span>
+              <span class="usb-mode-pid">303A:4003 • NCM / UAC1 / NMEA</span>
+              <span class="muted-sm" data-i18n="usb_m_custom_d">Własny zestaw z checkboxów w menu LCD: <code>NTP + WWW</code>, <code>Radio (Audio)</code> (mikrofon USB 16 kHz), <code>Czas (NMEA)</code> (port COM). Checkboxy pojawiają się w menu dopiero po wybraniu tego trybu.</span>
+            </button>
           </div>
-          <p class="muted-sm" data-i18n="usb_ntp_howto">Windows: <code>w32tm /config /manualpeerlist:192.168.7.1 /syncfromflags:manual /update</code> i <code>w32tm /resync</code>. Linux: <code>server 192.168.7.1 iburst</code>.</p>
+          <p class="muted-sm" data-i18n="usb_ntp_howto">Zegar Windows z radia: pobierz skrypt <a href="./tools/windows-ntp-usb.cmd" download>windows-ntp-usb.cmd</a> i kliknij dwa razy (sam poprosi o uprawnienia Administratora) albo bez skryptu: <code>timedate.cpl</code> → „Czas z Internetu” → „Zmień ustawienia…” → <code>192.168.7.1</code> → „Aktualizuj teraz”. Ręcznie (CMD jako administrator): <code>w32tm /config /manualpeerlist:"192.168.7.1,0x8" /syncfromflags:manual /reliable:yes /update</code> i <code>w32tm /resync /force</code> · test: <code>w32tm /stripchart /computer:192.168.7.1 /dataonly /samples:3</code>. Linux (<code>chrony</code>): <code>server 192.168.7.1 iburst</code>. Panel: <code>http://192.168.7.1/</code>. DHCP radia nie podaje bramy ani DNS — internet komputera działa dalej przez jego Wi-Fi.</p>
           <p id="usb-status" class="patch-status muted-sm" role="status" aria-live="polite" data-i18n="usb_note">
-            Po zmianie trybu radio zapisuje wybór w NVS i restartuje się — komputer wykryje nowe urządzenie USB (nowy PID). W trybie <strong>Zegar NTP</strong> wróć do Monitora przyciskiem na <code>http://192.168.7.1/</code>, w menu LCD albo trzymając pokrętło przy włączaniu.
+            Po zmianie trybu radio zapisuje wybór w NVS i restartuje się — komputer wykryje nowe urządzenie USB (nowy PID). Po wgraniu patcha SSB radio samo przechodzi w <strong>Zegar NTP</strong>; ten tryb nie ma portu COM: do wgrania patcha przez Web Serial albo do CLI wróć do Monitora przyciskiem „Tryb Monitor” na <code>http://192.168.7.1/</code> (lub <code>curl -X POST http://192.168.7.1/api/usb?mode=monitor</code>), w menu LCD (<code>Tryb USB → Monitor</code>) albo trzymając pokrętło przy włączaniu.
           </p>
           <div class="usb-boot-row">
             <button id="btn-usb-boot" class="btn btn-ghost btn-sm" type="button" disabled data-i18n="usb_boot_btn">⚙️ Tryb BOOT (wgrywanie)</button>

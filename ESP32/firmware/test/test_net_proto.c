@@ -285,7 +285,7 @@ static int test_pcm_ringbuf(void)
 static int test_status_json_and_wifi_cli(void)
 {
     net_status_snapshot_t st;
-    char json[1024];
+    char json[1280];
     char small[32];
     int n;
 
@@ -340,6 +340,9 @@ static int test_status_json_and_wifi_cli(void)
     snprintf(st.usb_mode, sizeof st.usb_mode, "%s", "ntp");
     snprintf(st.usb_ip, sizeof st.usb_ip, "%s", "192.168.7.1");
     st.usb_link = 1;
+    st.usb_custom_mask = 5;
+    snprintf(st.usb_funcs, sizeof st.usb_funcs, "%s", "NTP+Radio+NMEA");
+    snprintf(st.radio, sizeof st.radio, "%s", "eczas");
     st.ntp_active = 1;
     st.ntp_requests = 4294967295u;
     st.rssi_dbuv = 38;
@@ -352,8 +355,10 @@ static int test_status_json_and_wifi_cli(void)
     snprintf(st.ip, sizeof st.ip, "%s", "192.168.100.200");
     snprintf(st.time_utc, sizeof st.time_utc, "%s", "2026-12-31T23:59:60Z");
     n = net_proto_format_status_json(&st, json, sizeof json);
-    if (n <= 0 || n >= 1024 ||
-        !strstr(json, "\"usb_mode\":\"ntp\",\"usb_ip\":\"192.168.7.1\",\"usb_link\":true,") ||
+    /* wifi_services.c http_status_handler formats into char json[1280] */
+    if (n <= 0 || n >= 1280 ||
+        !strstr(json, "\"usb_mode\":\"ntp\",\"usb_ip\":\"192.168.7.1\",\"usb_link\":true,"
+                      "\"usb_custom_mask\":5,\"usb_funcs\":\"NTP+Radio+NMEA\",\"radio\":\"eczas\",") ||
         !strstr(json, "\"ntp_stratum\":1,\"stratum\":1,\"ntp\":true,\"ntp_requests\":4294967295,") ||
         !strstr(json, "\"rssi_dbuv\":38,\"snr_db\":21,") ||
         !strstr(json, "\"adc_ovf\":0,\"adc_miss\":0,\"heap_free\":4294967295,") ||

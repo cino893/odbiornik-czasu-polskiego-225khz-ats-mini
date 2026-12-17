@@ -39,7 +39,10 @@ typedef enum {
 } ats_screen_view_t;
 
 /* Settings (Tryb pracy .. Enkoder, except Auto-strojenie ant.) are edited with
- * click -> rotate -> click; actions/navigation items run on a single click. */
+ * click -> rotate -> click; actions/navigation items run on a single click.
+ * The enum is the item id (menu_cursor); the on-screen row order comes from
+ * ats_menu_row_item(): the three ATS_MENU_USB_* Własny checkboxes are rows
+ * only while Tryb USB is Własny, directly below Tryb USB. */
 typedef enum {
     ATS_MENU_ECZAS_TAB = 0,  /* Zakładka PCSK-225 -> */
     ATS_MENU_MODE = 1,       /* Tryb pracy */
@@ -56,8 +59,15 @@ typedef enum {
     ATS_MENU_ENCODER = 12,   /* Enkoder (Pełny / Półkrok) */
     ATS_MENU_BOOTLOADER = 13,/* Tryb wgrywania (BOOT): ROM USB download mode */
     ATS_MENU_BACK = 14,      /* Powrót */
-    ATS_MENU_COUNT = 15
+    ATS_MENU_USB_NTP = 15,   /* Własny only: [✓] USB: NTP + WWW (USB-NCM 192.168.7.1) */
+    ATS_MENU_USB_AUDIO = 16, /* Własny only: [✓] USB: Radio (Audio UAC1 16 kHz) */
+    ATS_MENU_USB_NMEA = 17,  /* Własny only: [ ] USB: Czas (NMEA COM) */
+    ATS_MENU_COUNT = 18
 } ats_menu_item_t;
+
+/* Rows of MENU PROJEKTU without / with the Własny checkboxes. */
+#define ATS_MENU_ROWS_BASE       15u
+#define ATS_MENU_ROWS_CUSTOM     18u
 
 typedef enum {
     ATS_ECZAS_HTTP_WIFI = 0,     /* [ ] Serwer HTTP + Wi-Fi (edycja: klik, obrót, klik) */
@@ -133,11 +143,12 @@ typedef struct {
     bool menu_editing;
     bool eczas_editing;
     uint8_t usb_mode;        /* active eczas_usb_mode_t (NVS key "usb_mode", not in ats_mini_prefs_t) */
+    uint8_t usb_custom_mask; /* Własny USB_CUST_* mask (NVS key "custom_mask", default NTP + Radio) */
     int16_t edit_val;        /* draft value of the item being edited (shown, not applied) */
     uint16_t lw_freq_khz;    /* 153..279 kHz when mode == ATS_MODE_LW_TUNE */
     int16_t bfo_hz;          /* -200..+200 Hz in UI, default -11 Hz */
     uint8_t volume;          /* 0..63, default 45 */
-    bool speaker_on;         /* internal speaker amp (IO10); default true in AM, false in PCSK-225 */
+    bool speaker_on;         /* internal speaker amp (IO10); default false (it disturbs 225 kHz), opt-in in the menu */
     uint8_t backlight_pct;   /* 10..100%, default 80 */
     bool rotate_180;         /* false = 0°, true = 180° LCD rotation */
     bool enc_half_step;      /* false = full-step (±4), true = half-step (±2) */
@@ -354,6 +365,14 @@ void ats_ui_init(ats_ui_state_t *ui);
 uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta);
 uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev);
 uint32_t ats_ui_take_actions(ats_ui_state_t *ui);
+
+/* MENU PROJEKTU row model (15 rows, 18 while Tryb USB is Własny). An item
+ * that is not a row (hidden Własny checkbox) maps to the Tryb USB row. */
+uint8_t ats_menu_row_count(const ats_ui_state_t *ui);
+ats_menu_item_t ats_menu_row_item(const ats_ui_state_t *ui, uint8_t row);
+uint8_t ats_menu_item_row(const ats_ui_state_t *ui, ats_menu_item_t item);
+/* USB_CUST_* bit of an ATS_MENU_USB_* checkbox, 0 for every other item. */
+uint8_t ats_menu_usb_cust_bit(ats_menu_item_t item);
 uint16_t ats_ui_effective_freq_khz(const ats_ui_state_t *ui);
 /* Frequency the SI4732 is really tuned to: PCSK-225 mode without an active
  * SSB patch falls back to 225 kHz AM (never 224 kHz in AM). */

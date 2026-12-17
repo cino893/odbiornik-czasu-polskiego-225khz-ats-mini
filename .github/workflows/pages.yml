@@ -12,6 +12,7 @@ on:
       - 'ESP32/hardware/**/eczas_*_top.png'
       - 'ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png'
       - 'doc/images/**'
+      - 'tools/windows-ntp-usb.cmd'
       - 'ESP32/firmware/sdkconfig.defaults.ats_mini'
       - '.github/workflows/pages.yml'
   release:
@@ -77,7 +78,7 @@ jobs:
           SHORT_SHA: ${{ github.sha }}
         run: |
           rm -rf _site
-          mkdir -p _site/firmware _site/img _site/assets
+          mkdir -p _site/firmware _site/img _site/assets _site/tools
           cp -r site/* _site/
           cp ESP32/firmware/.pio/build/ats_mini_esp32s3/eczas-ats-mini-v4-merged.bin \
             _site/firmware/eczas-ats-mini-v4-merged.bin
@@ -92,6 +93,7 @@ jobs:
           cp doc/images/20261216_212651.jpg _site/img/20261216_212651.jpg
           cp doc/images/ats_mini_v4_pcb_back.jpg _site/img/ats_mini_v4_pcb_back.jpg
           cp doc/images/ats_mini_v4_1k_mod_pcb.jpg _site/img/ats_mini_v4_1k_mod_pcb.jpg
+          cp tools/windows-ntp-usb.cmd _site/tools/windows-ntp-usb.cmd
           rm -f _site/test_ats_sim.mjs
           touch _site/.nojekyll
 
@@ -149,13 +151,15 @@ jobs:
           for f in index.html app.js simulator.html simulator.css simulator.js ats_sim.js; do
             test -s "_site/$f" || { echo "missing _site/$f" >&2; exit 1; }
           done
-          for f in img/20261216_212651.jpg img/ats_mini_v4_pcb_back.jpg img/ats_mini_v4_1k_mod_pcb.jpg; do
+          for f in img/20261216_212651.jpg img/ats_mini_v4_pcb_back.jpg img/ats_mini_v4_1k_mod_pcb.jpg tools/windows-ntp-usb.cmd; do
             test -s "_site/$f" || { echo "missing _site/$f" >&2; exit 1; }
           done
           node --check _site/ats_sim.js
           node --check _site/simulator.js
           grep -q 'simulator.js' _site/simulator.html
           grep -q './simulator.html' _site/index.html
+          grep -q './tools/windows-ntp-usb.cmd' _site/index.html
+          grep -q $'\r' _site/tools/windows-ntp-usb.cmd || { echo 'windows-ntp-usb.cmd must have CRLF line endings' >&2; exit 1; }
           node --input-type=module -e "import('./_site/ats_sim.js').then((m) => { const f = m.renderFrameRgb565(m.createSimState(), m.createDefaultTelemetry()); if (f.length !== 320 * 170) process.exit(1); console.log('ats_sim.js renders', f.length, 'px'); })"
 
       - name: Setup Pages

@@ -714,6 +714,7 @@ static void handle_cfg_reset_locked(void)
     s_ui.dnr_on = keep_dnr;
     s_ui.usb_audio_on = keep_usb;
     s_ui.usb_mode = (uint8_t)usb_dev_mode();
+    s_ui.usb_custom_mask = usb_dev_custom_mask();
     __atomic_store_n(&s_enc_isr_half_step, s_ui.enc_half_step ? 1 : 0, __ATOMIC_RELAXED);
     s_prefs_dirty = false;
     s_ui_redraw_req = true;
@@ -1131,6 +1132,7 @@ static void ats_ui_task(void *arg)
         uint8_t ant_req = (uint8_t)ANT_REQ_NONE;
         uint16_t sweep_lo = 0u, sweep_hi = 0u, sweep_step = 0u, sweep_settle = 0u;
         int do_usb_mode = -1;
+        uint8_t do_usb_mask = USB_CUST_DEFAULT;
         uint8_t *commit_buf = NULL;
         size_t commit_len = 0u;
         uint32_t commit_crc = 0u;
@@ -1162,6 +1164,7 @@ static void ats_ui_task(void *arg)
             }
             if ((acts & (uint32_t)ATS_ACT_USB_MODE_APPLY) != 0u) {
                 do_usb_mode = (int)s_ui.usb_mode;
+                do_usb_mask = s_ui.usb_custom_mask;
             }
             if ((acts & (uint32_t)ATS_ACT_BOOTLOADER) != 0u) {
                 do_bootloader = true;
@@ -1186,6 +1189,7 @@ static void ats_ui_task(void *arg)
                     s_tel.usb_reboot = want;
                     if (rb == USB_DEV_REBOOT_MODE) {
                         s_ui.usb_mode = (uint8_t)usb_dev_pending_mode();
+                        s_ui.usb_custom_mask = usb_dev_pending_custom_mask();
                     }
                     s_ui_redraw_req = true;
                 }
@@ -1248,9 +1252,10 @@ static void ats_ui_task(void *arg)
                 (void)eczas_hal_diag_write_line(
                     "USB BOOTLOADER (LCD menu; ROM USB download mode, USB JTAG/serial 303A:1001)\n");
                 usb_dev_request_bootloader(USB_REBOOT_DELAY_MS);
-            } else if (usb_dev_request_mode((eczas_usb_mode_t)do_usb_mode, USB_REBOOT_DELAY_MS) == 0) {
-                snprintf(msg, sizeof(msg), "USB MODE %s (LCD menu; rebooting)\n",
-                         usb_mode_info((eczas_usb_mode_t)do_usb_mode)->cmd_name);
+            } else if (usb_dev_request_config((eczas_usb_mode_t)do_usb_mode, do_usb_mask,
+                                              USB_REBOOT_DELAY_MS) == 0) {
+                snprintf(msg, sizeof(msg), "USB MODE %s mask=%u (LCD menu; rebooting)\n",
+                         usb_mode_info((eczas_usb_mode_t)do_usb_mode)->cmd_name, (unsigned)do_usb_mask);
                 (void)eczas_hal_diag_write_line(msg);
             } else {
                 (void)eczas_hal_diag_write_line("ERR USB MODE nvs_write\n");
@@ -1428,6 +1433,7 @@ int ats_mini_board_start(void)
     s_ui.dnr_on = false;
     s_ui.usb_audio_on = false;
     s_ui.usb_mode = (uint8_t)usb_dev_mode();
+    s_ui.usb_custom_mask = usb_dev_custom_mask();
     __atomic_store_n(&s_radio_mode_atomic, (uint32_t)s_ui.mode, __ATOMIC_RELAXED);
 
     /* Power on rail + SI4732 first so LCD LDO is active before LCD init */

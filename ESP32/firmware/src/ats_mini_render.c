@@ -228,7 +228,7 @@ static void format_wifi_summary(char *out, size_t cap, const ats_ui_state_t *ui,
         snprintf(out, cap, "AP: %s  %s", ssid, ip);
     } else if (tel->wifi_state == ATS_WIFI_CONNECTING || ui->wifi_on) {
         snprintf(out, cap, "Wi-Fi: Łączenie / start serwera...");
-    } else if (usb_mode_info((eczas_usb_mode_t)ui->usb_mode)->has_ncm) {
+    } else if (usb_mode_resolve((eczas_usb_mode_t)ui->usb_mode, ui->usb_custom_mask)->has_ncm) {
         snprintf(out, cap, "USB NTP: %s", ECZAS_USB_NET_IP_STR);
     } else {
         snprintf(out, cap, "Serwer HTTP/Wi-Fi: WYŁ (Menu → włącz)");
@@ -241,7 +241,7 @@ static uint16_t net_color(const ats_ui_state_t *ui, const ats_ui_telemetry_t *te
         return COL_CYAN;
     }
     if (tel->wifi_state == ATS_WIFI_OFF && !ui->wifi_on &&
-        usb_mode_info((eczas_usb_mode_t)ui->usb_mode)->has_ncm) {
+        usb_mode_resolve((eczas_usb_mode_t)ui->usb_mode, ui->usb_custom_mask)->has_ncm) {
         return COL_GREEN;
     }
     return (tel->wifi_state == ATS_WIFI_CONNECTED) ? COL_GREEN :
@@ -274,7 +274,9 @@ static void render_header(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_
     if (ui->view == ATS_VIEW_MENU) {
         char idx_buf[16];
         draw_text(ctx, 8, 2, "MENU PROJEKTU", 2, COL_CYAN);
-        snprintf(idx_buf, sizeof(idx_buf), "%u/%u", (unsigned)(ui->menu_cursor + 1u), (unsigned)ATS_MENU_COUNT);
+        snprintf(idx_buf, sizeof(idx_buf), "%u/%u",
+                 (unsigned)(ats_menu_item_row(ui, (ats_menu_item_t)ui->menu_cursor) + 1u),
+                 (unsigned)ats_menu_row_count(ui));
         draw_text_right(ctx, 236, 7, idx_buf, 1, COL_MUTED);
         draw_battery_widget(ctx, tel);
         return;
@@ -430,12 +432,18 @@ static void render_radio_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
     draw_text(ctx, 169, 99, ui->dnr_on ? "DNR (USB): WŁ" : "DNR (USB): WYŁ", 1,
               ui->dnr_on ? COL_GREEN : COL_TEXT);
 
-    bool usb_ncm = usb_mode_info((eczas_usb_mode_t)ui->usb_mode)->has_ncm;
+    bool usb_ncm = usb_mode_resolve((eczas_usb_mode_t)ui->usb_mode, ui->usb_custom_mask)->has_ncm;
     fill_rect(ctx, 6, 114, 151, 26, COL_CARD);
     draw_rect_frame(ctx, 6, 114, 151, 26, usb_ncm ? COL_CYAN : COL_BORDER);
     draw_text(ctx, 12, 116, "Tryb USB", 1, COL_MUTED);
-    draw_text(ctx, 12, 128, usb_mode_label_pl((eczas_usb_mode_t)ui->usb_mode), 1,
-              usb_ncm ? COL_CYAN : COL_TEXT);
+    if (usb_mode_sanitize((int)ui->usb_mode) == USB_MODE_CUSTOM) {
+        char funcs[24];
+        (void)usb_custom_format(funcs, sizeof(funcs), usb_custom_sanitize((int)ui->usb_custom_mask));
+        snprintf(line, sizeof(line), "%s: %s", usb_mode_label_pl(USB_MODE_CUSTOM), funcs);
+    } else {
+        snprintf(line, sizeof(line), "%s", usb_mode_label_pl((eczas_usb_mode_t)ui->usb_mode));
+    }
+    draw_text(ctx, 12, 128, line, 1, usb_ncm ? COL_CYAN : COL_TEXT);
 
     bool sync_win = tel->wifi_sync_window;
     bool srv_on = !sync_win && (tel->wifi_state == ATS_WIFI_CONNECTED || tel->wifi_state == ATS_WIFI_AP);
@@ -716,15 +724,17 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
 {
     char val_buf[32];
 
+    int rows = (int)ats_menu_row_count(ui);
     for (int slot = 0; slot < ATS_MENU_VISIBLE_ROWS; ++slot) {
         int idx = (int)ui->menu_scroll + slot;
-        if (idx >= ATS_MENU_COUNT) {
+        if (idx >= rows) {
             break;
         }
         int ry = 26 + slot * 23;
-        bool sel = (idx == (int)ui->menu_cursor);
+        ats_menu_item_t item = ats_menu_row_item(ui, (uint8_t)idx);
+        bool sel = ((int)item == (int)ui->menu_cursor);
         bool editing = sel && ui->menu_editing;
-        ats_menu_item_t item = (ats_menu_item_t)idx;
+        uint8_t cust_bit = ats_menu_usb_cust_bit(item);
 
         fill_rect(ctx, 4, ry, 306, 21, sel ? COL_CARD_HI : COL_CARD);
         if (sel) {
@@ -732,9 +742,11 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
             draw_rect_frame(ctx, 4, ry, 306, 21, editing ? COL_AMBER : COL_CYAN);
         }
 
-        bool is_chk = (item == ATS_MENU_WIFI || item == ATS_MENU_DNR || item == ATS_MENU_SPEAKER);
+        bool is_chk = (item == ATS_MENU_WIFI || item == ATS_MENU_DNR || item == ATS_MENU_SPEAKER ||
+                       cust_bit != 0u);
         if (is_chk) {
             bool checked = editing                  ? (ui->edit_val != 0) :
+                           (cust_bit != 0u)         ? ((usb_custom_sanitize((int)ui->usb_custom_mask) & cust_bit) != 0u) :
                            (item == ATS_MENU_WIFI)  ? ui->wifi_on :
                            (item == ATS_MENU_DNR)   ? ui->dnr_on :
                                                       ui->speaker_on;
@@ -801,13 +813,14 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
         }
     }
 
-    draw_scrollbar(ctx, 26, 113, ui->menu_scroll, ATS_MENU_VISIBLE_ROWS, ATS_MENU_COUNT);
+    draw_scrollbar(ctx, 26, 113, ui->menu_scroll, ATS_MENU_VISIBLE_ROWS, (uint8_t)rows);
 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
     if (ui->menu_editing) {
-        draw_text(ctx, 8, 152, (ui->menu_cursor == (uint8_t)ATS_MENU_USB_MODE) ? EDIT_HINT_USB : EDIT_HINT,
-                  1, COL_AMBER);
+        bool usb_row = (ui->menu_cursor == (uint8_t)ATS_MENU_USB_MODE) ||
+                       ats_menu_usb_cust_bit((ats_menu_item_t)ui->menu_cursor) != 0u;
+        draw_text(ctx, 8, 152, usb_row ? EDIT_HINT_USB : EDIT_HINT, 1, COL_AMBER);
     } else if (ui->menu_cursor == (uint8_t)ATS_MENU_ANT_TUNE) {
         render_ant_tune_footer(ctx, ui, tel);
     } else if (ui->wifi_on || tel->wifi_state != ATS_WIFI_OFF) {
@@ -837,7 +850,7 @@ static void render_usb_reboot_overlay(strip_ctx_t *ctx, const ats_ui_state_t *ui
         draw_text_centered(ctx, ATS_LCD_W / 2, 94, "port: USB JTAG/serial (303A:1001)", 1, COL_MUTED);
         draw_text_centered(ctx, ATS_LCD_W / 2, 110, "Wyjście: wyłącz i włącz zasilanie", 1, COL_MUTED);
     } else {
-        const eczas_usb_mode_info_t *mi = usb_mode_info((eczas_usb_mode_t)ui->usb_mode);
+        const eczas_usb_mode_info_t *mi = usb_mode_resolve((eczas_usb_mode_t)ui->usb_mode, ui->usb_custom_mask);
         draw_text_centered(ctx, ATS_LCD_W / 2, 52, "ZMIANA TRYBU USB", 2, col);
         snprintf(line, sizeof(line), "Restart → %s", mi->label_pl);
         draw_text_centered(ctx, ATS_LCD_W / 2, 80, line, 1, COL_TEXT);
