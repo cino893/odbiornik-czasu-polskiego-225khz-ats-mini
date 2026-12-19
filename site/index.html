@@ -68,9 +68,11 @@
           rel="noopener"
           data-i18n="nav_releases"
         >Wydania</a>
-        <button id="lang-toggle" class="btn btn-outline btn-sm lang-btn" type="button" aria-label="Zmień język / Switch language">
-          PL / EN
-        </button>
+        <div id="lang-switch" class="lang-switch" role="group" aria-label="Język / Language / 语言">
+          <button class="lang-opt active" type="button" data-lang="pl" lang="pl" aria-pressed="true" title="Polski">PL</button>
+          <button class="lang-opt" type="button" data-lang="en" lang="en" aria-pressed="false" title="English">EN</button>
+          <button class="lang-opt" type="button" data-lang="zh" lang="zh-CN" aria-pressed="false" title="简体中文">中文</button>
+        </div>
       </div>
     </div>
   </header>
@@ -294,6 +296,22 @@
               <li data-i18n="first_s3"><strong>Auto-strojenie anteny:</strong> przytrzymaj pokrętło, żeby otworzyć <strong><code>Menu Projektu</code></strong> → wybierz <strong><code>Auto-strojenie ant.</code></strong> → kliknij raz. Układ <code>SI4732</code> przeskanuje rezonans anteny i dobierze najlepsze strojenie (<code>ANTCAP</code>; dla cewki DCF77 zwykle wygrywa <code>AUTO</code>).</li>
               <li data-i18n="first_s4"><strong>Zegar:</strong> wróć na ekran <strong><code>Zegar Atomowy</code></strong> (krótkie kliknięcie przełącza ekrany robocze, w tym <code>Strojenie Anteny</code>). Patrz na <strong><code>CNR</code></strong> z dekodera — dobry odbiór to <code>+12…+20 dB</code>. <code>SNR</code> samego układu <code>SI4732</code> w trybie SSB naturalnie pokazuje <code>0–2 dB</code> nawet przy bardzo czystym sygnale i nie oznacza źle dostrojonej anteny. Po kilkudziesięciu sekundach status zmieni się na zielone <strong><code>SYNCHR.</code></strong> z dokładnym czasem urzędowym.</li>
               <li data-i18n="first_s5"><strong>Komputer:</strong> podłącz kabel USB (z transmisją danych). W trybie <strong><code>Zegar NTP</code></strong> (włącza się sam po wgraniu patcha SSB) radio pojawi się w Windows 10/11 bez sterowników jako karta sieciowa <code>192.168.7.1</code>: panel <code>http://192.168.7.1/</code> i serwer NTP Stratum 1 dla zegara Windows (<code>w32time</code>).</li>
+            </ol>
+          </div>
+        </details>
+        <details id="ats-antenna-tips" class="disclosure">
+          <summary>
+            <span class="disc-icon" aria-hidden="true">📡</span>
+            <span class="disc-title" data-i18n="ant_tips_title">Jak jeszcze bardziej poprawić zasięg i odbiór anteny 225 kHz?</span>
+            <span class="disc-tag" data-i18n="ant_tips_tag">5 wskazówek</span>
+          </summary>
+          <div class="disclosure-body">
+            <ol class="first-steps">
+              <li data-i18n="ant_tips_1"><strong>Dłuższy i grubszy pręt ferrytowy</strong> — np. <code>Ø 10 × 140–200 mm</code> zamiast krótkiego pręcika z zegarka DCF77. Większa powierzchnia zbiorcza dla fali długiej 225 kHz daje wyraźnie silniejszy sygnał.</li>
+              <li data-i18n="ant_tips_2"><strong>Porządny drut miedziany</strong> — drut nawojowy w emalii <code>0,2–0,3 mm</code> lub lica w.cz. oraz krótki miedziany przewód do wtyku SMA. Mniejsza rezystancja uzwojenia podnosi dobroć <em>Q</em> obwodu rezonansowego i wzmacnia odbiór.</li>
+              <li data-i18n="ant_tips_3"><strong>Odsunięcie od źródeł zakłóceń</strong> — laptop, kabel USB, monitor, zasilacze impulsowe. Najlepiej praca na baterii albo krótki przewód ekranowany.</li>
+              <li data-i18n="ant_tips_4"><strong>Ustawienie prostopadle (bokiem) do Solca Kujawskiego</strong> — wtedy pręt zbiera najwięcej pola nadajnika.</li>
+              <li data-i18n="ant_tips_5"><strong>Kondensator zwykle zbędny</strong> — z pomiarów: gdy <code>Auto-strojenie ant.</code> trafia w środek skali <code>ANTCAP</code> (ok. <code>2900/6143</code> dla cewki DCF77), obwód jest już w rezonansie i nie trzeba dokładać zewnętrznego kondensatora.</li>
             </ol>
           </div>
         </details>

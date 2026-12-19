@@ -483,7 +483,7 @@ test('Web Flasher & Monitor expose the USB mode selector, BOOT button and simpli
   assert.ok(!/fetch\([^)]*patch/i.test(app), 'never downloads a patch blob');
 });
 
-test('every data-i18n / data-i18n-attr key in index.html exists in both PL and EN', () => {
+test('every data-i18n / data-i18n-attr key in index.html exists in PL, EN and ZH (full key parity)', () => {
   const html = fs.readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
   const app = fs.readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
   const start = app.indexOf('const I18N = {');
@@ -494,9 +494,55 @@ test('every data-i18n / data-i18n-attr key in index.html exists in both PL and E
     ...[...html.matchAll(/data-i18n-attr="([^"]+)"/g)].flatMap((m) => m[1].split(';').map((p) => p.split(':')[1].trim())),
   ];
   assert.ok(keys.length > 100);
+  assert.deepEqual(Object.keys(I18N).sort(), ['en', 'pl', 'zh']);
   for (const key of keys) {
-    assert.ok(key in I18N.pl, `${key} missing in I18N.pl`);
-    assert.ok(key in I18N.en, `${key} missing in I18N.en`);
+    for (const lang of ['pl', 'en', 'zh']) {
+      assert.ok(key in I18N[lang], `${key} missing in I18N.${lang}`);
+    }
+  }
+  // Dynamic UI texts (t('...') in app.js) must exist too
+  for (const m of app.matchAll(/\bt\('([a-z0-9_]+)'\)/g)) {
+    for (const lang of ['pl', 'en', 'zh']) assert.ok(m[1] in I18N[lang], `t('${m[1]}') missing in I18N.${lang}`);
   }
   assert.deepEqual(Object.keys(I18N.en).sort(), Object.keys(I18N.pl).sort(), 'PL/EN key parity');
+  assert.deepEqual(Object.keys(I18N.zh).sort(), Object.keys(I18N.pl).sort(), 'PL/ZH key parity');
+  for (const [key, val] of Object.entries(I18N.zh)) {
+    assert.ok(typeof val === 'string' && val.trim().length > 0, `I18N.zh.${key} is empty`);
+    // Placeholders like {len} / {mode} must survive the translation
+    const ph = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    assert.deepEqual(ph(val), ph(I18N.pl[key]), `placeholders of ${key} (zh vs pl)`);
+  }
+  // Language switch PL | EN | 中文 + antenna tips disclosure on the flasher page
+  for (const lang of ['pl', 'en', 'zh']) assert.match(html, new RegExp(`id="lang-switch"[\\s\\S]*?data-lang="${lang}"`));
+  assert.match(html, /<details id="ats-antenna-tips" class="disclosure">/);
+});
+
+test('simulator.html i18n keys exist in PL, EN and ZH and both pages carry the PL | EN | 中文 switch', async () => {
+  const html = fs.readFileSync(new URL('../site/simulator.html', import.meta.url), 'utf8');
+  const { SIM_I18N } = await import('../site/simulator_i18n.js');
+  const keys = [
+    ...[...html.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]),
+    ...[...html.matchAll(/data-i18n-attr="([^"]+)"/g)].flatMap((m) => m[1].split(';').map((p) => p.split(':')[1].trim())),
+  ];
+  assert.ok(keys.length > 50);
+  for (const key of keys) {
+    for (const lang of ['pl', 'en', 'zh']) assert.ok(key in SIM_I18N[lang], `${key} missing in SIM_I18N.${lang}`);
+  }
+  assert.deepEqual(Object.keys(SIM_I18N.en).sort(), Object.keys(SIM_I18N.pl).sort(), 'simulator PL/EN parity');
+  assert.deepEqual(Object.keys(SIM_I18N.zh).sort(), Object.keys(SIM_I18N.pl).sort(), 'simulator PL/ZH parity');
+  for (const lang of ['pl', 'en', 'zh']) assert.match(html, new RegExp(`id="lang-switch"[\\s\\S]*?data-lang="${lang}"`));
+});
+
+test('default language: saved choice, otherwise zh* → zh, pl* → pl, anything else → en', async () => {
+  const { detectLang, HTML_LANG } = await import('../site/lang.js');
+  const store = (v) => ({ getItem: () => v });
+  const nav = (...languages) => ({ languages, language: languages[0] });
+  assert.equal(detectLang(store('zh'), nav('pl-PL')), 'zh');
+  assert.equal(detectLang(store('en'), nav('zh-CN')), 'en');
+  assert.equal(detectLang(store(null), nav('zh-TW', 'en')), 'zh');
+  assert.equal(detectLang(store(null), nav('pl-PL', 'en')), 'pl');
+  assert.equal(detectLang(store(null), nav('de-DE', 'pl')), 'en');
+  assert.equal(detectLang(store('xx'), nav('fr')), 'en');
+  assert.equal(detectLang({ getItem: () => { throw new Error('private mode'); } }, nav('zh')), 'zh');
+  assert.deepEqual(HTML_LANG, { pl: 'pl', en: 'en', zh: 'zh-CN' });
 });

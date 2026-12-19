@@ -130,6 +130,17 @@ Dołączona do radia teleskopowa antena VHF/FM ma słabą skuteczność na falac
 - Podłącz końcówki obwodu równoległego do wtyku **SMA Male** i wkręć w gniazdo antenowe ATS-Mini V4.
 - **Ustawienie:** połóż pręt ferrytowy **prostopadle** (bokiem) do kierunku na **Solec Kujawski** i z dala od zasilaczy impulsowych / monitora.
 
+<details>
+<summary><b>📡 Jak jeszcze bardziej poprawić zasięg i odbiór anteny 225 kHz?</b></summary>
+
+1. **Dłuższy i grubszy pręt ferrytowy** — np. `Ø 10 × 140–200 mm` zamiast krótkiego pręcika z zegarka DCF77. Większa powierzchnia zbiorcza dla fali długiej 225 kHz daje wyraźnie silniejszy sygnał.
+2. **Porządny drut miedziany** — drut nawojowy w emalii `0,2–0,3 mm` lub lica w.cz. oraz krótki miedziany przewód do wtyku SMA. Mniejsza rezystancja uzwojenia podnosi dobroć $Q$ obwodu rezonansowego i wzmacnia odbiór.
+3. **Odsunięcie od źródeł zakłóceń** — laptop, kabel USB, monitor, zasilacze impulsowe. Najlepiej praca na baterii albo krótki przewód ekranowany.
+4. **Ustawienie prostopadle (bokiem) do Solca Kujawskiego** — wtedy pręt zbiera najwięcej pola nadajnika.
+5. **Kondensator zwykle zbędny** — z pomiarów: gdy `Auto-strojenie ant.` trafia w środek skali `ANTCAP` (ok. `2900/6143` dla cewki DCF77), obwód jest już w rezonansie i nie trzeba dokładać zewnętrznego kondensatora `C_TUNE`. Dobieraj go dopiero wtedy, gdy skan kończy się na krańcu skali (`1` lub `6143`).
+
+</details>
+
 ---
 
 ## 4b. Ograniczenia sprzętowe ATS-Mini V4 (uczciwe podsumowanie)
@@ -246,7 +257,7 @@ Usunięcie patcha: przycisk **„Usuń patch z NVS”** lub komenda `PATCH CLEAR
 
 - **Skrypt na dwuklik:** [`tools/windows-ntp-usb.cmd`](../tools/windows-ntp-usb.cmd) (do pobrania też ze strony: [`/tools/windows-ntp-usb.cmd`](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/tools/windows-ntp-usb.cmd)) sam poprosi o uprawnienia Administratora (okno UAC) i pokaże menu: `[1]` ustaw zegar Windows na ATS-Mini V4 i zsynchronizuj teraz, `[2]` sprawdź połączenie i różnicę czasu (`ping` + `w32tm /stripchart`), `[3]` otwórz panel WWW, `[4]` przywróć `time.windows.com`, `[0]` zakończ. Z wiersza poleceń: `windows-ntp-usb.cmd set|check|panel|reset`.
 - **Bez skryptu (same kliknięcia):** *Panel sterowania → Zegar i region → Data i godzina* (`timedate.cpl`) → zakładka **„Czas z Internetu”** → **„Zmień ustawienia…”** → wpisz `192.168.7.1` → **„Aktualizuj teraz”** → **OK**.
-- **Dla zaawansowanych (CMD jako administrator):** `w32tm /config /manualpeerlist:"192.168.7.1,0x8" /syncfromflags:manual /reliable:yes /update`, `w32tm /resync /force`, test `w32tm /stripchart /computer:192.168.7.1 /dataonly /samples:3`; powrót: `w32tm /config /manualpeerlist:"time.windows.com,0x9" /syncfromflags:manual /reliable:no /update`. **Linux:** `server 192.168.7.1 iburst` w `chrony.conf`.
+- **Dla zaawansowanych (CMD jako administrator):** `w32tm /config /manualpeerlist:"192.168.7.1,0x8" /syncfromflags:manual /reliable:yes /update`, `w32tm /resync /force`, test `w32tm /stripchart /computer:192.168.7.1 /dataonly /samples:3`; powrót: `w32tm /config /manualpeerlist:"time.windows.com,0x9" /syncfromflags:manual /reliable:no /update`. **Linux (`chrony`, jeszcze nie testowane na sprzęcie — podobnie jak macOS):** `echo 'server 192.168.7.1 iburst' | sudo tee /etc/chrony/conf.d/eczas.conf && sudo systemctl restart chrony && chronyc sources -v`.
 - **Bez przejęcia internetu:** DHCP radia (`192.168.7.2…9/24`) nie wysyła bramy (router) ani DNS — komputer nie dostaje trasy domyślnej przez radio.
 - **Wi-Fi WYŁ:** USB-NCM nie włącza radia Wi-Fi, więc `ADC2`/`IO11` odbiera 225 kHz bez przerw (`ovf=0`). Po `WIFI ON` (menu LCD lub `POST /api/wifi?on=1`) działają oba interfejsy; `WIFI OFF` nie zatrzymuje serwera USB. Wolna sterta (sprzęt, v3.1): ~60 KB przy USB-NCM + Wi-Fi WYŁ (~58 KB w `Własny` NTP + Radio); przy USB-NCM + SoftAP v3.0 miało ~26 KB, a v3.1 dokłada ~1,5 KB statycznych buforów UAC1 (pierścień audio 8 KB powstaje dopiero po otwarciu mikrofonu, a przy Wi-Fi WŁ `ADC2` i tak jest wstrzymane).
 - **Panel / API:** `GET /api/status` (`fix`, `stratum`, `ntp`, `cnr_db`, `rssi_dbuv`, `adc_ovf`, `heap_free`, `usb_ip`, `usb_custom_mask`, `usb_funcs`, `radio`…), `GET /api/usb`, `POST /api/usb?mode=monitor|ntp|custom|boot[&mask=…]`, `POST /api/wifi?on=0|1`, `POST /api/radio?mode=eczas|am` (tryb odbiornika `PCSK-225` / `Jedynka AM`). Panel ma przyciski `Monitor` / `Zegar NTP` / `Własny` z checkboxami funkcji, `BOOTLOADER`, `Wi-Fi` i `PCSK-225` / `Jedynka AM`.

@@ -57,6 +57,7 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 - `BOOTLOADER`, 1200 baud (spadek DTR przy 1200), w trybie `MONITOR` także sekwencja esptool (DTR=0/RTS=1 → DTR=1/RTS=0 w < 1 s), `POST /api/usb?mode=boot` i `Tryb wgrywania (BOOT)` w menu ATS-Mini → ROM USB download (`303A:1001`).
 
 - Awaryjnie: pokrętło ATS-Mini wciśnięte przy włączaniu lub `BOOT` (`GPIO0`) na XIAO trzymany 3 s w trakcie pracy → `MONITOR`.
+- **XIAO ESP32-S3:** w trybie `Zegar NTP` też jest USB-NCM `192.168.7.1`, a fizyczny `UART1` (`D6`/`D7`) dalej wysyła NMEA + 1PPS.
 
 ### Komendy sterujące przez USB (port CDC-ACM TinyUSB)
 

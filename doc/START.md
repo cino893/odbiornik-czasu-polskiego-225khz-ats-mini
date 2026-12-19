@@ -66,6 +66,9 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
 
 Poniższy poradnik krok po kroku opisuje budowę dedykowanego stacjonarnego **odbiornika atomowego czasu urzędowego PCSK-225 (z wyjściem 1PPS i NMEA) i Polskiego Radia Program I (Jedynka, 225 kHz, Solec Kujawski)** opartego o **Seeed Studio XIAO ESP32-S3** i dwie gotowe płytki **Rev 2.2** (`HEAD` + `MAIN`).
 
+> [!WARNING]
+> **Wariant teoretyczny — jeszcze nietestowany fizycznie.** Schematy, PCB, Gerbery, pakiety JLCPCB i firmware `seeed_xiao_esp32s3` istnieją w repozytorium i przechodzą CI (ERC/DRC, testy hosta, kompilacja), ale płytki Rev 2.2 nie zostały jeszcze zmontowane ani sprawdzone na prawdziwym sprzęcie. Sprawdzona ścieżka to **ATS-Mini V4** (Część I).
+
 > **Zero lutowania SMD i zero instalowania programów na komputerze.**
 > Płytki zamawiasz gotowe (zmontowane fabrycznie w JLCPCB), w domu wykonujesz tylko **4 proste połączenia**, a oprogramowanie wgrywasz **1 kliknięciem** w przeglądarce Chrome lub Edge (wybierając w Web Flasherze kartę **Seeed Studio XIAO ESP32-S3**)!
 

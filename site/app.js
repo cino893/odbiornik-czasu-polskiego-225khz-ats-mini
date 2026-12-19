@@ -8,6 +8,7 @@ import {
   buildUsbAudioToggleCommands,
 } from './parser.js';
 import { createAudioMonitor } from './audio_denoiser.js';
+import { detectLang, bindLangSwitch, HTML_LANG, DATE_LOCALE } from './lang.js';
 
 const BOARDS = {
   'ats-mini': {
@@ -300,6 +301,20 @@ const I18N = {
     a_led_d4: 'D4 (GPIO6) — impuls sekundowy 1PPS (100 ms)',
     a_log_filter: 'Filtr logów',
     a_docs: 'Dokumentacja',
+    page_title: 'PCSK-225 (225 kHz) — Wgrywanie firmware i monitor zegara (ATS-Mini V4 & XIAO ESP32-S3)',
+    ant_tips_title: 'Jak jeszcze bardziej poprawić zasięg i odbiór anteny 225 kHz?',
+    ant_tips_tag: '5 wskazówek',
+    ant_tips_1: '<strong>Dłuższy i grubszy pręt ferrytowy</strong> — np. <code>Ø 10 × 140–200 mm</code> zamiast krótkiego pręcika z zegarka DCF77. Większa powierzchnia zbiorcza dla fali długiej 225 kHz daje wyraźnie silniejszy sygnał.',
+    ant_tips_2: '<strong>Porządny drut miedziany</strong> — drut nawojowy w emalii <code>0,2–0,3 mm</code> lub lica w.cz. oraz krótki miedziany przewód do wtyku SMA. Mniejsza rezystancja uzwojenia podnosi dobroć <em>Q</em> obwodu rezonansowego i wzmacnia odbiór.',
+    ant_tips_3: '<strong>Odsunięcie od źródeł zakłóceń</strong> — laptop, kabel USB, monitor, zasilacze impulsowe. Najlepiej praca na baterii albo krótki przewód ekranowany.',
+    ant_tips_4: '<strong>Ustawienie prostopadle (bokiem) do Solca Kujawskiego</strong> — wtedy pręt zbiera najwięcej pola nadajnika.',
+    ant_tips_5: '<strong>Kondensator zwykle zbędny</strong> — z pomiarów: gdy <code>Auto-strojenie ant.</code> trafia w środek skali <code>ANTCAP</code> (ok. <code>2900/6143</code> dla cewki DCF77), obwód jest już w rezonansie i nie trzeba dokładać zewnętrznego kondensatora.',
+    frame_counter: 'OK: {ok} • RS: {rs} • Błędy: {bad}',
+    ats_adc_listen: 'NASŁUCH CZASU {pct}% (Wi-Fi za {rem})',
+    ats_adc_paused: 'Wi-Fi WŁ (ADC2 wstrz.)',
+    wifi_st_listen: 'NASŁUCH CZASU (xx:57)',
+    err_prefix: 'Błąd',
+    clock_flag_tzc: 'TZC (zmiana czasu)',
   },
   en: {
     nav_flash: '⚡ Flash',
@@ -576,13 +591,317 @@ const I18N = {
     a_led_d4: 'D4 (GPIO6) — 1PPS second pulse (100 ms)',
     a_log_filter: 'Log filter',
     a_docs: 'Documentation',
+    page_title: 'PCSK-225 (225 kHz) — Firmware flasher & clock monitor (ATS-Mini V4 & XIAO ESP32-S3)',
+    ant_tips_title: 'How to boost 225 kHz antenna reception?',
+    ant_tips_tag: '5 tips',
+    ant_tips_1: '<strong>A longer, thicker ferrite rod</strong> — e.g. <code>Ø 10 × 140–200 mm</code> instead of the short rod from a DCF77 clock. A larger collecting area for the 225 kHz long wave gives a clearly stronger signal.',
+    ant_tips_2: '<strong>Good copper wire</strong> — <code>0.2–0.3 mm</code> enamelled winding wire or RF litz wire, plus a short copper lead to the SMA plug. Lower winding resistance raises the <em>Q</em> factor of the resonant circuit and strengthens reception.',
+    ant_tips_3: '<strong>Keep away from noise sources</strong> — laptop, USB cable, monitor, switching power supplies. Running on battery or using a short shielded cable works best.',
+    ant_tips_4: '<strong>Broadside (sideways) to Solec Kujawski</strong> — that is where the rod picks up the most of the transmitter field.',
+    ant_tips_5: '<strong>Usually no capacitor needed</strong> — measured: when <code>Auto-strojenie ant.</code> lands mid-scale on <code>ANTCAP</code> (about <code>2900/6143</code> with a DCF77 coil), the circuit is already resonant and no external capacitor is needed.',
+    frame_counter: 'OK: {ok} • RS: {rs} • Err: {bad}',
+    ats_adc_listen: 'TIME LISTEN {pct}% (Wi-Fi in {rem})',
+    ats_adc_paused: 'Wi-Fi ON (ADC2 paused)',
+    wifi_st_listen: 'TIME LISTEN (xx:57)',
+    err_prefix: 'Error',
+    clock_flag_tzc: 'TZC (DST change)',
+  },
+  zh: {
+    nav_flash: '⚡ 烧录',
+    nav_monitor: '📡 USB 监视器',
+    nav_simulator: '🖥️ 模拟器',
+    nav_quickstart: '10 分钟上手',
+    nav_releases: '版本发布',
+    board_recommended: '推荐',
+    board_diy: 'DIY',
+    board_ats_desc: '现成收音机 + 1 根线',
+    board_xiao_desc: '自制 HEAD + MAIN 电路板',
+    flash_eyebrow: '免安装 • Chrome / Edge / Opera',
+    flash_title: '一键打造 PCSK‑225 原子钟',
+    hero_lead_ats: '把 ATS-Mini V4 口袋收音机变成由 Solec Kujawski 发射的 PCSK-225（225 kHz）授时信号校准的时钟——Jedynka AM 广播开箱即听。',
+    hero_lead_xiao: '为固定式 XIAO ESP32-S3 接收机烧录 PCSK-225（225 kHz）授时固件——带 1PPS、NMEA 输出和 4 个状态指示灯。',
+    flash_step1_ats: '连接 <strong>ATS-Mini V4</strong> 并烧录固件',
+    flash_step1_xiao: '用 USB-C 连接 <strong>XIAO</strong>',
+    flash_step2_ats: '在下方上传 <strong>SSB 补丁</strong>（必需！）',
+    flash_step2_xiao: '选择 <code>USB JTAG/serial</code> 端口',
+    flash_step3_ats: '<strong>完成</strong>——PCSK-225 时钟开始工作',
+    flash_step3_xiao: '<strong>完成</strong>——打开 USB 监视器',
+    flash_btn: '烧录固件（一键）',
+    flash_unsupported: '您的浏览器不支持 Web Serial（请使用 Chrome、Edge、Opera 或 Brave，或使用下方的命令行脚本）。',
+    flash_not_allowed: '浏览器烧录需要 HTTPS 连接（或 localhost）。',
+    flash_dl_bin: '↓ 下载 .bin',
+    flash_ats_guide: '分步指南',
+    flash_simulator: '🖥️ 屏幕模拟器',
+    show_ats_caption: '真实固件界面——实时渲染',
+    show_ats_f1: '320×170 波兰语屏幕',
+    show_ats_f2: 'Jedynka AM + PCSK-225',
+    show_ats_f3: ':57 自动对时',
+    show_ats_sim: '打开 320×170 模拟器 →',
+    show_ats_wiring: '焊接示意图',
+    show_xiao_caption: '固定式 HEAD + MAIN 接收机（Rev 2.2）',
+    show_xiao_f1: '1PPS + NMEA UART',
+    show_xiao_f2: '4 个状态 LED',
+    show_xiao_docs: '组装与生产文件 ↓',
+    ats_prev_title: 'ATS-Mini V4 硬件改装（⭐ 方案 B：1 个 1 kΩ 电阻接到第 19 脚 = IO11）',
+    disc_tag_15min: '约 15 分钟',
+    ats_prev_desc: '波兰广播电台 Jedynka 225 kHz AM 无需焊接即可收听。若要在 ESP32-S3 中解码 PCSK-225 原子钟时间，请焊接 <strong>⭐ 推荐方案 B</strong>（已在实体 ATS-Mini V4 上验证）：<strong>SI4732 第 1 脚（LOUT）</strong> → 仅 1 个 <strong>1 kΩ</strong> 电阻 → <strong>ESP32-S3 第 19 脚 = IO11</strong>（ESP32-S3-WROOM-1 底边从左数第 5 个焊盘）。可选备选方案：方案 A，从 3.5 mm 耳机插孔取信号（焊盘大，3 个无源元件）。点击图片可查看高清全图。',
+    spk_warn: '🔇 <strong>接收 PCSK-225 授时信号时请保持 <code>Głośnik wewnętrzny: WYŁ</code>（内置扬声器：关闭）</strong>（v3.1 起为默认设置；USB 命令 <code>SPK OFF</code>）。内置扬声器功放会严重干扰 225 kHz 接收；扬声器关闭时，固件会在 <code>IO11</code> 上保持最佳电平 <code>RX_VOLUME = 58/63</code>。如需用扬声器收听 Jedynka，请在菜单中将 <code>Głośnik wewnętrzny</code> 设为 <code>WŁ</code>（开启）。',
+    first_title: '组装后首次启动（分步说明）',
+    first_tag: '5 步',
+    first_s1: '<strong>天线：</strong>将 225 kHz 磁棒天线（例如 DCF77 电波钟的线圈）拧到 SMA 接口上，让磁棒<strong>侧面朝向（垂直于）Solec Kujawski 方向</strong>，并远离显示器和开关电源。',
+    first_s2: '<strong>用侧面拨动开关打开收音机</strong>，并确认 <strong><code>Głośnik wewnętrzny</code>（内置扬声器）为 <code>WYŁ</code>（关闭）</strong>——这是默认设置；内置扬声器功放会干扰 225 kHz 长波接收。',
+    first_s3: '<strong>天线自动调谐：</strong>长按旋钮打开 <strong><code>Menu Projektu</code></strong>（项目菜单）→ 选择 <strong><code>Auto-strojenie ant.</code></strong>（天线自动调谐）→ 单击一次。<code>SI4732</code> 会扫描天线谐振点并选出最佳调谐（<code>ANTCAP</code>；使用 DCF77 线圈时通常 <code>AUTO</code> 最佳）。',
+    first_s4: '<strong>时钟：</strong>回到 <strong><code>Zegar Atomowy</code></strong>（原子钟）界面（短按可在各工作界面间切换，包括 <code>Strojenie Anteny</code> 天线调谐界面）。关注解码器的 <strong><code>CNR</code></strong>——良好接收为 <code>+12…+20 dB</code>。<code>SI4732</code> 芯片自身的 <code>SNR</code> 在 SSB 模式下即使信号非常干净也只显示 <code>0–2 dB</code>，这并不代表天线没调好。几十秒后状态将变为绿色 <strong><code>SYNCHR.</code></strong>（已同步），并显示精确的官方时间。',
+    first_s5: '<strong>电脑：</strong>插入 USB 数据线。在 <strong><code>Zegar NTP</code></strong>（NTP 时钟）模式下（上传 SSB 补丁后自动启用），收音机在 Windows 10/11 中免驱显示为网卡 <code>192.168.7.1</code>：网页面板 <code>http://192.168.7.1/</code>，以及供 Windows 时钟（<code>w32time</code>）使用的 NTP Stratum 1 服务器。',
+    wintime_title: '用收音机校准 Windows 时钟（<code>192.168.7.1</code>）',
+    wintime_tag: '2 分钟',
+    wintime_script: '<strong>双击脚本：</strong>下载 <code>windows-ntp-usb.cmd</code> 并双击运行。它会自动请求管理员权限（UAC 窗口）并显示简单菜单：<code>[1]</code> 将 Windows 时钟设为 ATS-Mini V4 并立即同步，<code>[2]</code> 检查连接和时间偏差（<code>ping</code> + <code>w32tm /stripchart</code>），<code>[3]</code> 打开网页面板，<code>[4]</code> 恢复 <code>time.windows.com</code>，<code>[0]</code> 退出。命令行用法：<code>windows-ntp-usb.cmd set|check|panel|reset</code>。',
+    wintime_dl: '⬇️ 下载 windows-ntp-usb.cmd',
+    wintime_click: '<strong>不用脚本（只需点击）：</strong>控制面板 → 时钟和区域 → 日期和时间（<code>timedate.cpl</code>）→「Internet 时间」选项卡 →「更改设置…」→ 输入 <code>192.168.7.1</code> →「立即更新」→ 确定。',
+    wintime_cmd: '<strong>高级用法（以管理员身份运行 CMD）：</strong><code>w32tm /config /manualpeerlist:"192.168.7.1,0x8" /syncfromflags:manual /reliable:yes /update</code>，<code>w32tm /resync /force</code>，测试 <code>w32tm /stripchart /computer:192.168.7.1 /dataonly /samples:3</code>；恢复：<code>w32tm /config /manualpeerlist:"time.windows.com,0x9" /syncfromflags:manual /reliable:no /update</code>。',
+    ats_open_hd: '打开高清示意图（PNG）',
+    ats_open_pdf: 'KiCad 10 原理图（PDF，0/0 ERC）',
+    hw_diy_title: '组装 XIAO ESP32-S3 接收机（HEAD + MAIN，4 步）',
+    step1_t: 'L1 磁棒线圈',
+    step1_d: '将约 1.5 mH 磁棒线圈（例如取自 DCF77 模块）的 2 根引线焊到 <code>HEAD</code> 板的 <code>L1</code> 焊盘上。微调电容 <code>CT1</code> 不需要（DNP）。',
+    step2_t: 'HEAD↔MAIN 三芯线',
+    step2_d: '用 3 芯屏蔽线（0.5–2 m：<code>+5V_HEAD</code>、信号、<code>GND</code>）连接 <code>J1</code> ↔ <code>J2</code>，让天线远离电脑干扰。',
+    step3_t: 'XIAO ESP32-S3',
+    step3_d: '在 <code>MAIN</code> 板的 <code>U5</code> 位置焊上 2 条 1×7 排母，并插入 <strong>Seeed Studio XIAO ESP32-S3</strong>，USB-C 口朝向上边缘。',
+    step4_t: 'USB-C + 一键',
+    step4_d: '插上 USB-C 线，点击页面顶部的 <strong>“烧录固件（一键）”</strong>，然后旋转磁棒以获得最高 CNR。',
+    head_cap: 'L1 磁棒谐振回路 + JFET 跟随器（JLCPCB 贴片 9 个）',
+    main_cap: '15.6 kHz 射频/中频前端 + J6 音频输出 + 4 个 LED + XIAO ESP32-S3（JLCPCB 贴片 50 个）',
+    dl_head_zip: 'HEAD 资料包（JLCPCB PCBA）',
+    dl_main_zip: 'MAIN 资料包（JLCPCB PCBA）',
+    hw_docs_link: 'JLCPCB 指南与 BOM',
+    cli_title: '引导模式（BOOT）提示与命令行（CLI）烧录',
+    cli_desc: '在仓库根目录用一条命令烧录完全相同的 <code>.bin</code> 镜像：',
+    fallback_title: '此浏览器不支持 Web Serial（例如 Firefox / Safari）',
+    fallback_desc: '请在 Chrome/Edge 中打开本页，或使用命令行烧录（见下方展开内容）。',
+    flash_boot_tip_ats: '<strong>BOOT（ATS-Mini V4）：</strong>如果端口无响应，请在上电或插入 USB-C 时按住旋钮按键（或 BOOT / GPIO0 按钮）。',
+    flash_boot_tip_xiao: '<strong>BOOT（XIAO）：</strong>如果端口无响应，按住 XIAO 上的 <strong>BOOT（B）</strong>，按下并松开 <strong>RESET（R）</strong>，然后松开 <strong>BOOT</strong>。',
+    mon_title: '实时监视器',
+    mon_eyebrow: 'USB-C • 115200 波特 • Web Serial',
+    mon_connect: '通过 USB 连接',
+    mon_disconnect: '断开连接',
+    mon_demo: '演示模式',
+    mon_demo_stop: '停止演示',
+    conn_disconnected: '未连接',
+    conn_connected: '已连接（USB）',
+    conn_demo: '演示模式',
+    clock_local_label: '本地时间（波兰）',
+    clock_waiting: '正在等待 225 kHz 信号…',
+    clock_utc: 'UTC：',
+    clock_age: '帧龄：',
+    prog_title: '分钟 • 每 3 秒一帧 PCSK-225',
+    sig_title: '225 kHz 信号（CNR）',
+    sig_hint: '将磁棒旋转至与 Solec Kujawski 方向垂直，以获得最高 CNR 和最低相位噪声。',
+    sig_none: '无数据',
+    sig_weak: '弱——请旋转天线',
+    sig_fair: '一般',
+    sig_good: '良好',
+    sig_great: '极佳',
+    met_phase: '相位噪声 RMS',
+    met_fif: '中频（目标 988.70 Hz）',
+    met_adc: 'ADC RMS（最小..最大）',
+    met_last_frm: '最后一帧',
+    tab_ats: '📻 ATS-Mini V4',
+    tab_audio: '🎧 音频与降噪',
+    tab_wifi: '📶 Wi-Fi 与 NTP 服务器',
+    tab_diag: '🛠️ 诊断（LED 与控制台）',
+    ats_card_title: 'ATS-Mini V4 收音机（SI4732）',
+    ats_card_eyebrow: 'SI4732-A10（I2C）• 320×170 LCD（ST7789/GC9307）• ADC2 IO11',
+    ats_patch_none: 'SSB 补丁：无',
+    ats_patch_ok: 'SSB 补丁：已加载（NVS）',
+    ats_met_mode: '模式 / 频率',
+    ats_met_rf: 'SI4732 RSSI / SNR',
+    ats_met_bfo: 'BFO / 音量 / 扬声器',
+    ats_met_adc: 'IO11（第 19 脚）音频电平',
+    ats_btn_am: 'Jedynka 225 kHz AM',
+    ats_btn_eczas: 'PCSK-225（224 kHz USB）',
+    ats_btn_lw: '长波（LW）',
+    ats_btn_spk: '扬声器',
+    ats_btn_ant_tune: '📡 天线自动调谐',
+    ats_btn_ant_stop: '⏹ 停止扫描',
+    ats_ant_manual: '手动',
+    ats_ant_scanning: '扫描中…',
+    ats_patch_title: 'SI4732 SSB 补丁',
+    ats_patch_required_badge: '时钟功能必需',
+    ats_patch_required_desc: '<strong>非常重要：</strong>没有此补丁，<strong>PCSK-225（225 kHz）原子钟功能无法工作</strong>——收音机只能接收普通 AM（Jedynka 225 kHz）。',
+    ats_patch_dl_btn: '下载 patch_full.h',
+    ats_patch_hint: '通过 USB 连接 ATS-Mini V4 以上传 <code>patch_full.h</code>。文件仅在您的浏览器本地处理。',
+    ats_patch_upload: '选择文件（.h / .bin）',
+    ats_patch_clear: '从 NVS 删除补丁',
+    ats_patch_s1_t: '下载 <code>patch_full.h</code>',
+    ats_patch_s1_d: '打开链接并保存文件（<code>Ctrl+S</code>，另存为 <code>patch_full.h</code>）。',
+    ats_patch_s2_t: '通过 USB 连接收音机',
+    ats_patch_s2_d: '烧录固件后，点击下方按钮并选择收音机端口。',
+    ats_patch_s3_t: '拖入文件——完成',
+    ats_patch_s3_d: '将 <code>patch_full.h</code> 拖到下方。收音机会把补丁保存到存储器中并启动时钟。',
+    ats_patch_drop: '将 patch_full.h 拖到此处',
+    ats_patch_drop_sub: '或点击从磁盘选择文件（.h / .bin）',
+    ats_patch_drop_off: '请先在上方第 2 步点击“通过 USB 连接”。',
+    ats_patch_err_html: '这看起来是保存下来的 HTML 网页！请直接通过上方 <strong>下载 patch_full.h</strong> 链接下载文件（<code>Ctrl+S</code>）。',
+    ats_patch_err_compressed: '这看起来是压缩版本或错误的文件。请使用上方链接中的 <code>patch_full.h</code>。',
+    ats_patch_err_empty: '文件为空——请选择已下载的 <code>patch_full.h</code>（或原始 <code>.bin</code>）。',
+    ats_patch_err_too_large: '文件过大（补丁数据超过 16 KB）。请使用上方链接中的 <code>patch_full.h</code>。',
+    ats_patch_sending: '正在上传 SSB 补丁（{len} B，CRC {crc}）… {pct}%',
+    ats_patch_sent: 'SSB 补丁已发送（{len} B，CRC {crc}）——正在等待 NVS 保存确认…',
+    ats_patch_saved: '✅ SSB 补丁已保存到 NVS 并已启用（PCSK-225）。',
+    ats_patch_auto_time: '✅ SSB 补丁已保存到 NVS！ATS-Mini V4 正在以即插即用 <strong>Zegar NTP</strong>（NTP 时钟）模式重启（USB-NCM 303A:4002，网卡 <code>192.168.7.1</code>）——不再需要 Web Serial。请打开 <code>http://192.168.7.1/</code>；返回 <strong>Monitor</strong>（监视器）模式：使用该收音机页面上的按钮、LCD 菜单（“Tryb USB”）或上电时按住旋钮。',
+    ats_patch_err_fw: '收音机拒绝了该补丁（{why}）。请使用上方链接中的 <code>patch_full.h</code>。',
+    ats_patch_moved_note: 'SI4732 SSB 补丁（PCSK-225 时钟必需）请直接在 <strong>⚡ 烧录</strong> 页面上传。',
+    ats_goto_flash_patch: '⚡ 上传 SSB 补丁 →',
+    tab_usb: '🔌 USB 模式（即插即用）',
+    usb_title: 'USB 模式（Linux + Windows 即插即用）',
+    usb_eyebrow: 'ESP32-S3 USB-OTG • TinyUSB • 免驱',
+    usb_m_monitor: 'Monitor 监视器（默认）',
+    usb_m_monitor_d: '本页面使用：CLI、遥测、SSB 补丁、AUD 音频。',
+    usb_m_ntp: 'NTP 时钟（USB-NCM）',
+    usb_m_ntp_d: '通过 USB 线的网卡：<code>192.168.7.1</code>——NTP Stratum 1 和网页面板。Wi-Fi 保持关闭。',
+    usb_m_custom: '自定义（可选）',
+    usb_m_custom_d: '通过 LCD 菜单复选框自由组合：<code>NTP + WWW</code>、<code>Radio (Audio)</code>（16 kHz USB 麦克风）、<code>Czas (NMEA)</code>（COM 口）。只有选择此模式后，这些复选框才会出现在菜单中。',
+    usb_ntp_howto: '用收音机校准 Windows 时间：下载 <a href="./tools/windows-ntp-usb.cmd" download>windows-ntp-usb.cmd</a> 并双击（会自动请求管理员权限），或者不用脚本：<code>timedate.cpl</code> →「Internet 时间」→「更改设置…」→ <code>192.168.7.1</code> →「立即更新」。手动（以管理员身份运行 CMD）：<code>w32tm /config /manualpeerlist:"192.168.7.1,0x8" /syncfromflags:manual /reliable:yes /update</code> 和 <code>w32tm /resync /force</code> · 测试：<code>w32tm /stripchart /computer:192.168.7.1 /dataonly /samples:3</code>。Linux（<code>chrony</code>）：<code>server 192.168.7.1 iburst</code>。面板：<code>http://192.168.7.1/</code>。收音机的 DHCP 不提供网关和 DNS——电脑仍通过自己的 Wi-Fi 上网。',
+    usb_note: '切换模式后，收音机会把选择保存到 NVS 并重启——电脑会检测到新的 USB 设备（新的 PID）。上传 SSB 补丁后，收音机会自动切换到 <strong>NTP 时钟</strong>；该模式没有 COM 口：如需通过 Web Serial 上传补丁或使用 CLI，请通过 <code>http://192.168.7.1/</code> 上的“Monitor 模式”按钮（或 <code>curl -X POST http://192.168.7.1/api/usb?mode=monitor</code>）、LCD 菜单（<code>Tryb USB → Monitor</code>）或上电时按住旋钮返回 Monitor 模式。',
+    usb_boot_btn: '⚙️ BOOT 模式（烧录）',
+    usb_boot_hint: '发送 <code>BOOTLOADER</code> → ESP32-S3 ROM（端口“USB JTAG/serial”，303A:1001）。然后在 Web Flasher 中选择这个新端口。没有 COM 口时：ATS-Mini 菜单“Tryb wgrywania (BOOT)”或 BOOT 按钮。',
+    usb_switching: '🔄 正在切换到“{mode}”——收音机正在保存 NVS 并重启 USB。端口会短暂消失；Monitor 模式下请重新连接，NTP 时钟模式下请打开 <code>http://192.168.7.1/</code>。',
+    usb_already: '“{mode}”模式已处于激活状态。',
+    usb_boot_sent: '⚙️ 收音机正在进入 BOOT（ROM）模式。请打开“烧录”页面并选择“USB JTAG/serial debug unit”端口（303A:1001）。',
+    usb_reboot_disconnected: 'USB 设备正在重启（切换模式）——这是正常现象。新端口出现后请重新连接。',
+    usb_pill_unknown: 'USB：—',
+    show_ats_patch: '⚠️ SSB 补丁——时钟功能必需 ↓',
+    show_ats_verified: '✅ 已在实体 ATS-Mini V4 上验证——照片 ↓',
+    hwv_title: '已在实体 ATS-Mini V4 上测试',
+    hwv_badge: '✓ 2026-12-16 验证',
+    hwv_lead: '本项目固件已在真实收音机上同步了来自 Solec Kujawski 的 PCSK-225 原子钟时间——使用 DCF77 电波钟的磁棒天线和 <strong>⭐ 推荐方案 B（<code>1 kΩ</code>）</strong>。',
+    hwv_chk_sync: 'PCSK-225 时钟 <strong>SYNCHR.</strong>（已同步）——<code>21:26:51</code>，2026-12-16 星期三 CET，<code>CNR +14.7 dB</code>',
+    hwv_chk_nmea: '通过 USB 线的 NTP 时钟（USB-NCM <code>303A:4002</code>，<code>192.168.7.1</code>）：Windows 11 ARM64 <code>UsbNcm</code> 无需安装驱动，<code>w32tm</code> Stratum 1 延迟约 2 ms，笔记本网络不受影响',
+    hwv_chk_mod: '⭐ 方案 B：SI4732 第 1 脚 <code>LOUT</code> → 仅 1 个 <code>1 kΩ</code> 电阻 → ESP32 第 19 脚 <code>IO11</code>',
+    hwv_chk_ant: '天线自动调谐 <code>ANTCAP</code>：<code>AUTO</code> 正好落在 DCF77 线圈的谐振点（<code>READANTCAP ≈ 2900</code>）',
+    hwv_cap_clock: '<strong>PCSK-225 时钟已同步</strong>——DCF77 磁棒天线，<code>Głośnik: WYŁ</code>（扬声器关闭）。文件名 <code>20261216_212651</code> = 拍照的精确秒数，与 LCD 一致。',
+    hwv_cap_back: '<strong>焊接前的电路板背面</strong>——<code>ESP32-S3-N16R8</code> 模块和 <code>SI4732-A10</code>。',
+    hwv_cap_mod: '<strong>⭐ 方案 B 已焊接</strong>——仅 1 个 <code>1 kΩ</code> 电阻，从 SI4732 第 1 脚 <code>LOUT</code> 接到 ESP32-S3 第 19 脚 <code>IO11</code>。',
+    hwv_untested: '<strong>尚未在硬件上测试：</strong>Linux（<code>cdc_ncm</code> + <code>chrony</code>）和 macOS 上的 NTP 时钟模式、方案 A（3.5 mm 插孔）以及 XIAO ESP32-S3 Rev 2.2 电路板（<code>HEAD</code> + <code>MAIN</code>，目前为理论方案）——目前仅有主机测试、CI 和模拟器覆盖。',
+    flash_boot_note: '收音机已运行 v2.2+ 固件？请先进入 <strong>BOOT 模式</strong>（ATS-Mini：长按旋钮 → MENU PROJEKTU →“Tryb wgrywania (BOOT)”，或 USB 监视器 → 🔌 USB 模式 → ⚙️ BOOT 模式），然后点击“烧录”并选择 <code>USB JTAG/serial debug unit</code> 端口。',
+    audio_title: '波兰广播电台 Jedynka AM——收听与降噪',
+    audio_eyebrow: '225 kHz 时钟 + Jedynka AM 同时接收（Rev 2.2）',
+    audio_demo_start: '▶ 试听（演示）',
+    audio_demo_stop: '■ 停止试听',
+    rx_mode_label: '接收模式（ESP32-S3）',
+    rx_ctrl_disconnected: '通过 USB-C 连接后可切换接收模式和音频输出。',
+    rx_ctrl_connected: '通过 USB 串口命令实时控制。',
+    mode_time: '225 kHz 时钟（窄中频）',
+    mode_radio: '时钟 + Jedynka AM（宽中频）',
+    grp_device: '设备端（ESP32-S3）',
+    grp_browser: '浏览器端（ESP32 负载 0%）',
+    sw_usb_label: 'USB 实时音频',
+    sw_usb_sub: '8 kHz G.711 µ-law → Web Audio。默认关闭。',
+    sw_pin_label: 'J6 AUDIO_OUT（D2 / GPIO3）',
+    sw_pin_sub: 'MAIN Rev 2.2 板上的 312.5 kHz 模拟 PWM + RC 滤波。',
+    sw_esp_dnr_label: 'ESP32 噪声消隐（DNR）',
+    sw_esp_dnr_sub: '抑制 8 kHz AM 通道上的脉冲噼啪声。默认关闭。',
+    sw_dsp_label: 'DSP 降噪（DNR）',
+    sw_dsp_sub: '300–3100 Hz 语音频段 + 自动陷波（100 Hz、989 Hz、4.2 kHz）。',
+    sw_ai_label: 'AI 语音降噪',
+    sw_ai_sub: '基于 Web Audio API 的实验性频谱语音门限。',
+    details_tech: '技术细节',
+    audio_honest_note: '<strong>Rev 2.2 实时功能：</strong>单个 XIAO ESP32-S3 可同时接收 <strong>波兰广播电台第一套节目（Jedynka，225 kHz AM）</strong>和 <strong>PCSK-225 原子钟（225 kHz 相位调制）</strong>。在宽带模式下（LO = 215.05 kHz，IF = 9.95 kHz），DSP 将时钟通道（DDC → 988.7 Hz）与 8 kHz AM 包络（与 ±1 rad 相位调制正交）分离，输出到硬件 <code>J6 AUDIO_OUT (D2/GPIO3)</code> 和可选的 USB 音频。两个浏览器 Web Audio 滤波器（DSP DNR 与 AI 语音）默认关闭，ESP32 CPU 负载为 0%。',
+    wifi_title: 'Wi-Fi、网络电台与 NTP 服务器',
+    wifi_eyebrow: '可选 • 默认关闭 • HTTP + /radio.wav + NTP UDP:123',
+    wifi_st_off: '关闭',
+    wifi_st_ap: 'AP',
+    wifi_st_connecting: '连接中…',
+    wifi_st_connected: '已连接',
+    wifi_sw_label: '启用 Wi-Fi 服务器',
+    wifi_sw_sub: '默认关闭（保持 225 kHz 射频安静）。未保存网络时会启动自己的 AP：<code>eczas-ats-mini-serwer</code>（XIAO：<code>eCzas-225kHz</code>）。',
+    wifi_sync_info: '⏱️ ATS-Mini V4 每小时 <strong>xx:57</strong> 会暂停 Wi-Fi 以接收 PCSK-225，在收到经校验的帧后（CRC OK，最迟 xx:00）恢复 HTTP 和 NTP。',
+    wifi_creds_title: '保存您自己的 Wi-Fi 网络（SSID 和密码）',
+    wifi_ssid_label: 'Wi-Fi 网络名称（SSID）',
+    wifi_pass_label: '密码（留空 = 开放网络）',
+    wifi_save_btn: '保存网络并连接',
+    wifi_link_dash: '网页面板（时钟与状态）',
+    wifi_link_radio: '音频流（手机 / VLC）',
+    wifi_link_ntp: 'NTP Stratum 1 时间服务器',
+    wifi_honest_note: '<strong>射频安静优先：</strong>Wi-Fi <strong>每次启动时默认关闭</strong>，启用后在 Core 0 上以降低的 <strong>11 dBm</strong> 发射功率运行（与 <code>ADC1_CH0 / GPIO1</code> 无冲突）。为获得最佳 225 kHz 长波 CNR，请让 <code>HEAD</code> 磁棒天线与 <code>MAIN</code> 板保持 <strong>1–2 m</strong> 距离。',
+    leds_title: '状态指示灯',
+    leds_sub: 'MAIN 板 D1–D4（根据遥测同步显示）',
+    led_frm_desc: '帧（D1）',
+    led_dcd_desc: '载波（D2）',
+    led_fix_desc: '时间锁定（D3）',
+    led_pps_desc: '1 Hz 脉冲（D4）',
+    cmd_send: '发送',
+    state_off: '关',
+    state_on: '开',
+    chain_bypass: '链路：原始（直通）',
+    chain_dsp: '链路：DSP（DNR）',
+    chain_ai: '链路：AI 语音',
+    chain_both: '链路：DSP + AI 语音',
+    log_all: '全部',
+    log_autoscroll: '自动滚动',
+    log_pause: '暂停',
+    log_resume: '继续',
+    log_copy: '复制',
+    log_copied: '已复制！',
+    log_clear: '清空',
+    hw_ats_link: 'ATS-Mini V4 指南',
+    footer_hw: 'DIY 硬件（XIAO）',
+    footer_left: 'PCSK-225 授时接收机（225 kHz，GUM / Solec Kujawski）• 开源',
+    tz_winter: 'CET（冬令时 UTC+1）',
+    tz_summer: 'CEST（夏令时 UTC+2）',
+    clip_warn: '削波！',
+    a_home: 'PCSK-225——首页',
+    a_fw_version: '固件版本（ESP Web Tools 清单）',
+    a_board_select: '选择电路板 / 接收机',
+    a_steps: '3 个步骤',
+    a_board_preview: '所选电路板预览',
+    a_open_sim: '打开 ATS-Mini V4 屏幕模拟器',
+    a_img_main_xiao: '带 XIAO ESP32-S3 的 94x56 mm MAIN 主板（俯视图）',
+    a_open_wiring: '打开完整的 ATS-Mini V4 焊接示意图（2400×1500）',
+    a_img_wiring: 'ATS-Mini V4 电路板上的 PCSK-225 改装接线图（第 19 脚 IO11）',
+    a_img_head: '45x28 mm HEAD 天线板（俯视图）',
+    a_img_main: '94x56 mm MAIN 主板（俯视图）',
+    a_cnr_meter: 'CNR 电平（dB）',
+    a_mon_panels: '监视器面板',
+    a_ats_mode: 'ATS-Mini V4 收音机模式',
+    a_ats_bfo_vol: 'ATS-Mini V4 BFO 与音量',
+    a_ats_ant: 'ATS-Mini V4 天线自动调谐（SI4732 ANTCAP）',
+    a_ats_ant_pill: 'SI4732 ANTCAP（0 = AUTO，1..6143 手动）/ READANTCAP',
+    a_ats_ant_tune: 'ANT TUNE：扫描 ANTCAP 1..6143 并与 AUTO 比较（约 13–16 秒）；较好的设置会保存到 NVS',
+    a_ats_ant_auto: 'ANTCAP AUTO：让 SI4732 自动选择天线调谐电容',
+    a_open_photo: '查看全分辨率照片',
+    a_img_hwv_clock: '实体 ATS-Mini V4 上已同步的 PCSK-225 原子钟：SYNCHR.，21:26:51，2026-12-16 星期三 CET，CNR +14.7 dB，DCF77 磁棒天线',
+    a_img_hwv_back: '焊接前的 ATS-Mini V4 电路板背面：ESP32-S3-N16R8 模块和 SI4732-A10 芯片',
+    a_img_hwv_mod: '从 SI4732 第 1 脚（LOUT）到 ESP32-S3 第 19 脚（IO11）焊接了 1 kΩ 电阻的 ATS-Mini V4 电路板',
+    a_rx_mode: '接收模式',
+    a_led_d1: 'D1（GPIO2）——收到时间帧（500 ms）',
+    a_led_d2: 'D2（GPIO4）——检测到 225 kHz 载波',
+    a_led_d3: 'D3（GPIO5）——时间同步（FIX）',
+    a_led_d4: 'D4（GPIO6）——1PPS 秒脉冲（100 ms）',
+    a_log_filter: '日志过滤',
+    a_docs: '文档',
+    page_title: 'PCSK-225（225 kHz）——固件烧录与时钟监视器（ATS-Mini V4 & XIAO ESP32-S3）',
+    ant_tips_title: '如何进一步增强 225 kHz 天线接收效果？',
+    ant_tips_tag: '5 条建议',
+    ant_tips_1: '<strong>更长、更粗的磁棒</strong>——例如用 <code>Ø 10 × 140–200 mm</code> 的磁棒代替 DCF77 电波钟里的短磁棒。更大的有效截获面积能让 225 kHz 长波信号明显增强。',
+    ant_tips_2: '<strong>优质铜线</strong>——使用 <code>0.2–0.3 mm</code> 漆包线或高频利兹线绕制，并用较短的铜导线连接 SMA 插头。绕组电阻越小，谐振回路的品质因数 <em>Q</em> 越高，接收越强。',
+    ant_tips_3: '<strong>远离干扰源</strong>——笔记本电脑、USB 线、显示器、开关电源。最好使用电池供电，或使用短的屏蔽线。',
+    ant_tips_4: '<strong>侧面朝向（垂直于）Solec Kujawski 方向</strong>——此时磁棒拾取的发射台磁场最强。',
+    ant_tips_5: '<strong>通常无需外加电容</strong>——实测表明：当 <code>Auto-strojenie ant.</code>（天线自动调谐）落在 <code>ANTCAP</code> 刻度中部（DCF77 线圈约为 <code>2900/6143</code>）时，回路已经谐振，无需再外接电容。',
+    frame_counter: 'OK：{ok} • RS：{rs} • 错误：{bad}',
+    ats_adc_listen: '授时接收 {pct}%（Wi-Fi {rem} 后恢复）',
+    ats_adc_paused: 'Wi-Fi 开（ADC2 已暂停）',
+    wifi_st_listen: '授时接收中（xx:57）',
+    err_prefix: '错误',
+    clock_flag_tzc: 'TZC（夏令时切换）',
   },
 };
 
 const MAX_LOG_ENTRIES = 500;
 
 const state = {
-  lang: localStorage.getItem('eczas_lang') === 'en' ? 'en' : 'pl',
+  lang: detectLang(),
   board: 'ats-mini', // Domyślnie główna polecana płytka: ATS-Mini V4
   view: 'flash',
   monTab: 'ats',
@@ -633,7 +952,8 @@ function t(key) {
 }
 
 function applyTranslations() {
-  document.documentElement.lang = state.lang;
+  document.documentElement.lang = HTML_LANG[state.lang] || 'pl';
+  document.title = t('page_title');
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     const val = t(key);
@@ -779,7 +1099,7 @@ function renderClock(utcMs, leap60 = false) {
   const date = new Date(utcMs);
 
   // Czas lokalny Polski (Europe/Warsaw)
-  const locale = state.lang === 'pl' ? 'pl-PL' : 'en-GB';
+  const locale = DATE_LOCALE[state.lang] || 'pl-PL';
   const timeFmt = new Intl.DateTimeFormat(locale, {
     timeZone: 'Europe/Warsaw',
     hour: '2-digit',
@@ -833,7 +1153,7 @@ function renderClock(utcMs, leap60 = false) {
 
   // Flagi TZC / LS z ramki
   const flagParts = [];
-  if (state.lastFlags.tzc) flagParts.push('TZC (zmiana czasu)');
+  if (state.lastFlags.tzc) flagParts.push(t('clock_flag_tzc'));
   if (state.lastFlags.ls) flagParts.push(state.lastFlags.lss ? 'LS (-1s)' : 'LS (+1s)');
   const flagEl = $('clock-flags');
   if (flagParts.length > 0) {
@@ -867,10 +1187,7 @@ function renderCnr(cnrDb) {
 
 function renderFrameCounters() {
   const { ok, rs, bad } = state.counts;
-  $('frame-counter').textContent =
-    state.lang === 'pl'
-      ? `OK: ${ok} • RS: ${rs} • Błędy: ${bad}`
-      : `OK: ${ok} • RS: ${rs} • Err: ${bad}`;
+  $('frame-counter').textContent = fmt(t('frame_counter'), { ok, rs, bad });
 }
 
 function appendLog(entry) {
@@ -1219,8 +1536,8 @@ function updateAtsUi() {
   if ($('ats-met-adc')) {
     const rem = a.syncRemS || 0;
     $('ats-met-adc').textContent = a.syncWindow
-      ? `NASŁUCH CZASU ${a.adcRmsPct}% (Wi-Fi za ${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')})`
-      : a.wifiPaused ? 'Wi-Fi ON (ADC2 wstrz.)' : `${a.adcRmsPct}%`;
+      ? fmt(t('ats_adc_listen'), { pct: a.adcRmsPct, rem: `${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}` })
+      : a.wifiPaused ? t('ats_adc_paused') : `${a.adcRmsPct}%`;
   }
 
   if ($('btn-ats-am')) $('btn-ats-am').classList.toggle('active', a.mode === 'am');
@@ -1366,7 +1683,7 @@ async function uploadSsbPatchFile(file) {
     setPatchStatus(fmt(t('ats_patch_sent'), vars));
     await sendSerialCommand('ATS');
   } catch (err) {
-    setPatchStatus(`Błąd / Error: ${err.message || err}`, 'err');
+    setPatchStatus(`${t('err_prefix')}: ${err.message || err}`, 'err');
   } finally {
     state.patchUploading = false;
     updateAtsUi();
@@ -1443,7 +1760,7 @@ function updateWifiUi() {
       badge.textContent = t('wifi_st_connecting');
       badge.className = 'pill pill-warn';
     } else if (state.ats && state.ats.syncWindow) {
-      badge.textContent = 'NASŁUCH CZASU (xx:57)';
+      badge.textContent = t('wifi_st_listen');
       badge.className = 'pill pill-accent';
     } else {
       badge.textContent = t('wifi_st_off');
@@ -1943,10 +2260,9 @@ function initLayout() {
 }
 
 function initEvents() {
-  // Przełącznik języka PL / EN
-  $('lang-toggle').addEventListener('click', () => {
-    state.lang = state.lang === 'pl' ? 'en' : 'pl';
-    localStorage.setItem('eczas_lang', state.lang);
+  // Przełącznik języka PL / EN / 中文
+  bindLangSwitch($('lang-switch'), () => state.lang, (lang) => {
+    state.lang = lang;
     applyTranslations();
     renderFrameCounters();
   });

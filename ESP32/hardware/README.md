@@ -25,6 +25,9 @@ Projekt udostępnia **dwie w pełni zweryfikowane ścieżki sprzętowe (KiCad 10
 
 ## Ścieżka 2 (DIY / stacjonarna z 1PPS i NMEA): płytki Rev 2.2 (`HEAD` + `MAIN`, KiCad 10 + JLCPCB PCBA)
 
+> [!WARNING]
+> **Wariant teoretyczny — jeszcze nietestowany fizycznie.** Schematy, PCB, Gerbery i pakiety JLCPCB przechodzą CI (`0/0 ERC`, `0/0 DRC`, `verify_hardware.py`), ale płytki Rev 2.2 nie zostały jeszcze zmontowane ani sprawdzone na prawdziwym sprzęcie.
+
 Dwie niezależne 2-warstwowe płytki PCB zaprojektowane z myślą o **maksymalnej dostępności części i montażu fabrycznym JLCPCB PCBA (SMT)** oraz **jednoczesnym odbiorze zegara atomowego PCSK-225 (PM) i Polskiego Radia Program I (Jedynka, AM na 225 kHz)**:
 
 - **`head/`** (`45 × 28 mm`, PCB 2-warstwowe): antena ferrytowa `L1` z obwodem rezonansowym 225 kHz (`C1`, `C2`, opcjonalny trymer `CT1` = **DNP**) oraz wtórnik źródłowy JFET `MMBFJ310` (`Q1`). Pod cewką `L1` (`x = 0..13,5 mm`) znajduje się pełna strefa wykluczenia miedzi (`NO GND`), aby nie tłumić dobroci pręta ferrytowego.
