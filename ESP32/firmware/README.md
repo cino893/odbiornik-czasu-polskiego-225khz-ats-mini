@@ -77,7 +77,8 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 | `PATCH BEGIN <size> <crc32_hex>` / `PATCH DATA <hex>` / `PATCH END` | Strumieniowe wgranie lokalnego patcha SSB użytkownika do partycji NVS (`ssb_patch`) z walidacją CRC-32 (wykorzystywane przez przycisk w Web Monitorze) |
 | `PATCH STATUS` / `PATCH CLEAR` | Sprawdzenie statusu lub usunięcie patcha SSB z NVS |
 | `ANT TUNE` / `ANT TUNE V` / `ANT STOP` | Auto-strojenie anteny (`MENU PROJEKTU` → **`Auto-strojenie ant.`**): skan `ANTCAP 1..6143` + porównanie z `AUTO`, zapis najlepszego ustawienia w NVS (`V` = każdy punkt) |
-| `ANTCAP AUTO\|<0..6143>` | Ręczne `ANTCAP` `SI4732` (`0` = automatyczny dobór), zapisywane w NVS (`ats_cfg` v3) |
+| `ANTCAP AUTO\|<0..6143>` | Ręczne `ANTCAP` `SI4732` (`0` = automatyczny dobór), zapisywane w NVS (`ats_cfg` v4) |
+| `LANG PL\|EN\|ZH` | Język ekranu LCD i `MENU PROJEKTU` (`Polski` / `English` / `中文`, ostre glify CJK `11×10` w `.rodata`), zapis w NVS (`ats_cfg` v4, starsze v2/v3 → `Polski`); telemetria `ATS … lang=pl\|en\|zh` |
 
 #### B. Komendy wspólne oraz dla Seeed Studio XIAO ESP32-S3 (`[env:seeed_xiao_esp32s3]`)
 

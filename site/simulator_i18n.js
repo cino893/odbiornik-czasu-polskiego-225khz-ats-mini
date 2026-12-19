@@ -1,5 +1,6 @@
 // Static texts of simulator.html (data-i18n / data-i18n-attr) in PL / EN / 中文.
-// The LCD itself stays Polish: it is the pixel-exact firmware UI.
+// The LCD is the pixel-exact firmware UI in Polski / English / 中文: it starts in the page
+// language (?lang=pl|en|zh) and follows the PL | EN | 中文 switch (or MENU PROJEKTU → Język).
 export const SIM_I18N = {
   pl: {
     page_title: 'Symulator ekranu ATS-Mini V4 — PCSK-225 (piksel w piksel z firmware)',
@@ -10,7 +11,7 @@ export const SIM_I18N = {
     sim_code: 'Kod symulatora',
     sim_eyebrow: 'Piksel w piksel z firmware • bez sprzętu',
     sim_title: 'Interaktywny symulator ekranu ATS-Mini V4',
-    sim_intro1: 'Ten sam kod interfejsu co w radiu: czcionka 5×10 z polskimi znakami, maszyna stanów enkodera, menu i wszystkie 5 ekranów (<strong>ZEGAR ATOMOWY</strong>, <strong>PR JEDYNKA 225 kHz</strong>, <strong>STROJENIE ANTENY</strong>, <strong>MENU PROJEKTU</strong>, <strong>Zakładka PCSK-225</strong>). CI kompiluje prawdziwe <code>ats_mini_render.c</code> i porównuje każdą klatkę z tym symulatorem — <strong>0 / 54 400 różnych pikseli</strong>.',
+    sim_intro1: 'Ten sam kod interfejsu co w radiu: czcionka 5×10 z polskimi znakami + ostre glify 11×10 dla 中文, maszyna stanów enkodera, menu i wszystkie 5 ekranów (<strong>ZEGAR ATOMOWY</strong>, <strong>PR JEDYNKA 225 kHz</strong>, <strong>STROJENIE ANTENY</strong>, <strong>MENU PROJEKTU</strong>, <strong>Zakładka PCSK-225</strong>). Ekran mówi po polsku, angielsku lub chińsku — jak przełącznik <strong>PL | EN | 中文</strong> u góry (w radiu: MENU PROJEKTU → <strong>Język</strong> albo komenda <code>LANG PL|EN|ZH</code>). CI kompiluje prawdziwe <code>ats_mini_render.c</code> i porównuje każdą klatkę z tym symulatorem we wszystkich 3 językach — <strong>0 / 54 400 różnych pikseli</strong>.',
     sim_intro2: 'Nowość v3.1: <strong>Tryb USB</strong> (Monitor / Zegar NTP USB-NCM <code>192.168.7.1</code> / Własny — checkboxy <code>USB: NTP + WWW</code>, <code>USB: Radio (Audio)</code>, <code>USB: Czas (NMEA)</code> pojawiają się w menu dopiero po wybraniu Własny) i <strong>Tryb wgrywania (BOOT)</strong> w MENU PROJEKTU — inspektor pokazuje profil USB (VID:PID, klasa, sterownik w PC). Po wgraniu patcha SSB w trybie Monitor prawdziwe radio samo przechodzi w <strong>Zegar NTP</strong> (ekran „ZMIANA TRYBU USB”).',
     sim_parity: 'C ⇔ JS: 0 px różnicy',
     sim_device: 'Urządzenie',
@@ -87,7 +88,7 @@ export const SIM_I18N = {
     sim_code: 'Simulator source',
     sim_eyebrow: 'Pixel-exact with the firmware • no hardware needed',
     sim_title: 'Interactive ATS-Mini V4 screen simulator',
-    sim_intro1: 'The same UI code as in the radio: 5×10 font with Polish glyphs, encoder state machine, menu and all 5 screens (<strong>ZEGAR ATOMOWY</strong>, <strong>PR JEDYNKA 225 kHz</strong>, <strong>STROJENIE ANTENY</strong>, <strong>MENU PROJEKTU</strong>, <strong>Zakładka PCSK-225</strong>). CI compiles the real <code>ats_mini_render.c</code> and compares every frame with this simulator — <strong>0 / 54,400 differing pixels</strong>. The LCD texts stay Polish, exactly as on the radio.',
+    sim_intro1: 'The same UI code as in the radio: 5×10 font with Polish glyphs + crisp 11×10 中文 glyphs, encoder state machine, menu and all 5 screens (<strong>ATOMIC CLOCK</strong>, <strong>PR JEDYNKA 225 kHz</strong>, <strong>ANTENNA TUNING</strong>, <strong>PROJECT MENU</strong>, <strong>PCSK-225 tab</strong>). The LCD speaks Polish, English or Chinese — it follows the <strong>PL | EN | 中文</strong> switch above (on the radio: PROJECT MENU → <strong>Language</strong> or the <code>LANG PL|EN|ZH</code> command). CI compiles the real <code>ats_mini_render.c</code> and compares every frame with this simulator in all 3 languages — <strong>0 / 54,400 differing pixels</strong>.',
     sim_intro2: 'New in v3.1: <strong>USB mode</strong> (Monitor / NTP Clock USB-NCM <code>192.168.7.1</code> / Custom — the <code>USB: NTP + WWW</code>, <code>USB: Radio (Audio)</code>, <code>USB: Czas (NMEA)</code> checkboxes only appear in the menu once Custom is selected) and <strong>Tryb wgrywania (BOOT)</strong> in MENU PROJEKTU — the inspector shows the USB profile (VID:PID, class, PC driver). After the SSB patch upload in Monitor mode, the real radio switches to <strong>NTP Clock</strong> by itself (“ZMIANA TRYBU USB” screen).',
     sim_parity: 'C ⇔ JS: 0 px difference',
     sim_device: 'Device',
@@ -164,7 +165,7 @@ export const SIM_I18N = {
     sim_code: '模拟器源码',
     sim_eyebrow: '与固件逐像素一致 • 无需硬件',
     sim_title: 'ATS-Mini V4 交互式屏幕模拟器',
-    sim_intro1: '与收音机中完全相同的界面代码：带波兰语字符的 5×10 字体、旋钮状态机、菜单以及全部 5 个界面（<strong>ZEGAR ATOMOWY</strong> 原子钟、<strong>PR JEDYNKA 225 kHz</strong> 电台、<strong>STROJENIE ANTENY</strong> 天线调谐、<strong>MENU PROJEKTU</strong> 项目菜单、<strong>Zakładka PCSK-225</strong> 选项卡）。CI 会编译真实的 <code>ats_mini_render.c</code>，并将每一帧与本模拟器比对——<strong>54 400 个像素中 0 个不同</strong>。LCD 上的文字保持波兰语，与收音机完全一致。',
+    sim_intro1: '与收音机中完全相同的界面代码：带波兰语字符的 5×10 字体 + 清晰的 11×10 中文点阵字形、旋钮状态机、菜单以及全部 5 个界面（<strong>原子钟</strong>、<strong>波兰一台 225 kHz</strong>、<strong>天线调谐</strong>、<strong>项目菜单</strong>、<strong>PCSK-225 页面</strong>）。屏幕可显示波兰语、英语或中文——跟随上方的 <strong>PL | EN | 中文</strong> 切换（在收音机上：项目菜单 → <strong>语言</strong>，或命令 <code>LANG PL|EN|ZH</code>）。CI 会编译真实的 <code>ats_mini_render.c</code>，并在全部 3 种语言下将每一帧与本模拟器比对——<strong>54 400 个像素中 0 个不同</strong>。',
     sim_intro2: 'v3.1 新功能：<strong>USB 模式</strong>（Monitor 监视器 / Zegar NTP 时钟 USB-NCM <code>192.168.7.1</code> / Własny 自定义——只有选择“自定义”后，菜单中才会出现 <code>USB: NTP + WWW</code>、<code>USB: Radio (Audio)</code>、<code>USB: Czas (NMEA)</code> 复选框）以及 MENU PROJEKTU 中的 <strong>Tryb wgrywania (BOOT)</strong>（烧录模式）——检查器会显示 USB 配置（VID:PID、设备类别、电脑驱动）。在 Monitor 模式下上传 SSB 补丁后，真实收音机会自动切换到 <strong>NTP 时钟</strong>（“ZMIANA TRYBU USB”界面）。',
     sim_parity: 'C ⇔ JS：0 像素差异',
     sim_device: '设备',

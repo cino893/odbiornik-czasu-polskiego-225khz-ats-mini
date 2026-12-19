@@ -25,9 +25,11 @@ import {
   renderFrameRgb565,
   rgb565ToImageData,
   tunedFreqKhz,
-  modeLabelPl,
-  menuItemLabelPl,
-  eczasTabLabelPl,
+  modeLabel,
+  menuItemLabel,
+  eczasTabLabel,
+  langName,
+  langToken,
   batteryMvToPct,
   batteryPctToMv,
   polishLocalTime,
@@ -44,18 +46,23 @@ import {
   ECZAS_USB_NET_IP,
   usbModeResolve,
   usbCustomFormat,
-  editDraftLabelPl,
+  editDraftLabel,
 } from './ats_sim.js';
-import { detectLang, bindLangSwitch, HTML_LANG } from './lang.js';
+import { initPageLang, bindLangSwitch, HTML_LANG, LCD_LANG } from './lang.js';
 import { SIM_I18N } from './simulator_i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
 /* ===================== Language (PL / EN / 中文) ===================== */
 
-let lang = detectLang();
-/** Inline translation of a dynamic string; the LCD and firmware tokens stay Polish. */
+/* Page language: ?lang=pl|en|zh (links from index.html / README) → localStorage → browser.
+ * The simulated LCD starts in the same language (sim.lang = ui.lang) and follows the
+ * PL | EN | 中文 switch; MENU PROJEKTU → Język / Language / 语言 changes only the LCD. */
+let lang = initPageLang();
+/** Inline translation of a dynamic page string (firmware tokens stay as they are). */
 const L = (pl, en, zh) => (lang === 'zh' ? zh : lang === 'en' ? en : pl);
+/** Same, in the language currently shown on the simulated LCD (ui.lang). */
+const LL = (pl, en, zh) => (ui.lang === LCD_LANG.zh ? zh : ui.lang === LCD_LANG.en ? en : pl);
 const t = (key, vars = {}) => String((SIM_I18N[lang] && SIM_I18N[lang][key]) || SIM_I18N.pl[key] || key)
   .replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? String(vars[k]) : m));
 
@@ -78,7 +85,14 @@ function applySimTranslations() {
   lastHtml.usb = '';
 }
 
-const VIEW_NAMES = ['ZEGAR ATOMOWY', 'PR JEDYNKA 225 kHz', 'STROJENIE ANTENY', 'MENU PROJEKTU', 'ZAKŁADKA PCSK-225'];
+/* Screen names in the LCD language (index = VIEW.*). */
+const viewNames = () => [
+  LL('ZEGAR ATOMOWY', 'ATOMIC CLOCK', '原子钟'),
+  LL('PR JEDYNKA 225 kHz', 'PR JEDYNKA 225 kHz', '波兰一台 225 kHz'),
+  LL('STROJENIE ANTENY', 'ANTENNA TUNING', '天线调谐'),
+  LL('MENU PROJEKTU', 'PROJECT MENU', '项目菜单'),
+  LL('ZAKŁADKA PCSK-225', 'PCSK-225 TAB', 'PCSK-225 页面'),
+];
 const WIFI_IP = '192.168.1.42';
 /* Plug-and-Play driver each TinyUSB mode binds on the host (no INF / driver install). */
 const USB_HOST_DRIVERS = () => [
@@ -99,6 +113,7 @@ const CCW = [[1, 0], [0, 0], [0, 1], [1, 1]];
 /* ===================== State ===================== */
 
 const ui = createSimState();
+ui.lang = LCD_LANG[lang] ?? LCD_LANG.pl;
 const tel = createDefaultTelemetry();
 const enc = createEncoder(true, true, false);
 enc.half_step = ui.enc_half_step;
@@ -237,7 +252,7 @@ function processActions(fromRotate = false) {
   refreshDerivedRadio();
   if (acts & ACT.MODE_CHANGED) {
     const fb = ui.mode === MODE.ECZAS_SSB && !tel.ssb_active ? L(' — brak patcha SSB → uczciwy fallback 225 kHz AM', ' — no SSB patch → honest 225 kHz AM fallback', ' — 无 SSB 补丁 → 如实回退到 225 kHz AM') : '';
-    log('hw', `${L('Tryb pracy', 'Operating mode', '工作模式')} → ${modeLabelPl(ui.mode)}${fb}`);
+    log('hw', `${L('Tryb pracy', 'Operating mode', '工作模式')} → ${modeLabel(ui.mode, ui.lang)}${fb}`);
   }
   if ((acts & ACT.RADIO_APPLY) && !fromRotate) {
     const bfo = tel.ssb_active ? `, BFO ${ui.bfo_hz > 0 ? '+' : ''}${ui.bfo_hz} Hz` : '';
@@ -274,6 +289,9 @@ function processActions(fromRotate = false) {
   if (acts & ACT.ANT_TUNE) {
     if (ui.ant_tune_busy) finishAntSim(ANT_RES.CANCEL);
     else startAntSim();
+  }
+  if (acts & ACT.LANG_APPLY) {
+    log('hw', `${L('Język LCD', 'LCD language', '屏幕语言')} → ${langName(ui.lang)} (NVS ats_cfg v4 lang=${langToken(ui.lang)}, LANG ${langToken(ui.lang).toUpperCase()})`);
   }
   if (acts & ACT.BOOTLOADER) {
     log('hw', `${L('Tryb wgrywania (BOOT)', 'Flash mode (BOOT)', '烧录模式（BOOT）')} → RTC_CNTL_FORCE_DOWNLOAD_BOOT + esp_restart() → ROM USB-Serial/JTAG 303A:1001`);
@@ -326,8 +344,8 @@ function simulateUsbReboot(kind) {
 }
 
 function focusLabel() {
-  if (ui.view === VIEW.MENU) return `„${menuItemLabelPl(ui.menu_cursor)}”`;
-  if (ui.view === VIEW.ECZAS_TAB) return `„${eczasTabLabelPl(ui.eczas_cursor)}”`;
+  if (ui.view === VIEW.MENU) return `„${menuItemLabel(ui.menu_cursor, ui.lang)}”`;
+  if (ui.view === VIEW.ECZAS_TAB) return `„${eczasTabLabel(ui.eczas_cursor, ui.lang)}”`;
   return '';
 }
 
@@ -335,7 +353,7 @@ function applyRotate(delta) {
   const act = uiRotate(ui, delta);
   const dir = delta > 0 ? L('prawo (+1)', 'right (+1)', '右转 (+1)') : L('lewo (-1)', 'left (-1)', '左转 (-1)');
   let what = '';
-  const draft = editDraftLabelPl(ui);
+  const draft = editDraftLabel(ui);
   if (draft) what = ` → ${focusLabel()}: ${L('wybór', 'choice', '选择')} ${draft} (${L('klik zatwierdza, długi anuluje', 'click confirms, long press cancels', '单击确认，长按取消')})`;
   else if (ui.view === VIEW.MENU || ui.view === VIEW.ECZAS_TAB) what = ` → ${focusLabel()}`;
   else if (act & ACT.BACKLIGHT_APPLY) {
@@ -358,10 +376,10 @@ function applyButton(ev, source = '') {
   const label = focusLabel();
   const wasEditing = (ui.view === VIEW.MENU && ui.menu_editing) || (ui.view === VIEW.ECZAS_TAB && ui.eczas_editing);
   const act = uiButton(ui, ev);
-  const draft = editDraftLabelPl(ui);
+  const draft = editDraftLabel(ui);
   const name = ev === BTN.LONG ? `${L('Długi klik', 'Long click', '长按')} (≥ ${ATS_ENC_LONG_PRESS_MS} ms)` : L('Krótki klik', 'Short click', '短按');
   let msg = `${name}${source ? ` [${source}]` : ''}`;
-  if (before !== ui.view) msg += ` → ${L('ekran', 'screen', '界面')} ${VIEW_NAMES[ui.view]}`;
+  if (before !== ui.view) msg += ` → ${L('ekran', 'screen', '界面')} ${viewNames()[ui.view]}`;
   else if (label && draft) msg += ` → ${label} (${L('EDYCJA', 'EDIT', '编辑')}: ${draft})`;
   else if (label && wasEditing && ev === BTN.LONG) msg += ` → ${label}: ${L('edycja anulowana', 'edit cancelled', '已取消编辑')}`;
   else if (label && wasEditing) msg += ` → ${label}: ${act ? L('zatwierdzono', 'confirmed', '已确认') : L('bez zmian', 'unchanged', '无变化')}`;
@@ -565,6 +583,7 @@ function renderLcd() {
 }
 
 function screenHint() {
+  const names = viewNames();
   const rot = L('Obrót', 'Rotate', '旋转');
   const clk = L('Klik', 'Click', '单击');
   const lng = L('Długi', 'Long', '长按');
@@ -573,21 +592,21 @@ function screenHint() {
   const editing = L('EDYCJA', 'EDIT', '编辑');
   switch (ui.view) {
     case VIEW.CLOCK:
-      return `ZEGAR ATOMOWY • ${rot}: ${L('głośność', 'volume', '音量')} • ${next}`;
+      return `${names[VIEW.CLOCK]} • ${rot}: ${L('głośność', 'volume', '音量')} • ${next}`;
     case VIEW.RADIO:
-      return `PR JEDYNKA 225 kHz • ${rot}: ${L('głośność', 'volume', '音量')} • ${next}`;
+      return `${names[VIEW.RADIO]} • ${rot}: ${L('głośność', 'volume', '音量')} • ${next}`;
     case VIEW.ANTENNA:
       return ui.mode === MODE.LW_TUNE
-        ? `STROJENIE ANTENY • ${rot}: ${L('częstotliwość LW', 'LW frequency', '长波频率')} ±1 kHz • ${next}`
-        : `STROJENIE ANTENY • ${rot}: BFO ±5 Hz (±100 Hz) • ${next}`;
+        ? `${names[VIEW.ANTENNA]} • ${rot}: ${L('częstotliwość LW', 'LW frequency', '长波频率')} ±1 kHz • ${next}`
+        : `${names[VIEW.ANTENNA]} • ${rot}: BFO ±5 Hz (±100 Hz) • ${next}`;
     case VIEW.MENU:
       return ui.menu_editing
-        ? `MENU PROJEKTU • ${editing} ${focusLabel()}: ${editDraftLabelPl(ui)} • ${edit}`
-        : `MENU PROJEKTU • ${focusLabel()} • ${rot}: ${L('wybór', 'select', '选择')} • ${clk}: ${L('edytuj/otwórz', 'edit/open', '编辑/打开')} • ${lng}: ${L('powrót', 'back', '返回')}`;
+        ? `${names[VIEW.MENU]} • ${editing} ${focusLabel()}: ${editDraftLabel(ui)} • ${edit}`
+        : `${names[VIEW.MENU]} • ${focusLabel()} • ${rot}: ${L('wybór', 'select', '选择')} • ${clk}: ${L('edytuj/otwórz', 'edit/open', '编辑/打开')} • ${lng}: ${L('powrót', 'back', '返回')}`;
     default:
       return ui.eczas_editing
-        ? `ZAKŁADKA PCSK-225 • ${editing} ${focusLabel()}: ${editDraftLabelPl(ui)} • ${edit}`
-        : `ZAKŁADKA PCSK-225 • ${focusLabel()} • ${clk}: ${L('edytuj lub otwórz', 'edit or open', '编辑或打开')} • ${lng}: ${L('Menu', 'Menu', '菜单')}`;
+        ? `${names[VIEW.ECZAS_TAB]} • ${editing} ${focusLabel()}: ${editDraftLabel(ui)} • ${edit}`
+        : `${names[VIEW.ECZAS_TAB]} • ${focusLabel()} • ${clk}: ${L('edytuj lub otwórz', 'edit or open', '编辑或打开')} • ${lng}: ${L('Menu', 'Menu', '菜单')}`;
   }
 }
 
@@ -610,7 +629,7 @@ function updateInspector() {
   const sign = (v) => (v > 0 ? `+${v}` : `${v}`);
   const modeCls = ui.mode === MODE.ECZAS_SSB ? (ssb ? 'ok' : 'warn') : '';
   setHtml('insp-si', 'si', [
-    row(L('Tryb', 'Mode', '模式'), `${siModeText()} • ${modeLabelPl(ui.mode)}`, modeCls),
+    row(L('Tryb', 'Mode', '模式'), `${siModeText()} • ${modeLabel(ui.mode, ui.lang)}`, modeCls),
     row(L('Częstotliwość', 'Frequency', '频率'), `${freq} kHz${ui.mode === MODE.ECZAS_SSB && ssb ? L(' (USB, nośna 225 kHz)', ' (USB, 225 kHz carrier)', '（USB，225 kHz 载波）') : ''}`),
     row('BFO', ssb ? `${sign(ui.bfo_hz)} Hz → ${L('ton', 'tone', '音调')} ${1000 + ui.bfo_hz} Hz` : `${sign(ui.bfo_hz)} Hz ${L('(nieaktywny w AM)', '(inactive in AM)', '（AM 下无效）')}`),
     row('RX_VOLUME', ui.mode === MODE.ECZAS_SSB && ssb && !ui.speaker_on ? `${SI4732_ECZAS_FIXED_VOL}/63 ${L('(stały poziom LOUT → IO11)', '(fixed LOUT level → IO11)', '（固定 LOUT 电平 → IO11）')}` : `${ui.volume}/63`),
@@ -669,7 +688,7 @@ function updateInspector() {
   ].join(''));
 
   $('tel-line').textContent = formatTelemetryLine(ui, tel);
-  $('view-pill').textContent = t('screen_pill', { name: VIEW_NAMES[ui.view] });
+  $('view-pill').textContent = t('screen_pill', { name: viewNames()[ui.view] });
   const hint = screenHint();
   if ($('screen-hint').textContent !== hint) $('screen-hint').textContent = hint;
 
@@ -838,7 +857,7 @@ function bindControls() {
     ui.view = v;
     ui.menu_editing = false;
     ui.eczas_editing = false;
-    log('ui', `${L('Skok do ekranu', 'Jump to screen', '跳转到界面')} ${VIEW_NAMES[v]}`);
+    log('ui', `${L('Skok do ekranu', 'Jump to screen', '跳转到界面')} ${viewNames()[v]}`);
     sim.dirty = true;
   }));
 
@@ -1030,6 +1049,11 @@ function boot() {
   bindLangSwitch($('lang-switch'), () => lang, (next) => {
     lang = next;
     applySimTranslations();
+    // The page switch also switches the simulated LCD (firmware: LANG PL|EN|ZH)
+    ui.lang = LCD_LANG[next] ?? LCD_LANG.pl;
+    log('hw', `${L('Język LCD', 'LCD language', '屏幕语言')} → ${langName(ui.lang)} (LANG ${langToken(ui.lang).toUpperCase()})`);
+    sim.dirty = true;
+    renderLcd();
     updateInspector();
   });
   log('hw', L('ESP32-S3 boot: ats_ui_init() → Jedynka AM, głośność 45, BFO -11 Hz, jasność 80%', 'ESP32-S3 boot: ats_ui_init() → Jedynka AM, volume 45, BFO -11 Hz, brightness 80%', 'ESP32-S3 启动：ats_ui_init() → Jedynka AM，音量 45，BFO -11 Hz，亮度 80%'));

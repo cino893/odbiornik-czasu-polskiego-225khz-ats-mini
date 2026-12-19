@@ -21,6 +21,9 @@ import {
   normalizeUsbModeToken,
   USB_MODE_TOKENS,
   USB_NTP_IP,
+  parseLcdLang,
+  buildLangCommand,
+  LCD_LANGS,
 } from '../site/parser.js';
 
 test('parses real STS line with UTC lock and fix=1', () => {
@@ -545,4 +548,92 @@ test('default language: saved choice, otherwise zh* → zh, pl* → pl, anything
   assert.equal(detectLang(store('xx'), nav('fr')), 'en');
   assert.equal(detectLang({ getItem: () => { throw new Error('private mode'); } }, nav('zh')), 'zh');
   assert.deepEqual(HTML_LANG, { pl: 'pl', en: 'en', zh: 'zh-CN' });
+});
+
+test('resolveInitialLang: ?lang=pl|en|zh wins over localStorage and navigator.language', async () => {
+  const { resolveInitialLang, langFromUrl, normalizeLang, withLangParam, LCD_LANG } = await import('../site/lang.js');
+  const store = (v) => ({ getItem: () => v });
+  const nav = (...languages) => ({ languages, language: languages[0] });
+  assert.equal(resolveInitialLang('?lang=en', store('zh'), nav('pl-PL')), 'en');
+  assert.equal(resolveInitialLang('?lang=zh', store('pl'), nav('en-US')), 'zh');
+  assert.equal(resolveInitialLang('?lang=pl', store('en'), nav('zh-CN')), 'pl');
+  assert.equal(resolveInitialLang('?x=1&lang=ZH-cn#monitor', store('en'), nav('pl')), 'zh');
+  assert.equal(resolveInitialLang('?lang=de', store('zh'), nav('pl')), 'zh', 'unknown ?lang= → stored choice');
+  assert.equal(resolveInitialLang('', store(null), nav('pl-PL')), 'pl', 'no ?lang= → browser language');
+  assert.equal(resolveInitialLang(undefined, store(null), nav('fr')), 'en');
+  assert.equal(langFromUrl('?lang='), null);
+  assert.deepEqual(['pl', 'PL', 'pl-PL', 'en-GB', 'EN', 'zh', 'zh_TW', 'cn', '中文', 'de', '', null].map(normalizeLang),
+    ['pl', 'pl', 'pl', 'en', 'en', 'zh', 'zh', 'zh', 'zh', null, null, null]);
+  assert.equal(withLangParam('./simulator.html', 'en'), './simulator.html?lang=en');
+  assert.equal(withLangParam('./simulator.html?lang=pl', 'zh'), './simulator.html?lang=zh');
+  assert.equal(withLangParam('./index.html#monitor', 'zh'), './index.html?lang=zh#monitor');
+  assert.equal(withLangParam('./index.html?board=xiao#flash', 'en'), './index.html?board=xiao&lang=en#flash');
+  assert.deepEqual(LCD_LANG, { pl: 0, en: 1, zh: 2 }, 'same order as ats_lang_t');
+  // index.html <-> simulator.html links exist (lang.js tags them with ?lang= at runtime)
+  const index = fs.readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
+  const simHtml = fs.readFileSync(new URL('../site/simulator.html', import.meta.url), 'utf8');
+  assert.ok((index.match(/href="\.\/simulator\.html"/g) || []).length >= 3);
+  assert.ok((simHtml.match(/href="\.\/index\.html/g) || []).length >= 2);
+  for (const f of ['app.js', 'simulator.js']) {
+    assert.match(fs.readFileSync(new URL(`../site/${f}`, import.meta.url), 'utf8'), /initPageLang\(\)/, `${f} uses ?lang=`);
+  }
+});
+
+test('ATS telemetry lang=pl|en|zh (LCD language) and LANG command; older lines without lang= stay valid', () => {
+  const base = 'ATS mode=eczas freq=224 bfo=-21 rssi=40 snr=20 vol=10 spk=0 bl=80 rot=0 vbat=3950 pct=76 usb=0 adc=55 si4732=1 patch=1 wifi_pause=0 wifi=0 dnr=0 aud=0 view=clock panel=ST7789 sync_win=0 sync_rem=0 usb_mode=ntp usb_cust=3';
+  assert.equal(parseAtsLine(base).lcdLang, null, 'older firmware without lang=');
+  assert.equal(parseAtsLine(`${base} lang=pl`).lcdLang, 'pl');
+  assert.equal(parseAtsLine(`${base} lang=en`).lcdLang, 'en');
+  const zh = parseAtsLine(`${base} lang=zh`);
+  assert.deepEqual([zh.lcdLang, zh.usbMode, zh.usbCustomMask, zh.freqKhz], ['zh', 'ntp', 3, 224]);
+  assert.equal(parseAtsLine(`${base} lang=xx`).lcdLang, null);
+  assert.equal(parseSerialLine(`${base} lang=zh`).lcdLang, 'zh');
+  assert.deepEqual(LCD_LANGS, ['pl', 'en', 'zh']);
+  assert.deepEqual(['pl', 'EN', 'zh', 'de'].map(parseLcdLang), ['pl', 'en', 'zh', null]);
+  assert.deepEqual(['pl', 'en', 'zh', 'xx'].map(buildLangCommand), ['LANG PL', 'LANG EN', 'LANG ZH', null]);
+});
+
+/** C string of wifi_dashboard_html.h for one board (#ifdef BOARD_ATS_MINI_V4 / #else / #endif). */
+function dashboardHtml(ats) {
+  const src = fs.readFileSync(new URL('../ESP32/firmware/src/wifi_dashboard_html.h', import.meta.url), 'utf8');
+  const body = src.split('ECZAS_DASHBOARD_HTML[] =')[1];
+  const stack = [];
+  let out = '';
+  for (const line of body.split('\n')) {
+    const t = line.trim();
+    if (t.startsWith('#ifdef')) stack.push(t.includes('BOARD_ATS_MINI_V4') ? ats : true);
+    else if (t.startsWith('#else')) stack.push(!stack.pop());
+    else if (t.startsWith('#endif')) stack.pop();
+    else if (stack.every(Boolean)) {
+      for (const m of line.matchAll(/"((?:[^"\\]|\\.)*)"/g)) out += m[1].replace(/\\(["\\])/g, '$1');
+    }
+  }
+  return out;
+}
+
+test('built-in WWW dashboard (192.168.7.1): PL | EN | 中文 switch, every text translated, valid script', () => {
+  for (const ats of [true, false]) {
+    const html = dashboardHtml(ats);
+    assert.ok(html.startsWith('<!DOCTYPE html>') && html.endsWith('</html>'), `complete page (ats=${ats})`);
+    for (const l of ['pl', 'en', 'zh']) assert.match(html, new RegExp(`data-l="${l}"`));
+    const script = html.split('<script>')[1].split('</script>')[0];
+    assert.doesNotThrow(() => new Function(script), 'dashboard script parses');
+    const dict = script.slice(script.indexOf('const L=') + 8, script.indexOf(';const T='));
+    const L = new Function(`return ${dict}`)();
+    const staticKeys = [...html.matchAll(/data-t="(\w+)"/g)].map((m) => m[1]);
+    assert.ok(staticKeys.length >= 25, `static texts (${staticKeys.length})`);
+    for (const k of staticKeys) {
+      for (const l of ['en', 'zh']) assert.ok(typeof L[l][k] === 'string' && L[l][k].length > 0, `${l}.${k} (ats=${ats})`);
+    }
+    const dynKeys = [...script.matchAll(/\bT\('(\w+)'\)/g)].map((m) => m[1]);
+    for (const k of [...dynKeys, 'yes', 'no', 'm_rc', 'm_c']) {
+      for (const l of ['pl', 'en', 'zh']) assert.ok(k in L[l] || (l === 'pl' && staticKeys.includes(k)), `${l}.${k} (ats=${ats})`);
+    }
+    assert.deepEqual(Object.keys(L.en).sort(), Object.keys(L.zh).sort(), 'EN/ZH key parity');
+    for (const l of ['en', 'zh']) {
+      for (const k of Object.keys(L[l])) assert.ok(!/[ąćęłńśźż]/i.test(L[l][k]), `no Polish letters in ${l}.${k}`);
+    }
+    assert.match(script, /localStorage\.getItem\('eczas_lang'\)/);
+    assert.match(script, /navigator\.language/);
+  }
 });

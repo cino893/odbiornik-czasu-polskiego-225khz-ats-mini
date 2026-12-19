@@ -1,14 +1,15 @@
 /*
  * ATS-Mini V4 web simulator parity harness.
  *
- * Runs the REAL firmware UI state machine (ats_mini_ui.c), font (ats_mini_font.c)
- * and RGB565 renderer (ats_mini_render.c) from a tiny text script on stdin and
+ * Runs the REAL firmware UI state machine (ats_mini_ui.c), font (ats_mini_font.c,
+ * incl. the CJK glyphs) and RGB565 renderer (ats_mini_render.c, PL / EN / ZH
+ * texts via `ui lang 0|1|2`) from a tiny text script on stdin and
  * dumps every rendered 320x170 frame as little-endian RGB565 so that
  * site/test_ats_sim.mjs can compare site/ats_sim.js against it pixel by pixel.
  *
  * Usage:
  *   sim_dump_frames <frames.bin> < script.txt   (state lines on stdout)
- *   sim_dump_frames --selfcheck                 (ctest: strip == full frame on all views)
+ *   sim_dump_frames --selfcheck                 (ctest: strip == full frame on all views, all languages)
  *
  * Script commands (one per line, '#' comments):
  *   reset                 ats_ui_init() + zeroed telemetry
@@ -103,6 +104,7 @@ static int set_ui(ats_ui_state_t *ui, const char *key, const char *val)
     SET_BOOL(*ui, dirty_radio)
     SET_BOOL(*ui, dirty_backlight)
     SET_BOOL(*ui, dirty_rotation)
+    SET_NUM(*ui, lang)
     SET_NUM(*ui, pending_actions)
     return -1;
 }
@@ -159,7 +161,7 @@ static void print_state(const char *name, const ats_ui_state_t *ui, uint32_t act
            "lw_freq_khz=%u bfo_hz=%d volume=%u speaker_on=%d "
            "backlight_pct=%u rotate_180=%d enc_half_step=%d wifi_on=%d dnr_on=%d usb_audio_on=%d "
            "antcap=%u ant_tune_busy=%d "
-           "dirty_radio=%d dirty_backlight=%d dirty_rotation=%d pending_actions=%u acts=%u\n",
+           "dirty_radio=%d dirty_backlight=%d dirty_rotation=%d lang=%u pending_actions=%u acts=%u\n",
            name, (int)ui->mode, (int)ui->view, (int)ui->prev_view,
            (unsigned)ui->menu_cursor, (unsigned)ui->menu_scroll,
            (unsigned)ui->eczas_cursor, (unsigned)ui->eczas_scroll, ui->menu_editing ? 1 : 0,
@@ -169,7 +171,7 @@ static void print_state(const char *name, const ats_ui_state_t *ui, uint32_t act
            ui->wifi_on ? 1 : 0, ui->dnr_on ? 1 : 0, ui->usb_audio_on ? 1 : 0,
            (unsigned)ui->antcap, ui->ant_tune_busy ? 1 : 0,
            ui->dirty_radio ? 1 : 0, ui->dirty_backlight ? 1 : 0, ui->dirty_rotation ? 1 : 0,
-           (unsigned)ui->pending_actions, (unsigned)acts);
+           (unsigned)ui->lang, (unsigned)ui->pending_actions, (unsigned)acts);
 }
 
 static int selfcheck(void)
@@ -197,33 +199,38 @@ static int selfcheck(void)
     tel.ssb_active = true;
     copy_str(tel.panel_name, sizeof(tel.panel_name), "ST7789");
     int fails = 0;
-    for (int v = 0; v < (int)ATS_VIEW_COUNT; ++v) {
-        ats_ui_init(&ui);
-        ui.mode = ATS_MODE_ECZAS_SSB;
-        ui.view = (ats_screen_view_t)v;
-        int diff = render_checked(&ui, &tel);
-        int changes = 0;
-        for (int i = 1; i < FRAME_PX; ++i) {
-            if (s_full[i] != s_full[i - 1]) {
-                changes++;
+    for (int lang = 0; lang < (int)ATS_LANG_COUNT; ++lang) {
+        for (int v = 0; v < (int)ATS_VIEW_COUNT; ++v) {
+            ats_ui_init(&ui);
+            ui.mode = ATS_MODE_ECZAS_SSB;
+            ui.view = (ats_screen_view_t)v;
+            ui.lang = (uint8_t)lang;
+            int diff = render_checked(&ui, &tel);
+            int changes = 0;
+            for (int i = 1; i < FRAME_PX; ++i) {
+                if (s_full[i] != s_full[i - 1]) {
+                    changes++;
+                }
+            }
+            printf("selfcheck lang=%s view=%s strip_vs_full_diff=%d color_transitions=%d\n",
+                   ats_lang_token((ats_lang_t)lang), ats_view_name((ats_screen_view_t)v), diff, changes);
+            if (diff != 0 || changes < 500) {
+                fails++;
             }
         }
-        printf("selfcheck view=%s strip_vs_full_diff=%d color_transitions=%d\n",
-               ats_view_name((ats_screen_view_t)v), diff, changes);
-        if (diff != 0 || changes < 500) {
-            fails++;
+        for (int r = (int)ATS_USB_REBOOT_MODE; r <= (int)ATS_USB_REBOOT_BOOTLOADER; ++r) {
+            ats_ui_init(&ui);
+            ui.usb_mode = 2u;
+            ui.usb_custom_mask = 6u;
+            ui.lang = (uint8_t)lang;
+            tel.usb_reboot = (uint8_t)r;
+            int diff = render_checked(&ui, &tel);
+            printf("selfcheck lang=%s usb_reboot=%d strip_vs_full_diff=%d\n", ats_lang_token((ats_lang_t)lang), r, diff);
+            if (diff != 0) {
+                fails++;
+            }
         }
-    }
-    for (int r = (int)ATS_USB_REBOOT_MODE; r <= (int)ATS_USB_REBOOT_BOOTLOADER; ++r) {
-        ats_ui_init(&ui);
-        ui.usb_mode = 2u;
-        ui.usb_custom_mask = 6u;
-        tel.usb_reboot = (uint8_t)r;
-        int diff = render_checked(&ui, &tel);
-        printf("selfcheck usb_reboot=%d strip_vs_full_diff=%d\n", r, diff);
-        if (diff != 0) {
-            fails++;
-        }
+        tel.usb_reboot = 0u;
     }
     tel.usb_reboot = 0u;
     printf("selfcheck: %s\n", fails == 0 ? "ok" : "FAILED");

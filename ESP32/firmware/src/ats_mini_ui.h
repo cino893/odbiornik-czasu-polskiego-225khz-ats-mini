@@ -28,6 +28,14 @@ typedef enum {
     ATS_MODE_COUNT = 3
 } ats_radio_mode_t;
 
+/* LCD + menu language (NVS prefs v4 "lang", CLI LANG PL|EN|ZH, telemetry lang=). */
+typedef enum {
+    ATS_LANG_PL = 0,         /* Polski (default, also for v2/v3 prefs) */
+    ATS_LANG_EN = 1,         /* English */
+    ATS_LANG_ZH = 2,         /* 中文 (简体) */
+    ATS_LANG_COUNT = 3
+} ats_lang_t;
+
 typedef enum {
     ATS_VIEW_CLOCK = 0,      /* Ekran 1: Zegar Atomowy (domyślny) */
     ATS_VIEW_RADIO = 1,      /* Ekran 2: PR Jedynka 225 kHz AM + streaming */
@@ -38,7 +46,7 @@ typedef enum {
     ATS_VIEW_COUNT = 5
 } ats_screen_view_t;
 
-/* Settings (Tryb pracy .. Enkoder, except Auto-strojenie ant.) are edited with
+/* Settings (Tryb pracy .. Język, except Auto-strojenie ant.) are edited with
  * click -> rotate -> click; actions/navigation items run on a single click.
  * The enum is the item id (menu_cursor); the on-screen row order comes from
  * ats_menu_row_item(): the three ATS_MENU_USB_* Własny checkboxes are rows
@@ -57,17 +65,18 @@ typedef enum {
     ATS_MENU_BACKLIGHT = 10, /* Jasność ekranu (10..100%) */
     ATS_MENU_ROTATION = 11,  /* Obrót ekranu (0° / 180°) */
     ATS_MENU_ENCODER = 12,   /* Enkoder (Pełny / Półkrok) */
-    ATS_MENU_BOOTLOADER = 13,/* Tryb wgrywania (BOOT): ROM USB download mode */
-    ATS_MENU_BACK = 14,      /* Powrót */
-    ATS_MENU_USB_NTP = 15,   /* Własny only: [✓] USB: NTP + WWW (USB-NCM 192.168.7.1) */
-    ATS_MENU_USB_AUDIO = 16, /* Własny only: [✓] USB: Radio (Audio UAC1 16 kHz) */
-    ATS_MENU_USB_NMEA = 17,  /* Własny only: [ ] USB: Czas (NMEA COM) */
-    ATS_MENU_COUNT = 18
+    ATS_MENU_LANG = 13,      /* Język / Language / 语言 (Polski / English / 中文) */
+    ATS_MENU_BOOTLOADER = 14,/* Tryb wgrywania (BOOT): ROM USB download mode */
+    ATS_MENU_BACK = 15,      /* Powrót */
+    ATS_MENU_USB_NTP = 16,   /* Własny only: [✓] USB: NTP + WWW (USB-NCM 192.168.7.1) */
+    ATS_MENU_USB_AUDIO = 17, /* Własny only: [✓] USB: Radio (Audio UAC1 16 kHz) */
+    ATS_MENU_USB_NMEA = 18,  /* Własny only: [ ] USB: Czas (NMEA COM) */
+    ATS_MENU_COUNT = 19
 } ats_menu_item_t;
 
 /* Rows of MENU PROJEKTU without / with the Własny checkboxes. */
-#define ATS_MENU_ROWS_BASE       15u
-#define ATS_MENU_ROWS_CUSTOM     18u
+#define ATS_MENU_ROWS_BASE       16u
+#define ATS_MENU_ROWS_CUSTOM     19u
 
 typedef enum {
     ATS_ECZAS_HTTP_WIFI = 0,     /* [ ] Serwer HTTP + Wi-Fi (edycja: klik, obrót, klik) */
@@ -106,8 +115,12 @@ typedef enum {
     ATS_ACT_ROTATION_APPLY   = (1u << 7),
     ATS_ACT_ENCODER_APPLY    = (1u << 8),
     ATS_ACT_BOOTLOADER       = (1u << 9),
-    ATS_ACT_ANT_TUNE         = (1u << 10) /* start (or cancel a running) ANTCAP scan */
+    ATS_ACT_ANT_TUNE         = (1u << 10), /* start (or cancel a running) ANTCAP scan */
+    ATS_ACT_LANG_APPLY       = (1u << 11)  /* LCD language changed: redraw + save NVS prefs */
 } ats_ui_action_t;
+
+/* Every ats_ui_action_t bit fits the 16-bit ats_ui_state_t.pending_actions. */
+#define ATS_ACT_ALL_MASK         0x0FFFu
 
 /* Full-screen reboot notice while the board persists a new USB mode or enters
  * the ROM USB download bootloader. */
@@ -160,14 +173,17 @@ typedef struct {
     bool dirty_radio;        /* caller should push changes to SI4732/amp */
     bool dirty_backlight;    /* caller should update PWM backlight */
     bool dirty_rotation;     /* caller should update LCD MADCTL rotation */
-    uint32_t pending_actions;/* accumulated ats_ui_action_t bitmask */
+    uint8_t lang;            /* ats_lang_t LCD language (NVS prefs v4), default ATS_LANG_PL */
+    uint16_t pending_actions;/* accumulated ats_ui_action_t bitmask (ATS_ACT_ALL_MASK) */
 } ats_ui_state_t;
 
 /* NVS persisted user radio/display preferences (opt-in Wi-Fi/DNR/USB are NEVER persisted!) */
 #define ATS_PREFS_MAGIC      0x41545331u /* "ATS1" */
-#define ATS_PREFS_VERSION    3u          /* v3: + antcap (v2 blobs still load with antcap = AUTO) */
+#define ATS_PREFS_VERSION    4u          /* v4: + lang (v3/v2 blobs still load with lang = PL) */
+#define ATS_PREFS_VERSION_V3 3u          /* v3: + antcap (v2 blobs still load with antcap = AUTO) */
 #define ATS_PREFS_VERSION_V2 2u          /* v2: default BFO=-11 Hz + enc_half_step */
 
+/* v4 keeps the 24-byte v3 layout: lang uses the low byte of the old reserved u16. */
 typedef struct {
     uint32_t magic;
     uint16_t version;
@@ -180,7 +196,8 @@ typedef struct {
     uint8_t  rotate_180;
     uint8_t  enc_half_step;
     uint16_t antcap;         /* 0 = AUTO, 1..6143 manual */
-    uint16_t reserved;
+    uint8_t  lang;           /* ats_lang_t (v4); always 0 in v3 blobs */
+    uint8_t  reserved;
     uint32_t crc32;
 } ats_mini_prefs_t;
 
@@ -381,19 +398,39 @@ uint16_t ats_ui_tuned_freq_khz(const ats_ui_state_t *ui, bool ssb_active);
 /* Host-testable NVS preference serialization/validation (never modifies wifi/dnr/usb_audio) */
 void ats_prefs_from_ui(const ats_ui_state_t *ui, ats_mini_prefs_t *out);
 bool ats_prefs_apply_to_ui(const ats_mini_prefs_t *prefs, ats_ui_state_t *ui);
-/* Raw NVS blob: v3 (24 B) or legacy v2 (20 B, antcap = AUTO); anything else is rejected. */
+/* Raw NVS blob: v4 / v3 (24 B, v3 -> lang = PL) or legacy v2 (20 B, antcap = AUTO,
+ * lang = PL); anything else is rejected. */
 bool ats_prefs_load_blob(const void *blob, size_t len, ats_ui_state_t *ui);
 
-/* Telemetry & Polish display labels */
+/* Languages: "pl" | "en" | "zh" tokens (telemetry lang=), own names
+ * "Polski" | "English" | "中文" (menu value), CLI parser for LANG PL|EN|ZH
+ * (case-insensitive; also POLSKI, ENGLISH, CN, ZH-CN, CHINESE). */
+ats_lang_t ats_lang_sanitize(int lang);
+const char *ats_lang_token(ats_lang_t lang);
+const char *ats_lang_name(ats_lang_t lang);
+bool ats_lang_parse(const char *text, ats_lang_t *out);
+
+/* Telemetry names & localized display labels (the *_pl variants are ATS_LANG_PL) */
 const char *ats_mode_name(ats_radio_mode_t mode);      /* "eczas", "am", "lw" */
+const char *ats_mode_label(ats_radio_mode_t mode, ats_lang_t lang);
 const char *ats_mode_label_pl(ats_radio_mode_t mode);  /* Polish LCD label */
 const char *ats_view_name(ats_screen_view_t view);     /* "clock", "radio", "antenna", "menu", "eczas" */
+const char *ats_menu_item_label(ats_menu_item_t item, ats_lang_t lang);
 const char *ats_menu_item_label_pl(ats_menu_item_t item);
+const char *ats_eczas_tab_label(ats_eczas_tab_item_t item, ats_lang_t lang);
 const char *ats_eczas_tab_label_pl(ats_eczas_tab_item_t item);
+/* LCD label of a USB mode (PL = usb_mode_label_pl()). */
+const char *ats_usb_mode_label(int usb_mode, ats_lang_t lang);
 
 /* Sakamoto Gregorian weekday helper (0=Niedziela .. 6=Sobota) */
 uint8_t ats_weekday_from_ymd(uint16_t year, uint8_t month, uint8_t day);
+const char *ats_weekday_name(uint16_t year, uint8_t month, uint8_t day, ats_lang_t lang);
 const char *ats_polish_weekday(uint16_t year, uint8_t month, uint8_t day);
+
+/* Every LCD string of ats_mini_render.c in all languages (texts and printf
+ * formats; host tests check glyph coverage and identical conversions). */
+unsigned ats_ui_text_count(void);
+const char *ats_ui_text(ats_lang_t lang, unsigned id);
 
 /* Battery curve (3.20 V -> 0%, 4.18 V -> 100%) */
 uint8_t ats_battery_mv_to_pct(uint16_t vbat_mv);
@@ -419,6 +456,18 @@ void ats_ui_render_strip(const ats_ui_state_t *ui,
                          int strip_h,
                          uint16_t *rgb565_buf,
                          bool swap_bytes);
+
+#ifdef ATS_RENDER_TEXT_AUDIT
+/* Host-test hook (never in firmware): every drawn text with its exact pixel
+ * box, and every printf into a too-small line buffer (truncated = true). */
+typedef struct {
+    int x, y, w, h;          /* pixel box of the whole string */
+    int scale;
+    const char *text;
+    bool truncated;          /* formatted line did not fit its buffer */
+} ats_text_audit_t;
+extern void (*ats_render_text_audit)(const ats_text_audit_t *t);
+#endif
 
 /* Format ATS telemetry line for USB-Serial Web Monitor */
 size_t ats_format_telemetry_line(char *out,

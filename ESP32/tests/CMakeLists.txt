@@ -88,7 +88,8 @@ target_include_directories(usb_mode_proto PRIVATE
 target_compile_features(usb_mode_proto PRIVATE c_std_11)
 add_test(NAME usb_mode_proto COMMAND usb_mode_proto)
 
-# Pure-C ATS-Mini V4 SI4732 protocol, Polish UTF-8 font, rotary encoder, battery curve & RGB565 UI tests.
+# Pure-C ATS-Mini V4 SI4732 protocol, UTF-8 font (Polish + CJK), rotary encoder, battery curve,
+# RGB565 UI tests and the PL / EN / ZH text audit (every drawn string fits 320x170, no '?' glyph).
 add_executable(ats_mini
     ${CMAKE_SOURCE_DIR}/firmware/test/test_ats_mini.c
     ${CMAKE_SOURCE_DIR}/firmware/src/usb_mode_proto.c
@@ -100,6 +101,7 @@ target_link_libraries(ats_mini PRIVATE m)
 target_include_directories(ats_mini PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/firmware/src)
+target_compile_definitions(ats_mini PRIVATE ATS_RENDER_TEXT_AUDIT=1)
 target_compile_features(ats_mini PRIVATE c_std_11)
 add_test(NAME ats_mini COMMAND ats_mini)
 

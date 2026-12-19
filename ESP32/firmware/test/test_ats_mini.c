@@ -519,6 +519,39 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(ui.enc_half_step == false);
     CHECK(act == (uint32_t)ATS_ACT_ENCODER_APPLY);
 
+    /* Język (ATS_MENU_LANG = 13): two-click edit Polski -> English -> 中文 (wraps), long press cancels */
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.menu_cursor == ATS_MENU_LANG);
+    CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_LANG), "Język") == 0);
+    CHECK(strcmp(ats_menu_item_label(ATS_MENU_LANG, ATS_LANG_EN), "Language") == 0);
+    CHECK(strcmp(ats_menu_item_label(ATS_MENU_LANG, ATS_LANG_ZH), "语言") == 0);
+    CHECK(ui.lang == (uint8_t)ATS_LANG_PL);
+    (void)ats_ui_take_actions(&ui);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.menu_editing && ui.edit_val == (int16_t)ATS_LANG_PL);
+    CHECK(ats_ui_on_rotate(&ui, 1) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.edit_val == (int16_t)ATS_LANG_EN && ui.lang == (uint8_t)ATS_LANG_PL); /* draft only */
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.edit_val == (int16_t)ATS_LANG_ZH);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.edit_val == (int16_t)ATS_LANG_PL); /* wraps around */
+    (void)ats_ui_on_rotate(&ui, -1);
+    CHECK(ui.edit_val == (int16_t)ATS_LANG_ZH);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_LONG) == (uint32_t)ATS_ACT_NONE); /* cancel */
+    CHECK(!ui.menu_editing && ui.lang == (uint8_t)ATS_LANG_PL && ui.view == ATS_VIEW_MENU);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, 1);
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT); /* commit English */
+    CHECK(act == (uint32_t)ATS_ACT_LANG_APPLY);
+    CHECK(ui.lang == (uint8_t)ATS_LANG_EN && !ui.menu_editing);
+    CHECK(ats_ui_take_actions(&ui) == (uint32_t)ATS_ACT_LANG_APPLY);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE); /* unchanged draft: no action */
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, -1);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_LANG_APPLY);
+    CHECK(ui.lang == (uint8_t)ATS_LANG_PL);
+
     /* Tryb wgrywania (BOOT): one click requests the ROM USB download bootloader */
     (void)ats_ui_on_rotate(&ui, 1);
     CHECK(ui.menu_cursor == ATS_MENU_BOOTLOADER);
@@ -772,8 +805,9 @@ static void test_nvs_prefs_serialization_and_safety(void)
     ats_mini_prefs_t prefs;
     ats_prefs_from_ui(&src, &prefs);
     CHECK(prefs.magic == ATS_PREFS_MAGIC);
-    CHECK(prefs.version == 3u);
+    CHECK(prefs.version == 4u);
     CHECK(prefs.version == ATS_PREFS_VERSION);
+    CHECK(prefs.lang == (uint8_t)ATS_LANG_PL);
 
     /* Apply into fresh boot UI state */
     ats_ui_state_t dst;
@@ -873,6 +907,8 @@ static void test_prefs_v2_migration_and_antcap(void)
     CHECK(!ats_prefs_load_blob(&v2, sizeof(v2), &ui));
     CHECK(!ats_prefs_load_blob(&v2, 19u, &ui));
 
+    CHECK(ui.lang == (uint8_t)ATS_LANG_PL); /* v2 has no language: Polski */
+
     /* v3 round trip keeps a manual ANTCAP, clamps out-of-range values */
     ats_ui_state_t src;
     ats_ui_init(&src);
@@ -885,6 +921,36 @@ static void test_prefs_v2_migration_and_antcap(void)
     src.antcap = 9000u;
     ats_prefs_from_ui(&src, &p);
     CHECK(p.antcap == SI4732_ANTCAP_MAX);
+
+    /* v4: the language round-trips; a legacy v3 blob (same 24 B layout, reserved = 0)
+     * migrates with lang = PL and everything else kept */
+    ats_ui_init(&src);
+    src.lang = (uint8_t)ATS_LANG_ZH;
+    src.antcap = 2881u;
+    src.volume = 21u;
+    ats_prefs_from_ui(&src, &p);
+    CHECK(p.version == ATS_PREFS_VERSION && p.lang == (uint8_t)ATS_LANG_ZH && p.reserved == 0u);
+    ats_ui_init(&ui);
+    CHECK(ats_prefs_load_blob(&p, sizeof(p), &ui) && ui.lang == (uint8_t)ATS_LANG_ZH && ui.volume == 21u);
+    ats_mini_prefs_t v3 = p;
+    v3.version = ATS_PREFS_VERSION_V3;
+    v3.lang = 0u;
+    v3.crc32 = si4732_crc32((const uint8_t *)&v3, offsetof(ats_mini_prefs_t, crc32));
+    ats_ui_init(&ui);
+    ui.lang = (uint8_t)ATS_LANG_EN;
+    CHECK(ats_prefs_load_blob(&v3, sizeof(v3), &ui));
+    CHECK(ui.lang == (uint8_t)ATS_LANG_PL && ui.antcap == 2881u && ui.volume == 21u);
+    v3.crc32 ^= 4u; /* corrupt v3 blob rejected, state untouched */
+    ui.lang = (uint8_t)ATS_LANG_EN;
+    CHECK(!ats_prefs_load_blob(&v3, sizeof(v3), &ui) && ui.lang == (uint8_t)ATS_LANG_EN);
+    CHECK(!ats_prefs_apply_to_ui(&v3, &ui)); /* only v4 applies directly */
+    /* Corrupt (out-of-range) language with a valid CRC falls back to Polski */
+    p.lang = 7u;
+    p.crc32 = si4732_crc32((const uint8_t *)&p, offsetof(ats_mini_prefs_t, crc32));
+    CHECK(ats_prefs_load_blob(&p, sizeof(p), &ui) && ui.lang == (uint8_t)ATS_LANG_PL);
+    src.lang = 9u;
+    ats_prefs_from_ui(&src, &p);
+    CHECK(p.lang == (uint8_t)ATS_LANG_PL);
 
     /* ANTCAP bytes 4..5 of AM / SSB AM_TUNE_FREQ + AM_TUNE_STATUS READANTCAP */
     uint8_t b[8];
@@ -930,8 +996,10 @@ static void test_prefs_v2_migration_and_antcap(void)
     tel.snr_db = 255u;
     tel.wifi_sync_rem_s = 65535u;
     memset(tel.panel_name, 'X', sizeof(tel.panel_name) - 1u);
+    ui.lang = (uint8_t)ATS_LANG_ZH;
     size_t n = ats_format_telemetry_line(line, sizeof(line) - 2u, &ui, &tel);
     CHECK(n < sizeof(line) - 3u && strstr(line, "usb_mode=ntp") != NULL);
+    CHECK(n > 8u && strcmp(line + n - 8u, " lang=zh") == 0);
 }
 
 /* Synthetic ferrite resonance (peak at ANTCAP 2900, ~50 dBµV) for the planner */
@@ -1355,26 +1423,27 @@ static void test_usb_custom_menu_rows(void)
 
     ats_ui_init(&ui);
     memset(&tel, 0, sizeof(tel));
-    /* Monitor and Zegar NTP: the menu is exactly the 15 rows it always was */
+    /* Monitor and Zegar NTP: the menu is exactly the 16 base rows (Język included) */
     for (int m = 0; m < 2; ++m) {
         ui.usb_mode = (uint8_t)m;
-        CHECK(ats_menu_row_count(&ui) == 15u);
-        for (uint8_t r = 0u; r < 15u; ++r) {
+        CHECK(ats_menu_row_count(&ui) == 16u);
+        for (uint8_t r = 0u; r < 16u; ++r) {
             CHECK(ats_menu_row_item(&ui, r) == (ats_menu_item_t)r);
             CHECK(ats_menu_item_row(&ui, (ats_menu_item_t)r) == r);
         }
         CHECK(ats_menu_item_row(&ui, ATS_MENU_USB_NMEA) == (uint8_t)ATS_MENU_USB_MODE);
     }
     ui.usb_mode = (uint8_t)USB_MODE_CUSTOM;
-    CHECK(ats_menu_row_count(&ui) == 18u);
+    CHECK(ats_menu_row_count(&ui) == 19u);
     CHECK(ats_menu_row_item(&ui, 4u) == ATS_MENU_USB_MODE);
     CHECK(ats_menu_row_item(&ui, 5u) == ATS_MENU_USB_NTP);
     CHECK(ats_menu_row_item(&ui, 6u) == ATS_MENU_USB_AUDIO);
     CHECK(ats_menu_row_item(&ui, 7u) == ATS_MENU_USB_NMEA);
     CHECK(ats_menu_row_item(&ui, 8u) == ATS_MENU_SPEAKER);
-    CHECK(ats_menu_row_item(&ui, 17u) == ATS_MENU_BACK);
+    CHECK(ats_menu_row_item(&ui, 16u) == ATS_MENU_LANG);
+    CHECK(ats_menu_row_item(&ui, 18u) == ATS_MENU_BACK);
     CHECK(ats_menu_row_item(&ui, 40u) == ATS_MENU_BACK);
-    for (uint8_t r = 0u; r < 18u; ++r) {
+    for (uint8_t r = 0u; r < 19u; ++r) {
         CHECK(ats_menu_item_row(&ui, ats_menu_row_item(&ui, r)) == r);
     }
     CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_USB_NTP), "USB: NTP + WWW") == 0);
@@ -1420,11 +1489,11 @@ static void test_usb_custom_menu_rows(void)
     (void)ats_ui_on_rotate(&ui, -1);
     CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_USB_MODE_APPLY);
     CHECK(ui.usb_custom_mask == (uint8_t)(USB_CUST_NTP | USB_CUST_AUDIO));
-    /* Scroll to the end: 18 rows */
+    /* Scroll to the end: 19 rows */
     for (int i = 0; i < 30; ++i) {
         (void)ats_ui_on_rotate(&ui, 1);
     }
-    CHECK(ui.menu_cursor == ATS_MENU_BACK && ui.menu_scroll == 13u);
+    CHECK(ui.menu_cursor == ATS_MENU_BACK && ui.menu_scroll == 14u);
     ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
 
     /* Telemetry reports the stored (sanitized) Własny mask */
@@ -1442,6 +1511,392 @@ static void test_usb_custom_menu_rows(void)
         snprintf(buf, sizeof(buf), "%s | PID 0x4003", usb_mode_resolve(USB_MODE_CUSTOM, k)->profile);
         CHECK(ats_font_measure_px(buf, 1) <= 288);
     }
+}
+
+/* ===================== PL / EN / 中文 LCD texts ===================== */
+
+static const ats_lang_t ALL_LANGS[ATS_LANG_COUNT] = {ATS_LANG_PL, ATS_LANG_EN, ATS_LANG_ZH};
+
+/* Every codepoint has its own glyph (5x10 Latin/Polish or 11x10 CJK): no '?' fallback. */
+static void check_glyphs(const char *s)
+{
+    const char *p = s;
+    for (;;) {
+        uint32_t cp = ats_utf8_next(&p);
+        if (cp == 0u) {
+            break;
+        }
+        if (!ats_font_has_glyph(cp)) {
+            fprintf(stderr, "FAIL no glyph U+%04X in \"%s\"\n", (unsigned)cp, s);
+            exit(1);
+        }
+    }
+}
+
+/* printf conversions of a format ("%2u|%+d|%s|%%"), compared across languages. */
+static void format_signature(const char *fmt, char *out, size_t cap)
+{
+    size_t n = 0u;
+    for (const char *p = fmt; *p != '\0'; ++p) {
+        if (*p != '%') {
+            continue;
+        }
+        const char *q = p + 1;
+        while (*q != '\0' && strchr("-+ 0123456789.", *q) != NULL) {
+            ++q;
+        }
+        CHECK(*q != '\0' && strchr("dusxX%", *q) != NULL);
+        size_t len = (size_t)(q - p) + 1u;
+        CHECK(n + len + 2u < cap);
+        memcpy(out + n, p, len);
+        n += len;
+        out[n++] = '|';
+        p = q;
+    }
+    out[n] = '\0';
+}
+
+#define AUDIT_MAX 96
+typedef struct {
+    int x, y, w, h;
+    char text[128]; /* copy: the renderer's line buffers are gone after the frame */
+} audit_text_t;
+static audit_text_t s_audit[AUDIT_MAX];
+static int s_audit_n;
+static int s_audit_truncated;
+
+static void audit_hook(const ats_text_audit_t *t)
+{
+    if (t->truncated) {
+        fprintf(stderr, "truncated line: \"%s\"\n", t->text);
+        s_audit_truncated++;
+        return;
+    }
+    CHECK(s_audit_n < AUDIT_MAX);
+    CHECK(strlen(t->text) < sizeof(s_audit[0].text));
+    audit_text_t *a = &s_audit[s_audit_n++];
+    a->x = t->x;
+    a->y = t->y;
+    a->w = t->w;
+    a->h = t->h;
+    snprintf(a->text, sizeof(a->text), "%s", t->text);
+}
+
+static int s_audit_frames;
+
+/* Render one full frame and check every drawn string: inside 320x170, own
+ * glyphs only, no truncated printf line and no two strings touching each
+ * other (6 px minimum gap on a shared row, e.g. left vs right footer). */
+static void audit_frame(const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel, const char *what)
+{
+    static uint16_t frame[ATS_LCD_W * ATS_LCD_H];
+    s_audit_n = 0;
+    s_audit_truncated = 0;
+    ats_render_text_audit = audit_hook;
+    ats_ui_render_strip(ui, tel, 0, ATS_LCD_H, frame, false);
+    ats_render_text_audit = NULL;
+    s_audit_frames++;
+    bool overlay = tel->usb_reboot != (uint8_t)ATS_USB_REBOOT_NONE;
+    /* The reboot notice (its 4 lines are drawn last) covers the screen below it */
+    int first_pair = overlay ? s_audit_n - 4 : 0;
+    CHECK(first_pair >= 0);
+    int fails = s_audit_truncated;
+    for (int i = 0; i < s_audit_n; ++i) {
+        const audit_text_t *a = &s_audit[i];
+        check_glyphs(a->text);
+        if (a->x < 0 || a->y < 0 || a->x + a->w > ATS_LCD_W || a->y + a->h > ATS_LCD_H) {
+            fprintf(stderr, "outside 320x170: \"%s\" x=%d w=%d y=%d\n", a->text, a->x, a->w, a->y);
+            fails++;
+        }
+        /* Footer bar: left text from x=8, right hints end at x=314 */
+        if (a->y == 152 && a->x + a->w > 314) {
+            fprintf(stderr, "footer past 314 px: \"%s\" x=%d w=%d\n", a->text, a->x, a->w);
+            fails++;
+        }
+        if (i < first_pair) {
+            continue;
+        }
+        if (overlay && (a->x < 16 || a->x + a->w > 304)) {
+            fprintf(stderr, "outside the reboot card: \"%s\" x=%d w=%d\n", a->text, a->x, a->w);
+            fails++;
+        }
+        for (int j = i + 1; j < s_audit_n; ++j) {
+            const audit_text_t *b = &s_audit[j];
+            bool y_overlap = a->y < b->y + b->h && b->y < a->y + a->h;
+            bool x_close = a->x < b->x + b->w + 6 && b->x < a->x + a->w + 6;
+            if (y_overlap && x_close && a->w > 0 && b->w > 0) {
+                fprintf(stderr, "overlap: \"%s\" (x=%d w=%d y=%d) vs \"%s\" (x=%d w=%d y=%d)\n",
+                        a->text, a->x, a->w, a->y, b->text, b->x, b->w, b->y);
+                fails++;
+            }
+        }
+    }
+    if (fails != 0) {
+        fprintf(stderr, "FAIL text audit (%s, lang=%s, view=%s, cursor=%u, scroll=%u, editing=%d)\n", what,
+                ats_lang_token((ats_lang_t)ui->lang), ats_view_name(ui->view), (unsigned)ui->menu_cursor,
+                (unsigned)ui->menu_scroll, ui->menu_editing ? 1 : 0);
+        exit(1);
+    }
+}
+
+static void test_cjk_font(void)
+{
+    unsigned n = ats_font_cjk_count();
+    CHECK(n >= 80u && n <= 200u);
+    for (unsigned i = 0u; i < n; ++i) {
+        const ats_cjk_glyph_t *g = ats_font_cjk_at(i);
+        CHECK(g != NULL);
+        CHECK((g->cp >= 0x3000u && g->cp <= 0x9FFFu) || (g->cp >= 0xFF00u && g->cp <= 0xFFEFu));
+        if (i > 0u) {
+            CHECK(ats_font_cjk_at(i - 1u)->cp < g->cp); /* sorted for the binary search */
+        }
+        int px = 0;
+        for (int r = 0; r < ATS_FONT_H; ++r) {
+            CHECK((g->rows[r] & ~0x7FFu) == 0u); /* 11 px wide */
+            for (uint16_t v = g->rows[r]; v != 0u; v &= (uint16_t)(v - 1u)) {
+                px++;
+            }
+        }
+        CHECK(px >= 4);
+        CHECK(ats_font_lookup_cjk(g->cp) == g);
+        CHECK(ats_font_has_glyph(g->cp) && ats_font_advance(g->cp) == ATS_FONT_CJK_ADV);
+    }
+    CHECK(ats_font_cjk_at(n) == NULL);
+    CHECK(ats_font_lookup_cjk('A') == NULL && ats_font_advance('A') == ATS_FONT_ADV);
+    CHECK(ats_font_lookup_cjk(0x4E01u) != NULL);        /* 丁 (补丁) */
+    CHECK(ats_font_lookup_cjk(0x9F98u) == NULL);        /* unused ideograph -> '?' */
+    CHECK(!ats_font_has_glyph(0x9F98u) && ats_font_advance(0x9F98u) == ATS_FONT_ADV);
+    CHECK(ats_font_has_glyph('?') && ats_font_has_glyph(0x2014u) && !ats_font_has_glyph(0x00E9u));
+
+    /* Exact mixed widths: Latin 6 px, CJK 12 px advance, trailing gap removed */
+    CHECK(ats_font_measure_px("中文", 1) == 2 * ATS_FONT_CJK_ADV - 1);
+    CHECK(ats_font_measure_px("Wi-Fi 开", 1) == 6 * ATS_FONT_ADV + ATS_FONT_CJK_ADV - 1);
+    CHECK(ats_font_measure_px("项目菜单", 2) == (4 * ATS_FONT_CJK_ADV - 1) * 2);
+    CHECK(ats_font_measure_px("音量: 63", 1) == 2 * ATS_FONT_CJK_ADV + 4 * ATS_FONT_ADV - 1);
+
+    /* Pixel-exact drawing: 中 next to 'A' (no overlap, 1 px gap, 10 rows tall) */
+    static uint16_t frame[ATS_LCD_W * ATS_LCD_H];
+    ats_ui_state_t ui;
+    ats_ui_telemetry_t tel;
+    ats_ui_init(&ui);
+    memset(&tel, 0, sizeof(tel));
+    ui.view = ATS_VIEW_MENU;
+    ui.lang = (uint8_t)ATS_LANG_ZH;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    /* 项目菜单 at scale 2 (x=8, y=2): 4 glyphs * 24 px, cyan pixels inside, none right of it */
+    const uint16_t cyan = (uint16_t)(((56u & 0xF8u) << 8) | ((189u & 0xFCu) << 3) | (248u >> 3));
+    CHECK(frame_count_color(frame, 8, 2, 4 * 24 - 2, 20, cyan) > 200);
+    CHECK(frame_count_color(frame, 8 + 4 * 24 - 2, 2, 100, 20, cyan) == 0);
+}
+
+static void test_i18n_text_tables(void)
+{
+    char sig_pl[64];
+    char sig[64];
+    unsigned n = ats_ui_text_count();
+    CHECK(n >= 60u);
+    CHECK(ats_ui_text(ATS_LANG_PL, n) == NULL);
+    for (unsigned id = 0u; id < n; ++id) {
+        format_signature(ats_ui_text(ATS_LANG_PL, id), sig_pl, sizeof(sig_pl));
+        for (int l = 0; l < (int)ATS_LANG_COUNT; ++l) {
+            const char *t = ats_ui_text(ALL_LANGS[l], id);
+            CHECK(t != NULL && t[0] != '\0');
+            CHECK(strlen(t) < 64u); /* fits every line buffer of the renderer */
+            check_glyphs(t);
+            format_signature(t, sig, sizeof(sig));
+            if (strcmp(sig, sig_pl) != 0) {
+                fprintf(stderr, "FAIL text %u: \"%s\" conversions %s != PL %s\n", id, t, sig, sig_pl);
+                exit(1);
+            }
+            if (ALL_LANGS[l] != ATS_LANG_PL) {
+                CHECK(strpbrk(t, "\xC4\xC5") == NULL || ALL_LANGS[l] == ATS_LANG_ZH); /* no Polish letters in EN */
+            }
+        }
+        /* Out-of-range language falls back to Polski */
+        CHECK(ats_ui_text((ats_lang_t)7, id) == ats_ui_text(ATS_LANG_PL, id));
+    }
+
+    for (int l = 0; l < (int)ATS_LANG_COUNT; ++l) {
+        ats_lang_t lang = ALL_LANGS[l];
+        for (int i = 0; i < (int)ATS_MENU_COUNT; ++i) {
+            const char *t = ats_menu_item_label((ats_menu_item_t)i, lang);
+            CHECK(t[0] != '\0');
+            check_glyphs(t);
+            /* checkbox rows: label from x=28 must end 6 px before the WŁ/WYŁ pill at x=260 */
+            CHECK(28 + ats_font_measure_px(t, 1) + 6 <= 260);
+        }
+        for (int i = 0; i < (int)ATS_ECZAS_TAB_COUNT; ++i) {
+            const char *t = ats_eczas_tab_label((ats_eczas_tab_item_t)i, lang);
+            CHECK(t[0] != '\0');
+            check_glyphs(t);
+        }
+        for (int m = 0; m < (int)ATS_MODE_COUNT; ++m) {
+            const char *t = ats_mode_label((ats_radio_mode_t)m, lang);
+            check_glyphs(t);
+            CHECK(ats_font_measure_px(t, 1) <= 80); /* header mode pill: 84 px */
+        }
+        for (int m = 0; m < (int)USB_MODE_COUNT; ++m) {
+            check_glyphs(ats_usb_mode_label(m, lang));
+        }
+        for (uint8_t d = 1u; d <= 7u; ++d) {
+            check_glyphs(ats_weekday_name(2026u, 6u, d, lang));
+        }
+        check_glyphs(ats_lang_name(lang));
+    }
+    CHECK(strcmp(ats_usb_mode_label(USB_MODE_NTP, ATS_LANG_PL), usb_mode_label_pl(USB_MODE_NTP)) == 0);
+    CHECK(strcmp(ats_usb_mode_label(9, ATS_LANG_EN), "Monitor") == 0);
+    CHECK(strcmp(ats_mode_label(ATS_MODE_LW_TUNE, ATS_LANG_ZH), "长波") == 0);
+    CHECK(strcmp(ats_weekday_name(2026u, 12u, 1u, ATS_LANG_EN), "Tuesday") == 0);
+    CHECK(strcmp(ats_weekday_name(2026u, 12u, 1u, ATS_LANG_ZH), "星期二") == 0);
+    CHECK(strcmp(ats_weekday_name(2026u, 1u, 4u, ATS_LANG_ZH), "星期日") == 0);
+    CHECK(strcmp(ats_weekday_name(2026u, 12u, 1u, (ats_lang_t)5), "Wtorek") == 0);
+
+    /* Header pills: sync pill 68 px, Wi-Fi countdown from x=185 must end before x=238 */
+    static const char *const pills[3][5] = {
+        {"NASŁUCH", "Wi-Fi WŁ", "SYNCHR.", "ODBIÓR", "SZUKAM"},
+        {"LISTEN", "Wi-Fi ON", "SYNC", "RX", "SEARCH"},
+        {"授时", "Wi-Fi 开", "已同步", "接收", "搜索"},
+    };
+    for (int l = 0; l < 3; ++l) {
+        for (int i = 0; i < 5; ++i) {
+            CHECK(ats_font_measure_px(pills[l][i], 1) <= 64);
+        }
+    }
+    CHECK(185 + ats_font_measure_px("余 3:00", 1) <= 237);
+    CHECK(185 + ats_font_measure_px("in 3:00", 1) <= 237);
+
+    /* Language helpers + CLI parser */
+    CHECK(strcmp(ats_lang_token(ATS_LANG_PL), "pl") == 0 && strcmp(ats_lang_token(ATS_LANG_EN), "en") == 0 &&
+          strcmp(ats_lang_token(ATS_LANG_ZH), "zh") == 0 && strcmp(ats_lang_token((ats_lang_t)3), "pl") == 0);
+    CHECK(strcmp(ats_lang_name(ATS_LANG_ZH), "中文") == 0 && strcmp(ats_lang_name(ATS_LANG_EN), "English") == 0);
+    ats_lang_t lg = ATS_LANG_PL;
+    CHECK(ats_lang_parse("EN", &lg) && lg == ATS_LANG_EN);
+    CHECK(ats_lang_parse(" zh\r\n", &lg) && lg == ATS_LANG_ZH);
+    CHECK(ats_lang_parse("Pl", &lg) && lg == ATS_LANG_PL);
+    CHECK(ats_lang_parse("english", &lg) && lg == ATS_LANG_EN);
+    CHECK(ats_lang_parse("zh-cn", &lg) && lg == ATS_LANG_ZH);
+    CHECK(ats_lang_parse("中文", &lg) && lg == ATS_LANG_ZH);
+    CHECK(ats_lang_parse("polski", &lg) && lg == ATS_LANG_PL);
+    lg = ATS_LANG_EN;
+    CHECK(!ats_lang_parse("DE", &lg) && lg == ATS_LANG_EN);
+    CHECK(!ats_lang_parse("", &lg) && !ats_lang_parse("EN ZH", &lg) && !ats_lang_parse("ENG2", &lg));
+    CHECK(!ats_lang_parse(NULL, &lg) && ats_lang_parse("pl", NULL));
+}
+
+/* Every screen / state in all three languages: texts fit 320x170 and never collide. */
+static void test_i18n_screens_fit(void)
+{
+    static const ats_screen_view_t live[] = {ATS_VIEW_CLOCK, ATS_VIEW_RADIO, ATS_VIEW_ANTENNA};
+    for (int l = 0; l < (int)ATS_LANG_COUNT; ++l) {
+        for (int tv = 0; tv < 12; ++tv) {
+            for (int mode = 0; mode < (int)ATS_MODE_COUNT; ++mode) {
+                ats_ui_state_t ui;
+                ats_ui_telemetry_t tel;
+                ats_ui_init(&ui);
+                memset(&tel, 0, sizeof(tel));
+                ui.lang = (uint8_t)ALL_LANGS[l];
+                ui.mode = (ats_radio_mode_t)mode;
+                /* Worst-case number widths everywhere */
+                ui.volume = 63u;
+                ui.bfo_hz = -200;
+                ui.lw_freq_khz = 279u;
+                tel.has_time = (tv % 3) != 2;
+                tel.year = 2026u; tel.month = 9u; tel.day = 23u; /* Wednesday: longest EN weekday */
+                tel.hour = 23u; tel.minute = 57u; tel.second = 59u;
+                tel.is_cest = (tv & 1) != 0;
+                tel.fix_ok = (tv % 4) == 0;
+                tel.frame_sync = (tv % 4) == 1;
+                tel.cnr_db = (tv & 1) ? -40.5f : 99.9f;
+                tel.f_if_hz = (tv & 2) ? 988.75f : 0.0f;
+                tel.rssi_dbuv = (tv & 1) ? 127u : 3u;
+                tel.snr_db = (tv & 1) ? 99u : 0u;
+                tel.adc_rms_pct = (uint8_t)((tv * 9) % 101);
+                tel.vbat_mv = (tv & 1) ? 3300u : 4100u;
+                tel.usb_power = tv == 7;
+                tel.si4732_ok = tv != 5;
+                tel.patch_loaded = (tv % 3) != 1;
+                tel.ssb_active = tel.patch_loaded && (tv & 2) != 0;
+                snprintf(tel.panel_name, sizeof(tel.panel_name), "%s", (tv & 1) ? "ST7789-HG-LONGX" : "");
+                ui.speaker_on = (tv & 4) != 0;
+                ui.dnr_on = (tv & 2) != 0;
+                ui.usb_mode = (uint8_t)(tv % 3);
+                ui.usb_custom_mask = (uint8_t)((tv & 1) ? 6u : 5u);
+                switch (tv % 6) {
+                    case 0: tel.wifi_state = ATS_WIFI_OFF; break;
+                    case 1: ui.wifi_on = true; tel.wifi_state = ATS_WIFI_CONNECTING; tel.wifi_paused_adc = true; break;
+                    case 2: ui.wifi_on = true; tel.wifi_state = ATS_WIFI_CONNECTED; tel.wifi_paused_adc = true;
+                            snprintf(tel.wifi_ip, sizeof(tel.wifi_ip), "192.168.178.254");
+                            tel.wifi_sync_auto = true; break;
+                    case 3: ui.wifi_on = true; tel.wifi_state = ATS_WIFI_AP;
+                            snprintf(tel.wifi_ssid, sizeof(tel.wifi_ssid), "%s", ATS_DEFAULT_HOSTNAME);
+                            snprintf(tel.wifi_ip, sizeof(tel.wifi_ip), "192.168.4.1"); break;
+                    case 4: ui.wifi_on = true; tel.wifi_sync_window = true; tel.wifi_sync_auto = true;
+                            tel.wifi_sync_rem_s = 180u; break;
+                    default: ui.wifi_on = false; tel.wifi_paused_adc = true; break;
+                }
+                for (size_t v = 0u; v < sizeof(live) / sizeof(live[0]); ++v) {
+                    ui.view = live[v];
+                    audit_frame(&ui, &tel, "live");
+                }
+                /* PCSK-225 tab: every scroll position, cursor and edit draft */
+                ui.view = ATS_VIEW_ECZAS_TAB;
+                for (int c = 0; c < (int)ATS_ECZAS_TAB_COUNT; ++c) {
+                    ui.eczas_cursor = (uint8_t)c;
+                    ui.eczas_scroll = (uint8_t)(c >= ATS_ECZAS_VISIBLE_ROWS ? c - ATS_ECZAS_VISIBLE_ROWS + 1 : 0);
+                    ui.eczas_editing = false;
+                    audit_frame(&ui, &tel, "eczas");
+                    if (c <= (int)ATS_ECZAS_SPEAKER) {
+                        ui.eczas_editing = true;
+                        for (int ev = 0; ev < 3; ++ev) {
+                            ui.edit_val = (int16_t)ev;
+                            audit_frame(&ui, &tel, "eczas edit");
+                        }
+                    }
+                }
+                ui.eczas_editing = false;
+                /* MENU PROJEKTU: every row in view, idle and editing every value
+                 * (the menu does not depend on the radio mode: one mode per variant) */
+                ui.view = ATS_VIEW_MENU;
+                for (int custom = 0; custom < 2 && mode == tv % (int)ATS_MODE_COUNT; ++custom) {
+                    ui.usb_mode = custom ? 2u : (uint8_t)(tv % 2);
+                    uint8_t rows = ats_menu_row_count(&ui);
+                    for (uint8_t r = 0u; r < rows; ++r) {
+                        ats_menu_item_t item = ats_menu_row_item(&ui, r);
+                        ui.menu_cursor = (uint8_t)item;
+                        ui.menu_scroll = (uint8_t)(r >= ATS_MENU_VISIBLE_ROWS ? r - ATS_MENU_VISIBLE_ROWS + 1 : 0);
+                        ui.menu_editing = false;
+                        ui.antcap = (tv & 1) ? 6143u : 0u;
+                        ui.ant_tune_busy = (tv % 5) == 0;
+                        tel.ant_tune_pct = 100u;
+                        tel.antcap_read = (tv & 2) ? 6143u : 0u;
+                        tel.ant_res = (uint8_t)(tv % 5);
+                        tel.ant_res_cap = 6143u;
+                        tel.ant_res_rssi = 127u; tel.ant_res_snr = 127u;
+                        tel.ant_auto_rssi = 127u; tel.ant_auto_snr = 127u;
+                        audit_frame(&ui, &tel, "menu");
+                        ui.ant_tune_busy = false;
+                        static const int16_t drafts[] = {0, 1, 2, 63, -200, 200, 279, 153, 100, 10};
+                        ui.menu_editing = true;
+                        for (size_t d = 0u; d < sizeof(drafts) / sizeof(drafts[0]); ++d) {
+                            ui.edit_val = drafts[d];
+                            audit_frame(&ui, &tel, "menu edit");
+                        }
+                    }
+                }
+                ui.menu_editing = false;
+                /* Reboot notices on top of the menu */
+                for (int r = (int)ATS_USB_REBOOT_MODE; r <= (int)ATS_USB_REBOOT_BOOTLOADER; ++r) {
+                    for (int um = 0; um < (int)USB_MODE_COUNT; ++um) {
+                        ui.usb_mode = (uint8_t)um;
+                        tel.usb_reboot = (uint8_t)r;
+                        audit_frame(&ui, &tel, "overlay");
+                    }
+                }
+            }
+        }
+    }
+    printf("i18n audit: %d frames (PL/EN/ZH) - every string fits 320x170, own glyphs, no overlap\n",
+           s_audit_frames);
 }
 
 int main(void)
@@ -1462,6 +1917,9 @@ int main(void)
     test_usb_ntp_net_line();
     test_prefs_v2_migration_and_antcap();
     test_ant_tune_planner();
+    test_cjk_font();
+    test_i18n_text_tables();
+    test_i18n_screens_fit();
     printf("test_ats_mini: ALL PASSED\n");
     return 0;
 }

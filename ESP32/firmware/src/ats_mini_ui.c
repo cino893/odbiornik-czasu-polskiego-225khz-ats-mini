@@ -13,7 +13,7 @@ static const int8_t QUAD_LUT[16] = {
      0,  1, -1,  0
 };
 
-/* Polish weekday names (0=Niedziela .. 6=Sobota) in Flash .rodata */
+/* Weekday names (0=Sunday .. 6=Saturday) in Flash .rodata */
 static const char *const PL_WEEKDAYS[7] = {
     "Niedziela",
     "Poniedziałek",
@@ -24,7 +24,27 @@ static const char *const PL_WEEKDAYS[7] = {
     "Sobota"
 };
 
-/* Top-level Polish MENU PROJEKTU item labels in Flash .rodata */
+static const char *const EN_WEEKDAYS[7] = {
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday"
+};
+
+static const char *const ZH_WEEKDAYS[7] = {
+    "星期日",
+    "星期一",
+    "星期二",
+    "星期三",
+    "星期四",
+    "星期五",
+    "星期六"
+};
+
+/* MENU PROJEKTU item labels (indexed by ats_menu_item_t) in Flash .rodata */
 static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
     "Zakładka PCSK-225",
     "Tryb pracy",
@@ -39,11 +59,56 @@ static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
     "Jasność ekranu",
     "Obrót ekranu",
     "Enkoder",
+    "Język",
     "Tryb wgrywania (BOOT)",
     "Powrót",
     "USB: NTP + WWW",
     "USB: Radio (Audio)",
     "USB: Czas (NMEA)"
+};
+
+static const char *const EN_MENU_LABELS[ATS_MENU_COUNT] = {
+    "PCSK-225 tab",
+    "Operating mode",
+    "HTTP server + Wi-Fi",
+    "USB noise filter",
+    "USB mode",
+    "Internal speaker",
+    "Volume",
+    "BFO tuning",
+    "Antenna auto-tune",
+    "LW frequency",
+    "Screen brightness",
+    "Screen rotation",
+    "Encoder",
+    "Language",
+    "Flash mode (BOOT)",
+    "Back",
+    "USB: NTP + WWW",
+    "USB: Radio (Audio)",
+    "USB: Time (NMEA)"
+};
+
+static const char *const ZH_MENU_LABELS[ATS_MENU_COUNT] = {
+    "PCSK-225 页面",
+    "工作模式",
+    "HTTP 服务器 + Wi-Fi",
+    "USB 降噪",
+    "USB 模式",
+    "内置扬声器",
+    "音量",
+    "BFO 微调",
+    "天线自动调谐",
+    "长波频率",
+    "屏幕亮度",
+    "屏幕旋转",
+    "编码器",
+    "语言",
+    "烧录模式 (BOOT)",
+    "返回",
+    "USB: NTP + WWW",
+    "USB: 收音机 (音频)",
+    "USB: 时间 (NMEA)"
 };
 
 /* Dedicated PCSK-225 tab items (checkboxes + quick views) in Flash .rodata */
@@ -56,6 +121,39 @@ static const char *const PL_ECZAS_TAB_LABELS[ATS_ECZAS_TAB_COUNT] = {
     "Strojenie Anteny 225 kHz",
     "Powrót do Menu"
 };
+
+static const char *const EN_ECZAS_TAB_LABELS[ATS_ECZAS_TAB_COUNT] = {
+    "HTTP server + Wi-Fi",
+    "Denoise (USB/PCM)",
+    "USB mode",
+    "Internal speaker",
+    "Atomic clock view",
+    "Antenna tuning 225 kHz",
+    "Back to menu"
+};
+
+static const char *const ZH_ECZAS_TAB_LABELS[ATS_ECZAS_TAB_COUNT] = {
+    "HTTP 服务器 + Wi-Fi",
+    "降噪 (USB/PCM)",
+    "USB 模式",
+    "内置扬声器",
+    "原子钟视图",
+    "天线调谐 225 kHz",
+    "返回菜单"
+};
+
+/* Radio mode labels (indexed by ats_radio_mode_t) */
+static const char *const PL_MODE_LABELS[ATS_MODE_COUNT] = { "PCSK-225", "Jedynka AM", "Fale Długie" };
+static const char *const EN_MODE_LABELS[ATS_MODE_COUNT] = { "PCSK-225", "Jedynka AM", "Longwave" };
+static const char *const ZH_MODE_LABELS[ATS_MODE_COUNT] = { "PCSK-225", "波兰一台", "长波" };
+
+/* USB mode labels (indexed by eczas_usb_mode_t; PL = usb_mode_label_pl()) */
+static const char *const EN_USB_MODE_LABELS[USB_MODE_COUNT] = { "Monitor", "NTP Clock", "Custom" };
+static const char *const ZH_USB_MODE_LABELS[USB_MODE_COUNT] = { "监控", "NTP 时钟", "自定义" };
+
+/* Language tokens / own names (indexed by ats_lang_t) */
+static const char *const LANG_TOKENS[ATS_LANG_COUNT] = { "pl", "en", "zh" };
+static const char *const LANG_NAMES[ATS_LANG_COUNT] = { "Polski", "English", "中文" };
 
 /* ===================== Rotary Encoder State Machine ===================== */
 
@@ -170,7 +268,8 @@ void ats_ui_init(ats_ui_state_t *ui)
     ui->dirty_radio = true;
     ui->dirty_backlight = true;
     ui->dirty_rotation = true;
-    ui->pending_actions = (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_BACKLIGHT_APPLY | ATS_ACT_ROTATION_APPLY);
+    ui->lang = (uint8_t)ATS_LANG_PL;
+    ui->pending_actions = (uint16_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_BACKLIGHT_APPLY | ATS_ACT_ROTATION_APPLY);
 }
 
 static int clamp_int(int v, int lo, int hi)
@@ -300,6 +399,7 @@ static bool menu_item_editable(ats_menu_item_t item)
         case ATS_MENU_BACKLIGHT:
         case ATS_MENU_ROTATION:
         case ATS_MENU_ENCODER:
+        case ATS_MENU_LANG:
             return true;
         default:
             return false;
@@ -332,6 +432,7 @@ static int16_t edit_committed_value(const ats_ui_state_t *ui, ats_menu_item_t it
         case ATS_MENU_BACKLIGHT: return (int16_t)ui->backlight_pct;
         case ATS_MENU_ROTATION:  return ui->rotate_180 ? 1 : 0;
         case ATS_MENU_ENCODER:   return ui->enc_half_step ? 1 : 0;
+        case ATS_MENU_LANG:      return (int16_t)ats_lang_sanitize((int)ui->lang);
         case ATS_MENU_USB_NTP:
         case ATS_MENU_USB_AUDIO:
         case ATS_MENU_USB_NMEA:
@@ -347,6 +448,8 @@ static int16_t edit_step_value(ats_menu_item_t item, int16_t val, int8_t delta)
     switch (item) {
         case ATS_MENU_MODE:
             return (int16_t)(((int)val + dir + ATS_MODE_COUNT) % ATS_MODE_COUNT);
+        case ATS_MENU_LANG:
+            return (int16_t)(((int)ats_lang_sanitize((int)val) + dir + ATS_LANG_COUNT) % ATS_LANG_COUNT);
         case ATS_MENU_WIFI:
         case ATS_MENU_DNR:
         case ATS_MENU_SPEAKER:
@@ -424,6 +527,9 @@ static uint32_t edit_commit(ats_ui_state_t *ui, ats_menu_item_t item)
         case ATS_MENU_ENCODER:
             ui->enc_half_step = (v != 0);
             return (uint32_t)ATS_ACT_ENCODER_APPLY;
+        case ATS_MENU_LANG:
+            ui->lang = (uint8_t)ats_lang_sanitize((int)v);
+            return (uint32_t)ATS_ACT_LANG_APPLY;
         case ATS_MENU_USB_NTP:
         case ATS_MENU_USB_AUDIO:
         case ATS_MENU_USB_NMEA: {
@@ -488,7 +594,7 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta)
         act = adjust_volume(ui, delta);
     }
 
-    ui->pending_actions |= act;
+    ui->pending_actions = (uint16_t)(ui->pending_actions | (act & ATS_ACT_ALL_MASK));
     return act;
 }
 
@@ -564,7 +670,7 @@ uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev)
             return act;
         }
         act = handle_eczas_tab_click(ui);
-        ui->pending_actions |= act;
+        ui->pending_actions = (uint16_t)(ui->pending_actions | (act & ATS_ACT_ALL_MASK));
         return act;
     }
 
@@ -578,7 +684,7 @@ uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev)
             return act;
         }
         act = handle_menu_click(ui);
-        ui->pending_actions |= act;
+        ui->pending_actions = (uint16_t)(ui->pending_actions | (act & ATS_ACT_ALL_MASK));
         return act;
     }
 
@@ -601,8 +707,8 @@ uint32_t ats_ui_take_actions(ats_ui_state_t *ui)
     if (ui == NULL) {
         return (uint32_t)ATS_ACT_NONE;
     }
-    uint32_t acts = ui->pending_actions;
-    ui->pending_actions = (uint32_t)ATS_ACT_NONE;
+    uint32_t acts = (uint32_t)ui->pending_actions;
+    ui->pending_actions = (uint16_t)ATS_ACT_NONE;
     return acts;
 }
 
@@ -612,6 +718,8 @@ _Static_assert(offsetof(ats_mini_prefs_t, crc32) == 20u, "ats_mini_prefs_t crc32
 _Static_assert(sizeof(ats_mini_prefs_t) == 24u, "ats_mini_prefs_t size");
 _Static_assert(offsetof(ats_mini_prefs_v2_t, crc32) == 16u, "ats_mini_prefs_v2_t crc32 offset");
 _Static_assert(sizeof(ats_mini_prefs_v2_t) == 20u, "ats_mini_prefs_v2_t size");
+_Static_assert(offsetof(ats_mini_prefs_t, lang) == 18u, "v4 lang uses the v3 reserved low byte");
+_Static_assert(((unsigned)ATS_ACT_LANG_APPLY & ~ATS_ACT_ALL_MASK) == 0u, "actions fit pending_actions");
 
 static uint16_t clamp_lw_freq(uint16_t f)
 {
@@ -653,6 +761,7 @@ void ats_prefs_from_ui(const ats_ui_state_t *ui, ats_mini_prefs_t *out)
     out->rotate_180 = ui->rotate_180 ? 1u : 0u;
     out->enc_half_step = ui->enc_half_step ? 1u : 0u;
     out->antcap = (ui->antcap > SI4732_ANTCAP_MAX) ? (uint16_t)SI4732_ANTCAP_MAX : ui->antcap;
+    out->lang = (uint8_t)ats_lang_sanitize((int)ui->lang);
     out->crc32 = si4732_crc32((const uint8_t *)out, offsetof(ats_mini_prefs_t, crc32));
 }
 
@@ -679,6 +788,7 @@ bool ats_prefs_apply_to_ui(const ats_mini_prefs_t *prefs, ats_ui_state_t *ui)
     ui->rotate_180 = (prefs->rotate_180 != 0u);
     ui->enc_half_step = (prefs->enc_half_step != 0u);
     ui->antcap = (prefs->antcap > SI4732_ANTCAP_MAX) ? (uint16_t)SI4732_ANTCAP_MAX : prefs->antcap;
+    ui->lang = (uint8_t)ats_lang_sanitize((int)prefs->lang);
     /* Intentionally NEVER touches ui->wifi_on, ui->dnr_on, or ui->usb_audio_on */
     ui->dirty_radio = true;
     ui->dirty_backlight = true;
@@ -694,6 +804,16 @@ bool ats_prefs_load_blob(const void *blob, size_t len, ats_ui_state_t *ui)
     if (len == sizeof(ats_mini_prefs_t)) {
         ats_mini_prefs_t p;
         memcpy(&p, blob, sizeof(p));
+        if (p.magic == ATS_PREFS_MAGIC && p.version == ATS_PREFS_VERSION_V3) {
+            /* v3 blob (same layout, no language yet): verify its own CRC, migrate with lang = PL */
+            if (p.crc32 != si4732_crc32((const uint8_t *)&p, offsetof(ats_mini_prefs_t, crc32))) {
+                return false;
+            }
+            p.version = ATS_PREFS_VERSION;
+            p.lang = (uint8_t)ATS_LANG_PL;
+            p.reserved = 0u;
+            p.crc32 = si4732_crc32((const uint8_t *)&p, offsetof(ats_mini_prefs_t, crc32));
+        }
         return ats_prefs_apply_to_ui(&p, ui);
     }
     if (len != sizeof(ats_mini_prefs_v2_t)) {
@@ -719,6 +839,7 @@ bool ats_prefs_load_blob(const void *blob, size_t len, ats_ui_state_t *ui)
     p.rotate_180 = v2.rotate_180;
     p.enc_half_step = v2.enc_half_step;
     p.antcap = SI4732_ANTCAP_AUTO;
+    p.lang = (uint8_t)ATS_LANG_PL;
     p.crc32 = si4732_crc32((const uint8_t *)&p, offsetof(ats_mini_prefs_t, crc32));
     return ats_prefs_apply_to_ui(&p, ui);
 }
@@ -892,14 +1013,98 @@ const char *ats_mode_name(ats_radio_mode_t mode)
     }
 }
 
+ats_lang_t ats_lang_sanitize(int lang)
+{
+    return (lang >= 0 && lang < (int)ATS_LANG_COUNT) ? (ats_lang_t)lang : ATS_LANG_PL;
+}
+
+const char *ats_lang_token(ats_lang_t lang)
+{
+    return LANG_TOKENS[ats_lang_sanitize((int)lang)];
+}
+
+const char *ats_lang_name(ats_lang_t lang)
+{
+    return LANG_NAMES[ats_lang_sanitize((int)lang)];
+}
+
+static bool word_ieq(const char *a, size_t alen, const char *b)
+{
+    size_t i = 0u;
+    for (; i < alen && b[i] != '\0'; ++i) {
+        char ca = a[i];
+        if (ca >= 'a' && ca <= 'z') {
+            ca = (char)(ca - 'a' + 'A');
+        }
+        if (ca != b[i]) {
+            return false;
+        }
+    }
+    return i == alen && b[i] == '\0';
+}
+
+bool ats_lang_parse(const char *text, ats_lang_t *out)
+{
+    static const struct {
+        const char *word;
+        ats_lang_t lang;
+    } words[] = {
+        { "PL", ATS_LANG_PL }, { "POL", ATS_LANG_PL }, { "POLSKI", ATS_LANG_PL }, { "POLISH", ATS_LANG_PL },
+        { "0", ATS_LANG_PL },
+        { "EN", ATS_LANG_EN }, { "ENG", ATS_LANG_EN }, { "ENGLISH", ATS_LANG_EN }, { "1", ATS_LANG_EN },
+        { "ZH", ATS_LANG_ZH }, { "CN", ATS_LANG_ZH }, { "ZH-CN", ATS_LANG_ZH }, { "ZH_CN", ATS_LANG_ZH },
+        { "CHINESE", ATS_LANG_ZH }, { "中文", ATS_LANG_ZH }, { "2", ATS_LANG_ZH },
+    };
+    if (text == NULL) {
+        return false;
+    }
+    while (*text == ' ' || *text == '\t') {
+        ++text;
+    }
+    size_t n = 0u;
+    while (text[n] != '\0' && text[n] != ' ' && text[n] != '\t' && text[n] != '\r' && text[n] != '\n') {
+        ++n;
+    }
+    const char *rest = text + n;
+    while (*rest == ' ' || *rest == '\t' || *rest == '\r' || *rest == '\n') {
+        ++rest;
+    }
+    if (n == 0u || *rest != '\0') {
+        return false;
+    }
+    for (size_t i = 0u; i < sizeof(words) / sizeof(words[0]); ++i) {
+        if (word_ieq(text, n, words[i].word)) {
+            if (out != NULL) {
+                *out = words[i].lang;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+const char *ats_mode_label(ats_radio_mode_t mode, ats_lang_t lang)
+{
+    const char *const *tbl = (lang == ATS_LANG_EN) ? EN_MODE_LABELS :
+                             (lang == ATS_LANG_ZH) ? ZH_MODE_LABELS : PL_MODE_LABELS;
+    return ((unsigned)mode < (unsigned)ATS_MODE_COUNT) ? tbl[mode] : tbl[ATS_MODE_JEDYNKA_AM];
+}
+
 const char *ats_mode_label_pl(ats_radio_mode_t mode)
 {
-    switch (mode) {
-        case ATS_MODE_ECZAS_SSB:  return "PCSK-225";
-        case ATS_MODE_JEDYNKA_AM: return "Jedynka AM";
-        case ATS_MODE_LW_TUNE:    return "Fale Długie";
-        default:                  return "Jedynka AM";
+    return ats_mode_label(mode, ATS_LANG_PL);
+}
+
+const char *ats_usb_mode_label(int usb_mode, ats_lang_t lang)
+{
+    eczas_usb_mode_t m = usb_mode_sanitize(usb_mode);
+    if (lang == ATS_LANG_EN) {
+        return EN_USB_MODE_LABELS[m];
     }
+    if (lang == ATS_LANG_ZH) {
+        return ZH_USB_MODE_LABELS[m];
+    }
+    return usb_mode_label_pl(m);
 }
 
 const char *ats_view_name(ats_screen_view_t view)
@@ -914,20 +1119,32 @@ const char *ats_view_name(ats_screen_view_t view)
     }
 }
 
-const char *ats_menu_item_label_pl(ats_menu_item_t item)
+const char *ats_menu_item_label(ats_menu_item_t item, ats_lang_t lang)
 {
     if ((int)item < 0 || item >= ATS_MENU_COUNT) {
         return "";
     }
-    return PL_MENU_LABELS[item];
+    return (lang == ATS_LANG_EN) ? EN_MENU_LABELS[item] :
+           (lang == ATS_LANG_ZH) ? ZH_MENU_LABELS[item] : PL_MENU_LABELS[item];
 }
 
-const char *ats_eczas_tab_label_pl(ats_eczas_tab_item_t item)
+const char *ats_menu_item_label_pl(ats_menu_item_t item)
+{
+    return ats_menu_item_label(item, ATS_LANG_PL);
+}
+
+const char *ats_eczas_tab_label(ats_eczas_tab_item_t item, ats_lang_t lang)
 {
     if ((int)item < 0 || item >= ATS_ECZAS_TAB_COUNT) {
         return "";
     }
-    return PL_ECZAS_TAB_LABELS[item];
+    return (lang == ATS_LANG_EN) ? EN_ECZAS_TAB_LABELS[item] :
+           (lang == ATS_LANG_ZH) ? ZH_ECZAS_TAB_LABELS[item] : PL_ECZAS_TAB_LABELS[item];
+}
+
+const char *ats_eczas_tab_label_pl(ats_eczas_tab_item_t item)
+{
+    return ats_eczas_tab_label(item, ATS_LANG_PL);
 }
 
 uint8_t ats_weekday_from_ymd(uint16_t year, uint8_t month, uint8_t day)
@@ -947,9 +1164,16 @@ uint8_t ats_weekday_from_ymd(uint16_t year, uint8_t month, uint8_t day)
     return (uint8_t)w;
 }
 
+const char *ats_weekday_name(uint16_t year, uint8_t month, uint8_t day, ats_lang_t lang)
+{
+    uint8_t w = ats_weekday_from_ymd(year, month, day);
+    return (lang == ATS_LANG_EN) ? EN_WEEKDAYS[w] :
+           (lang == ATS_LANG_ZH) ? ZH_WEEKDAYS[w] : PL_WEEKDAYS[w];
+}
+
 const char *ats_polish_weekday(uint16_t year, uint8_t month, uint8_t day)
 {
-    return PL_WEEKDAYS[ats_weekday_from_ymd(year, month, day)];
+    return ats_weekday_name(year, month, day, ATS_LANG_PL);
 }
 
 uint8_t ats_battery_mv_to_pct(uint16_t vbat_mv)
@@ -1022,7 +1246,7 @@ size_t ats_format_telemetry_line(char *out,
         out, out_cap,
         "ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u antcap=%u antcap_rd=%u vol=%u spk=%d bl=%u rot=%u "
         "vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d wifi_pause=%d "
-        "wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s usb_cust=%u",
+        "wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s usb_cust=%u lang=%s",
         ats_mode_name(ui->mode),
         (unsigned)ats_ui_tuned_freq_khz(ui, tel->ssb_active),
         (int)ui->bfo_hz,
@@ -1049,7 +1273,8 @@ size_t ats_format_telemetry_line(char *out,
         tel->wifi_sync_window ? 1 : 0,
         (unsigned)tel->wifi_sync_rem_s,
         usb_mode_token((eczas_usb_mode_t)ui->usb_mode),
-        (unsigned)usb_custom_sanitize((int)ui->usb_custom_mask)
+        (unsigned)usb_custom_sanitize((int)ui->usb_custom_mask),
+        ats_lang_token((ats_lang_t)ui->lang)
     );
     if (n < 0) {
         out[0] = '\0';

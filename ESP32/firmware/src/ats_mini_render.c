@@ -2,6 +2,7 @@
 #include "ats_mini_font.h"
 #include "usb_mode_proto.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -28,7 +29,237 @@ typedef struct {
     int h;
     uint16_t *buf;
     bool swap_bytes;
+    ats_lang_t lang;
 } strip_ctx_t;
+
+/* Every LCD string in Polski / English / 中文 (Flash .rodata). Entries named
+ * *_FMT are printf formats: all three languages use the same conversions in
+ * the same order (checked by test_ats_mini.c). */
+typedef enum {
+    T_PILL_LISTEN,
+    T_PILL_WIFI_ON,
+    T_PILL_SYNC,
+    T_PILL_RX,
+    T_PILL_SEARCH,
+    T_NET_LISTEN_FMT,
+    T_NET_CONNECTING,
+    T_NET_OFF,
+    T_SYNC_HINT,
+    T_MENU_TITLE,
+    T_WIFI_IN_FMT,
+    T_OFF,
+    T_ON,
+    T_WAIT_FRAME,
+    T_WIFI_PAUSES_ADC,
+    T_AM_NEEDS_PATCH,
+    T_NO_PATCH,
+    T_FOOT_FIXED_ADC,
+    T_FOOT_HOLD_MENU,
+    T_FOOT_VOL_BFO_FMT,
+    T_FOOT_CLICK_HOLD,
+    T_FOOT_VOL_AM_FMT,
+    T_FOOT_VOL_LW_FMT,
+    T_RADIO_LW_FMT,
+    T_RADIO_JEDYNKA,
+    T_SIGNAL_QUALITY,
+    T_SPEAKER_FMT,
+    T_VOLUME_FMT,
+    T_DNR_TITLE,
+    T_DNR_ON,
+    T_DNR_OFF,
+    T_USB_MODE_TITLE,
+    T_TIME_LISTEN,
+    T_WIFI_IN_LONG_FMT,
+    T_SRV_ON,
+    T_SRV_USB,
+    T_SRV,
+    T_WIFI_STARTING,
+    T_SRV_DISABLED,
+    T_FOOT_TURN_VOL_FMT,
+    T_ANT_TITLE,
+    T_ANT_CNR,
+    T_ANT_ADC,
+    T_ADC_LISTEN_FMT,
+    T_ADC_PAUSED,
+    T_ADC_OK_FMT,
+    T_ADC_WEAK_FMT,
+    T_ADC_NONE,
+    T_ERROR,
+    T_PATCH_LOADED,
+    T_PATCH_NONE,
+    T_FOOT_TURN_LW_FMT,
+    T_FOOT_TURN_BFO_FMT,
+    T_EDIT_HINT,
+    T_EDIT_HINT_USB,
+    T_IO11_PAUSED,
+    T_TAB_LISTEN_FMT,
+    T_TAB_FOOT,
+    T_TAB_FOOT_HOLD,
+    T_ANT_SCAN_FMT,
+    T_ANT_RES_MANUAL_FMT,
+    T_ANT_RES_AUTO_FMT,
+    T_ANT_CANCEL,
+    T_ANT_FAIL,
+    T_ANT_MANUAL_FMT,
+    T_ANT_HINT,
+    T_OPEN,
+    T_NO_PATCH_MODE,
+    T_ENC_HALF,
+    T_ENC_FULL,
+    T_ENTER,
+    T_SCAN_PCT_FMT,
+    T_MENU_FOOT,
+    T_BOOT_TITLE,
+    T_BOOT_FLASH,
+    T_BOOT_PORT,
+    T_BOOT_EXIT,
+    T_USB_TITLE,
+    T_USB_RESTART_FMT,
+    T_USB_DETECT,
+    T_COUNT
+} txt_id_t;
+
+static const char *const TXT[T_COUNT][ATS_LANG_COUNT] = {
+    [T_PILL_LISTEN]        = { "NASŁUCH", "LISTEN", "授时" },
+    [T_PILL_WIFI_ON]       = { "Wi-Fi WŁ", "Wi-Fi ON", "Wi-Fi 开" },
+    [T_PILL_SYNC]          = { "SYNCHR.", "SYNC", "已同步" },
+    [T_PILL_RX]            = { "ODBIÓR", "RX", "接收" },
+    [T_PILL_SEARCH]        = { "SZUKAM", "SEARCH", "搜索" },
+    [T_NET_LISTEN_FMT]     = { "NASŁUCH CZASU 225 kHz (Wi-Fi za %u:%02u)", "TIME LISTEN 225 kHz (Wi-Fi in %u:%02u)",
+                               "接收授时 225 kHz (Wi-Fi 余 %u:%02u)" },
+    [T_NET_CONNECTING]     = { "Wi-Fi: Łączenie / start serwera...", "Wi-Fi: connecting / starting server...",
+                               "Wi-Fi: 正在连接 / 启动服务器..." },
+    [T_NET_OFF]            = { "Serwer HTTP/Wi-Fi: WYŁ (Menu → włącz)", "HTTP/Wi-Fi server: OFF (Menu → enable)",
+                               "HTTP/Wi-Fi 服务器: 关 (菜单 → 开启)" },
+    [T_SYNC_HINT]          = { "Synchr. :57", "Sync :57", "同步 :57" },
+    [T_MENU_TITLE]         = { "MENU PROJEKTU", "PROJECT MENU", "项目菜单" },
+    [T_WIFI_IN_FMT]        = { "za %u:%02u", "in %u:%02u", "余 %u:%02u" },
+    [T_OFF]                = { "WYŁ", "OFF", "关" },
+    [T_ON]                 = { "WŁ", "ON", "开" },
+    [T_WAIT_FRAME]         = { "Oczekiwanie na ramkę PCSK-225...", "Waiting for a PCSK-225 frame...",
+                               "等待 PCSK-225 时间帧..." },
+    [T_WIFI_PAUSES_ADC]    = { "Wi-Fi WŁ — odbiór ADC2 (IO11) wstrzymany", "Wi-Fi ON — ADC2 (IO11) reception paused",
+                               "Wi-Fi 开 — ADC2 (IO11) 接收已暂停" },
+    [T_AM_NEEDS_PATCH]     = { "Tryb AM — czas PCSK-225 wymaga patcha SSB", "AM mode — PCSK-225 time needs the SSB patch",
+                               "AM 模式 — PCSK-225 授时需要 SSB 补丁" },
+    [T_NO_PATCH]           = { "Brak patcha SSB — wgraj w Web Monitorze", "No SSB patch — upload it in Web Monitor",
+                               "无 SSB 补丁 — 请在 Web Monitor 上传" },
+    [T_FOOT_FIXED_ADC]     = { "Poziom ADC stały (58) | Głośnik: WYŁ", "Fixed ADC level (58) | Speaker: OFF",
+                               "ADC 固定电平 (58) | 扬声器: 关" },
+    [T_FOOT_HOLD_MENU]     = { "Długi:Menu", "Hold:Menu", "长按:菜单" },
+    [T_FOOT_VOL_BFO_FMT]   = { "Głośn: %2u | BFO: %+d Hz", "Vol: %2u | BFO: %+d Hz", "音量: %2u | BFO: %+d Hz" },
+    [T_FOOT_CLICK_HOLD]    = { "Klik:Ekran | Długi:Menu", "Click:Screen | Hold:Menu", "单击:切屏 | 长按:菜单" },
+    [T_FOOT_VOL_AM_FMT]    = { "Głośn: %2u | %u kHz AM", "Vol: %2u | %u kHz AM", "音量: %2u | %u kHz AM" },
+    [T_FOOT_VOL_LW_FMT]    = { "Głośn: %2u | %u kHz", "Vol: %2u | %u kHz", "音量: %2u | %u kHz" },
+    [T_RADIO_LW_FMT]       = { "FALE DŁUGIE %u kHz AM", "LONGWAVE %u kHz AM", "长波 %u kHz AM" },
+    [T_RADIO_JEDYNKA]      = { "PR JEDYNKA 225 kHz AM", "PR JEDYNKA 225 kHz AM", "波兰一台 225 kHz AM" },
+    [T_SIGNAL_QUALITY]     = { "Jakość sygnału", "Signal quality", "信号质量" },
+    [T_SPEAKER_FMT]        = { "Głośnik: %s", "Speaker: %s", "扬声器: %s" },
+    [T_VOLUME_FMT]         = { "Głośność: %u/63", "Volume: %u/63", "音量: %u/63" },
+    [T_DNR_TITLE]          = { "Filtr szumów USB", "USB noise filter", "USB 降噪滤波" },
+    [T_DNR_ON]             = { "DNR (USB): WŁ", "DNR (USB): ON", "DNR (USB): 开" },
+    [T_DNR_OFF]            = { "DNR (USB): WYŁ", "DNR (USB): OFF", "DNR (USB): 关" },
+    [T_USB_MODE_TITLE]     = { "Tryb USB", "USB mode", "USB 模式" },
+    [T_TIME_LISTEN]        = { "NASŁUCH CZASU", "TIME LISTEN", "接收授时" },
+    [T_WIFI_IN_LONG_FMT]   = { "Wi-Fi za %u:%02u", "Wi-Fi in %u:%02u", "Wi-Fi 余 %u:%02u" },
+    [T_SRV_ON]             = { "Serwer HTTP/NTP: WŁ", "HTTP/NTP server: ON", "HTTP/NTP 服务器: 开" },
+    [T_SRV_USB]            = { "Serwer HTTP/NTP: USB", "HTTP/NTP server: USB", "HTTP/NTP 服务器: USB" },
+    [T_SRV]                = { "Serwer HTTP/NTP", "HTTP/NTP server", "HTTP/NTP 服务器" },
+    [T_WIFI_STARTING]      = { "Uruchamianie Wi-Fi...", "Starting Wi-Fi...", "正在启动 Wi-Fi..." },
+    [T_SRV_DISABLED]       = { "Wyłączony (WYŁ)", "Disabled (OFF)", "已关闭 (关)" },
+    [T_FOOT_TURN_VOL_FMT]  = { "Obrót: Głośność %u/63", "Turn: Volume %u/63", "旋转: 音量 %u/63" },
+    [T_ANT_TITLE]          = { "STROJENIE ANTENY 225 kHz", "ANTENNA TUNING 225 kHz", "天线调谐 225 kHz" },
+    [T_ANT_CNR]            = { "Jakość PCSK-225 (CNR)", "PCSK-225 quality (CNR)", "PCSK-225 信号质量 (CNR)" },
+    [T_ANT_ADC]            = { "Wejście ADC (IO11)", "ADC input (IO11)", "ADC 输入 (IO11)" },
+    [T_ADC_LISTEN_FMT]     = { "NASŁUCH CZASU %u%%", "TIME LISTEN %u%%", "接收授时 %u%%" },
+    [T_ADC_PAUSED]         = { "WSTRZ. (Wi-Fi)", "PAUSED (Wi-Fi)", "暂停 (Wi-Fi)" },
+    [T_ADC_OK_FMT]         = { "SYGNAŁ OK %u%%", "SIGNAL OK %u%%", "信号正常 %u%%" },
+    [T_ADC_WEAK_FMT]       = { "SŁABY %u%%", "WEAK %u%%", "信号弱 %u%%" },
+    [T_ADC_NONE]           = { "BRAK IO11", "NO IO11", "IO11 无信号" },
+    [T_ERROR]              = { "BŁĄD", "ERROR", "错误" },
+    [T_PATCH_LOADED]       = { "Patch SSB: WGRANY (NVS)", "SSB patch: LOADED (NVS)", "SSB 补丁: 已加载 (NVS)" },
+    [T_PATCH_NONE]         = { "Patch SSB: BRAK (wgraj w Web Monitorze)", "SSB patch: NONE (upload in Web Monitor)",
+                               "SSB 补丁: 无 (请在 Web Monitor 上传)" },
+    [T_FOOT_TURN_LW_FMT]   = { "Obrót: %u kHz (±1)", "Turn: %u kHz (±1)", "旋转: %u kHz (±1)" },
+    [T_FOOT_TURN_BFO_FMT]  = { "Obrót: BFO %+d Hz (±%d)", "Turn: BFO %+d Hz (±%d)", "旋转: BFO %+d Hz (±%d)" },
+    [T_EDIT_HINT]          = { "Obrót: Zmień | Klik: Zatwierdź | Długi: Anuluj",
+                               "Turn: change | Click: confirm | Hold: cancel",
+                               "旋转: 更改 | 单击: 确认 | 长按: 取消" },
+    [T_EDIT_HINT_USB]      = { "Obrót: Zmień | Klik: Restart USB | Długi: Anuluj",
+                               "Turn: change | Click: restart USB | Hold: cancel",
+                               "旋转: 更改 | 单击: 重启 USB | 长按: 取消" },
+    [T_IO11_PAUSED]        = { "IO11: WSTRZ.", "IO11: PAUSED", "IO11: 暂停" },
+    [T_TAB_LISTEN_FMT]     = { "NASŁUCH CZASU (Wi-Fi za %u:%02u)", "TIME LISTEN (Wi-Fi in %u:%02u)",
+                               "接收授时 (Wi-Fi 余 %u:%02u)" },
+    [T_TAB_FOOT]           = { "Klik: edytuj / otwórz", "Click: edit / open", "单击: 编辑 / 打开" },
+    [T_TAB_FOOT_HOLD]      = { "Długi: Menu", "Hold: Menu", "长按: 菜单" },
+    [T_ANT_SCAN_FMT]       = { "Skan ANTCAP %u%% | RSSI %u | Klik: przerwij", "ANTCAP scan %u%% | RSSI %u | Click: stop",
+                               "ANTCAP 扫描 %u%% | RSSI %u | 单击: 停止" },
+    [T_ANT_RES_MANUAL_FMT] = { "Wynik: %u RSSI %u SNR %u (AUTO %u/%u)", "Result: %u RSSI %u SNR %u (AUTO %u/%u)",
+                               "结果: %u RSSI %u SNR %u (AUTO %u/%u)" },
+    [T_ANT_RES_AUTO_FMT]   = { "Wynik: AUTO najlepsze (RSSI %u SNR %u)", "Result: AUTO is best (RSSI %u SNR %u)",
+                               "结果: AUTO 最佳 (RSSI %u SNR %u)" },
+    [T_ANT_CANCEL]         = { "Skan przerwany - przywrócono ustawienie", "Scan stopped - previous setting restored",
+                               "扫描已中止 - 已恢复原设置" },
+    [T_ANT_FAIL]           = { "Błąd SI4732 - skan przerwany", "SI4732 error - scan stopped", "SI4732 错误 - 扫描已中止" },
+    [T_ANT_MANUAL_FMT]     = { "Ręcznie %u | Klik: powrót do AUTO", "Manual %u | Click: back to AUTO",
+                               "手动 %u | 单击: 恢复 AUTO" },
+    [T_ANT_HINT]           = { "Klik: skan ANTCAP (AUTO vs 1..6143)", "Click: ANTCAP scan (AUTO vs 1..6143)",
+                               "单击: 扫描 ANTCAP (AUTO vs 1..6143)" },
+    [T_OPEN]               = { "OTWÓRZ →", "OPEN →", "打开 →" },
+    [T_NO_PATCH_MODE]      = { "PCSK-225 (brak patcha)", "PCSK-225 (no patch)", "PCSK-225 (无补丁)" },
+    [T_ENC_HALF]           = { "Półkrok", "Half-step", "半步" },
+    [T_ENC_FULL]           = { "Pełny", "Full-step", "全步" },
+    [T_ENTER]              = { "WEJDŹ →", "ENTER →", "进入 →" },
+    [T_SCAN_PCT_FMT]       = { "Skan... %u%%", "Scan... %u%%", "扫描... %u%%" },
+    [T_MENU_FOOT]          = { "Klik: edytuj/otwórz | Długi: powrót", "Click: edit/open | Hold: back",
+                               "单击: 编辑/打开 | 长按: 返回" },
+    [T_BOOT_TITLE]         = { "TRYB BOOTLOADER...", "BOOTLOADER MODE...", "BOOTLOADER 模式..." },
+    [T_BOOT_FLASH]         = { "Wgraj firmware w Web Flasherze", "Flash firmware in Web Flasher",
+                               "请在 Web Flasher 中烧录固件" },
+    [T_BOOT_PORT]          = { "port: USB JTAG/serial (303A:1001)", "port: USB JTAG/serial (303A:1001)",
+                               "端口: USB JTAG/serial (303A:1001)" },
+    [T_BOOT_EXIT]          = { "Wyjście: wyłącz i włącz zasilanie", "Exit: power off and on again", "退出: 断电后重新上电" },
+    [T_USB_TITLE]          = { "ZMIANA TRYBU USB", "USB MODE CHANGE", "切换 USB 模式" },
+    [T_USB_RESTART_FMT]    = { "Restart → %s", "Restart → %s", "重启 → %s" },
+    [T_USB_DETECT]         = { "Komputer wykryje nowe urządzenie", "The PC will detect a new device", "电脑将识别到新设备" },
+};
+
+unsigned ats_ui_text_count(void)
+{
+    return (unsigned)T_COUNT;
+}
+
+const char *ats_ui_text(ats_lang_t lang, unsigned id)
+{
+    if (id >= (unsigned)T_COUNT) {
+        return NULL;
+    }
+    return TXT[id][ats_lang_sanitize((int)lang)];
+}
+
+#define TR(ctx, id) (TXT[(id)][(ctx)->lang])
+
+#ifdef ATS_RENDER_TEXT_AUDIT
+void (*ats_render_text_audit)(const ats_text_audit_t *t) = NULL;
+#endif
+
+/* snprintf() of a translated format into a line buffer (host audit: truncation). */
+static void fmt_line(char *buf, size_t cap, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, cap, fmt, ap);
+    va_end(ap);
+#ifdef ATS_RENDER_TEXT_AUDIT
+    if ((n < 0 || (size_t)n >= cap) && ats_render_text_audit != NULL) {
+        ats_text_audit_t a = {0, 0, 0, 0, 1, buf, true};
+        ats_render_text_audit(&a);
+    }
+#else
+    (void)n;
+#endif
+}
 
 static inline uint16_t encode_px(uint16_t c, bool swap_bytes)
 {
@@ -117,20 +348,54 @@ static void draw_glyph(strip_ctx_t *ctx, int x, int y, uint32_t cp, int scale, u
     }
 }
 
+static void draw_cjk_glyph(strip_ctx_t *ctx, int x, int y, const ats_cjk_glyph_t *g, int scale, uint16_t col)
+{
+    int gh = ATS_FONT_H * scale;
+    if (y + gh <= ctx->y0 || y >= ctx->y0 + ctx->h) {
+        return;
+    }
+    for (int gy = 0; gy < ATS_FONT_H; ++gy) {
+        uint16_t row = g->rows[gy];
+        if (row == 0u) {
+            continue;
+        }
+        int py = y + gy * scale;
+        if (py + scale <= ctx->y0 || py >= ctx->y0 + ctx->h) {
+            continue;
+        }
+        for (int gx = 0; gx < ATS_FONT_CJK_W; ++gx) {
+            if ((row & (uint16_t)(1u << (ATS_FONT_CJK_W - 1 - gx))) != 0u) {
+                fill_rect(ctx, x + gx * scale, py, scale, scale, col);
+            }
+        }
+    }
+}
+
 static void draw_text(strip_ctx_t *ctx, int x, int y, const char *utf8, int scale, uint16_t col)
 {
     if (utf8 == NULL || scale <= 0) {
         return;
     }
-    int adv = ATS_FONT_ADV * scale;
+#ifdef ATS_RENDER_TEXT_AUDIT
+    if (ats_render_text_audit != NULL) {
+        ats_text_audit_t a = {x, y, ats_font_measure_px(utf8, scale), ATS_FONT_H * scale, scale, utf8, false};
+        ats_render_text_audit(&a);
+    }
+#endif
     const char *p = utf8;
     for (;;) {
         uint32_t cp = ats_utf8_next(&p);
         if (cp == 0u) {
             break;
         }
-        draw_glyph(ctx, x, y, cp, scale, col);
-        x += adv;
+        const ats_cjk_glyph_t *cg = ats_font_lookup_cjk(cp);
+        if (cg != NULL) {
+            draw_cjk_glyph(ctx, x, y, cg, scale, col);
+            x += ATS_FONT_CJK_ADV * scale;
+        } else {
+            draw_glyph(ctx, x, y, cp, scale, col);
+            x += ATS_FONT_ADV * scale;
+        }
         if (x >= ATS_LCD_W) {
             break;
         }
@@ -194,44 +459,45 @@ static void draw_sync_pill(strip_ctx_t *ctx, int x, const ats_ui_state_t *ui, co
         fill_rect(ctx, x, 3, 68, 18, COL_CYAN);
         draw_rect_frame(ctx, x, 3, 68, 18, COL_AMBER);
         draw_rect_frame(ctx, x + 1, 4, 66, 16, COL_AMBER);
-        draw_text_centered(ctx, x + 34, 7, "NASŁUCH", 1, COL_BG);
+        draw_text_centered(ctx, x + 34, 7, TR(ctx, T_PILL_LISTEN), 1, COL_BG);
         return;
     }
     if (tel->wifi_paused_adc || ui->wifi_on) {
-        st_txt = "Wi-Fi WŁ";
+        st_txt = TR(ctx, T_PILL_WIFI_ON);
         st_bg = COL_PURPLE;
         st_fg = COL_TEXT;
     } else if (tel->fix_ok) {
-        st_txt = "SYNCHR.";
+        st_txt = TR(ctx, T_PILL_SYNC);
         st_bg = COL_GREEN;
     } else if (tel->frame_sync) {
-        st_txt = "ODBIÓR";
+        st_txt = TR(ctx, T_PILL_RX);
         st_bg = COL_CYAN;
     } else {
-        st_txt = "SZUKAM";
+        st_txt = TR(ctx, T_PILL_SEARCH);
         st_bg = COL_AMBER;
     }
     fill_rect(ctx, x, 3, 68, 18, st_bg);
     draw_text_centered(ctx, x + 34, 7, st_txt, 1, st_fg);
 }
 
-static void format_wifi_summary(char *out, size_t cap, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
+static void format_wifi_summary(const strip_ctx_t *ctx, char *out, size_t cap, const ats_ui_state_t *ui,
+                                const ats_ui_telemetry_t *tel)
 {
     if (tel->wifi_sync_window) {
-        snprintf(out, cap, "NASŁUCH CZASU 225 kHz (Wi-Fi za %u:%02u)",
+        fmt_line(out, cap, TR(ctx, T_NET_LISTEN_FMT),
                  (unsigned)(tel->wifi_sync_rem_s / 60u), (unsigned)(tel->wifi_sync_rem_s % 60u));
     } else if (tel->wifi_state == ATS_WIFI_CONNECTED && tel->wifi_ip[0] != '\0') {
-        snprintf(out, cap, "HTTP/NTP: %s", tel->wifi_ip);
+        fmt_line(out, cap, "HTTP/NTP: %s", tel->wifi_ip);
     } else if (tel->wifi_state == ATS_WIFI_AP) {
         const char *ssid = tel->wifi_ssid[0] ? tel->wifi_ssid : ATS_DEFAULT_HOSTNAME;
         const char *ip = tel->wifi_ip[0] ? tel->wifi_ip : "192.168.4.1";
-        snprintf(out, cap, "AP: %s  %s", ssid, ip);
+        fmt_line(out, cap, "AP: %s  %s", ssid, ip);
     } else if (tel->wifi_state == ATS_WIFI_CONNECTING || ui->wifi_on) {
-        snprintf(out, cap, "Wi-Fi: Łączenie / start serwera...");
+        fmt_line(out, cap, "%s", TR(ctx, T_NET_CONNECTING));
     } else if (usb_mode_resolve((eczas_usb_mode_t)ui->usb_mode, ui->usb_custom_mask)->has_ncm) {
-        snprintf(out, cap, "USB NTP: %s", ECZAS_USB_NET_IP_STR);
+        fmt_line(out, cap, "USB NTP: %s", ECZAS_USB_NET_IP_STR);
     } else {
-        snprintf(out, cap, "Serwer HTTP/Wi-Fi: WYŁ (Menu → włącz)");
+        fmt_line(out, cap, "%s", TR(ctx, T_NET_OFF));
     }
 }
 
@@ -254,10 +520,10 @@ static void draw_net_line(strip_ctx_t *ctx, int x, int y, int right_x,
                           const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
 {
     char line[64];
-    format_wifi_summary(line, sizeof(line), ui, tel);
+    format_wifi_summary(ctx, line, sizeof(line), ui, tel);
     draw_text(ctx, x, y, line, 1, net_color(ui, tel));
     if (tel->wifi_sync_auto && !tel->wifi_sync_window && tel->has_time) {
-        static const char hint[] = "Synchr. :57";
+        const char *hint = TR(ctx, T_SYNC_HINT);
         int lw = ats_font_measure_px(line, 1);
         int hw = ats_font_measure_px(hint, 1);
         if (x + lw + 12 <= right_x - hw) {
@@ -273,7 +539,7 @@ static void render_header(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_
 
     if (ui->view == ATS_VIEW_MENU) {
         char idx_buf[16];
-        draw_text(ctx, 8, 2, "MENU PROJEKTU", 2, COL_CYAN);
+        draw_text(ctx, 8, 2, TR(ctx, T_MENU_TITLE), 2, COL_CYAN);
         snprintf(idx_buf, sizeof(idx_buf), "%u/%u",
                  (unsigned)(ats_menu_item_row(ui, (ats_menu_item_t)ui->menu_cursor) + 1u),
                  (unsigned)ats_menu_row_count(ui));
@@ -291,7 +557,7 @@ static void render_header(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_
     uint16_t mode_col = (ui->mode == ATS_MODE_ECZAS_SSB) ? COL_CYAN : COL_AMBER;
     fill_rect(ctx, 4, 3, 84, 18, COL_CARD);
     draw_rect_frame(ctx, 4, 3, 84, 18, mode_col);
-    draw_text_centered(ctx, 46, 7, ats_mode_label_pl(ui->mode), 1, mode_col);
+    draw_text_centered(ctx, 46, 7, ats_mode_label(ui->mode, ctx->lang), 1, mode_col);
 
     draw_sync_pill(ctx, 93, ui, tel);
 
@@ -309,11 +575,11 @@ static void render_header(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_
               (tel->wifi_state == ATS_WIFI_CONNECTED || tel->wifi_state == ATS_WIFI_AP) ? wf_col : COL_OFF_PILL);
     if (sync_win) {
         char cd[16];
-        snprintf(cd, sizeof(cd), "za %u:%02u",
+        fmt_line(cd, sizeof(cd), TR(ctx, T_WIFI_IN_FMT),
                  (unsigned)(tel->wifi_sync_rem_s / 60u), (unsigned)(tel->wifi_sync_rem_s % 60u));
         draw_text(ctx, 185, 7, cd, 1, wf_col);
     } else {
-        draw_text(ctx, 185, 7, wifi_act ? "Wi-Fi" : "WYŁ", 1, wf_col);
+        draw_text(ctx, 185, 7, wifi_act ? "Wi-Fi" : TR(ctx, T_OFF), 1, wf_col);
     }
 
     draw_battery_widget(ctx, tel);
@@ -328,8 +594,8 @@ static void render_clock_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
                  (unsigned)tel->hour, (unsigned)tel->minute, (unsigned)tel->second);
         draw_text_centered(ctx, ATS_LCD_W / 2, 26, line, 4, tel->fix_ok ? COL_TEXT : COL_CYAN);
 
-        snprintf(line, sizeof(line), "%s %02u.%02u.%04u %s",
-                 ats_polish_weekday(tel->year, tel->month, tel->day),
+        fmt_line(line, sizeof(line), "%s %02u.%02u.%04u %s",
+                 ats_weekday_name(tel->year, tel->month, tel->day, ctx->lang),
                  (unsigned)tel->day, (unsigned)tel->month, (unsigned)tel->year,
                  tel->is_cest ? "CEST" : "CET");
         draw_text_centered(ctx, ATS_LCD_W / 2, 69, line, 1, COL_TEXT);
@@ -341,16 +607,16 @@ static void render_clock_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
         fill_rect(ctx, 14 + 219, 83, 1, 7, COL_BG);
     } else {
         draw_text_centered(ctx, ATS_LCD_W / 2, 26, "--:--:--", 4, COL_MUTED);
-        const char *msg = "Oczekiwanie na ramkę PCSK-225...";
+        const char *msg = TR(ctx, T_WAIT_FRAME);
         uint16_t msg_col = COL_CYAN;
         if (tel->wifi_paused_adc) {
-            msg = "Wi-Fi WŁ — odbiór ADC2 (IO11) wstrzymany";
+            msg = TR(ctx, T_WIFI_PAUSES_ADC);
             msg_col = COL_PURPLE;
         } else if (ui->mode != ATS_MODE_ECZAS_SSB) {
-            msg = "Tryb AM — czas PCSK-225 wymaga patcha SSB";
+            msg = TR(ctx, T_AM_NEEDS_PATCH);
             msg_col = COL_AMBER;
         } else if (!tel->patch_loaded) {
-            msg = "Brak patcha SSB — wgraj w Web Monitorze";
+            msg = TR(ctx, T_NO_PATCH);
             msg_col = COL_AMBER;
         }
         draw_text_centered(ctx, ATS_LCD_W / 2, 69, msg, 1, msg_col);
@@ -375,27 +641,26 @@ static void render_clock_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
     if (ui->mode == ATS_MODE_ECZAS_SSB && tel->ssb_active && !ui->speaker_on) {
-        snprintf(line, sizeof(line), "Poziom ADC stały (58) | Głośnik: WYŁ");
-        draw_text(ctx, 8, 152, line, 1, COL_TEXT);
-        draw_text_right(ctx, 314, 152, "Długi:Menu", 1, COL_CYAN);
+        draw_text(ctx, 8, 152, TR(ctx, T_FOOT_FIXED_ADC), 1, COL_TEXT);
+        draw_text_right(ctx, 314, 152, TR(ctx, T_FOOT_HOLD_MENU), 1, COL_CYAN);
     } else if (ui->mode == ATS_MODE_ECZAS_SSB && tel->ssb_active) {
-        snprintf(line, sizeof(line), "Głośn: %2u | BFO: %+d Hz", (unsigned)ui->volume, (int)ui->bfo_hz);
+        fmt_line(line, sizeof(line), TR(ctx, T_FOOT_VOL_BFO_FMT), (unsigned)ui->volume, (int)ui->bfo_hz);
         draw_text(ctx, 8, 152, line, 1, COL_TEXT);
-        draw_text_right(ctx, 314, 152, "Klik:Ekran | Długi:Menu", 1, COL_CYAN);
+        draw_text_right(ctx, 314, 152, TR(ctx, T_FOOT_CLICK_HOLD), 1, COL_CYAN);
     } else if (ui->mode == ATS_MODE_ECZAS_SSB) {
         /* No active SSB patch: the SI4732 is on 225 kHz AM at the user volume. */
-        snprintf(line, sizeof(line), "Głośn: %2u | %u kHz AM", (unsigned)ui->volume,
+        fmt_line(line, sizeof(line), TR(ctx, T_FOOT_VOL_AM_FMT), (unsigned)ui->volume,
                  (unsigned)ats_ui_tuned_freq_khz(ui, false));
         draw_text(ctx, 8, 152, line, 1, COL_TEXT);
-        draw_text_right(ctx, 314, 152, "Klik:Ekran | Długi:Menu", 1, COL_CYAN);
+        draw_text_right(ctx, 314, 152, TR(ctx, T_FOOT_CLICK_HOLD), 1, COL_CYAN);
     } else if (ui->mode == ATS_MODE_LW_TUNE) {
-        snprintf(line, sizeof(line), "Głośn: %2u | %u kHz", (unsigned)ui->volume, (unsigned)ui->lw_freq_khz);
+        fmt_line(line, sizeof(line), TR(ctx, T_FOOT_VOL_LW_FMT), (unsigned)ui->volume, (unsigned)ui->lw_freq_khz);
         draw_text(ctx, 8, 152, line, 1, COL_TEXT);
-        draw_text_right(ctx, 314, 152, "Klik:Ekran | Długi:Menu", 1, COL_CYAN);
+        draw_text_right(ctx, 314, 152, TR(ctx, T_FOOT_CLICK_HOLD), 1, COL_CYAN);
     } else {
-        snprintf(line, sizeof(line), "Głośn: %2u | BFO: %+d Hz", (unsigned)ui->volume, (int)ui->bfo_hz);
+        fmt_line(line, sizeof(line), TR(ctx, T_FOOT_VOL_BFO_FMT), (unsigned)ui->volume, (int)ui->bfo_hz);
         draw_text(ctx, 8, 152, line, 1, COL_TEXT);
-        draw_text_right(ctx, 314, 152, "Klik:Ekran | Długi:Menu", 1, COL_CYAN);
+        draw_text_right(ctx, 314, 152, TR(ctx, T_FOOT_CLICK_HOLD), 1, COL_CYAN);
     }
 }
 
@@ -406,13 +671,13 @@ static void render_radio_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
     fill_rect(ctx, 6, 28, 308, 28, COL_CARD);
     draw_rect_frame(ctx, 6, 28, 308, 28, COL_AMBER);
     if (ui->mode == ATS_MODE_LW_TUNE) {
-        snprintf(line, sizeof(line), "FALE DŁUGIE %u kHz AM", (unsigned)ui->lw_freq_khz);
+        fmt_line(line, sizeof(line), TR(ctx, T_RADIO_LW_FMT), (unsigned)ui->lw_freq_khz);
     } else {
-        snprintf(line, sizeof(line), "PR JEDYNKA 225 kHz AM");
+        fmt_line(line, sizeof(line), "%s", TR(ctx, T_RADIO_JEDYNKA));
     }
     draw_text_centered(ctx, ATS_LCD_W / 2, 32, line, 2, COL_AMBER);
 
-    draw_text(ctx, 8, 60, "Jakość sygnału", 1, COL_CYAN);
+    draw_text(ctx, 8, 60, TR(ctx, T_SIGNAL_QUALITY), 1, COL_CYAN);
     snprintf(line, sizeof(line), "RSSI %2u dBµV | SNR %2u dB",
              (unsigned)tel->rssi_dbuv, (unsigned)tel->snr_db);
     draw_text_right(ctx, 312, 60, line, 1, COL_TEXT);
@@ -421,27 +686,27 @@ static void render_radio_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
 
     fill_rect(ctx, 6, 85, 151, 26, COL_CARD);
     draw_rect_frame(ctx, 6, 85, 151, 26, ui->speaker_on ? COL_GREEN : COL_BORDER);
-    snprintf(line, sizeof(line), "Głośnik: %s", ui->speaker_on ? "WŁ" : "WYŁ");
+    fmt_line(line, sizeof(line), TR(ctx, T_SPEAKER_FMT), ui->speaker_on ? TR(ctx, T_ON) : TR(ctx, T_OFF));
     draw_text(ctx, 12, 87, line, 1, ui->speaker_on ? COL_GREEN : COL_MUTED);
-    snprintf(line, sizeof(line), "Głośność: %u/63", (unsigned)ui->volume);
+    fmt_line(line, sizeof(line), TR(ctx, T_VOLUME_FMT), (unsigned)ui->volume);
     draw_text(ctx, 12, 99, line, 1, COL_TEXT);
 
     fill_rect(ctx, 163, 85, 151, 26, COL_CARD);
     draw_rect_frame(ctx, 163, 85, 151, 26, ui->dnr_on ? COL_GREEN : COL_BORDER);
-    draw_text(ctx, 169, 87, "Filtr szumów USB", 1, COL_MUTED);
-    draw_text(ctx, 169, 99, ui->dnr_on ? "DNR (USB): WŁ" : "DNR (USB): WYŁ", 1,
+    draw_text(ctx, 169, 87, TR(ctx, T_DNR_TITLE), 1, COL_MUTED);
+    draw_text(ctx, 169, 99, ui->dnr_on ? TR(ctx, T_DNR_ON) : TR(ctx, T_DNR_OFF), 1,
               ui->dnr_on ? COL_GREEN : COL_TEXT);
 
     bool usb_ncm = usb_mode_resolve((eczas_usb_mode_t)ui->usb_mode, ui->usb_custom_mask)->has_ncm;
     fill_rect(ctx, 6, 114, 151, 26, COL_CARD);
     draw_rect_frame(ctx, 6, 114, 151, 26, usb_ncm ? COL_CYAN : COL_BORDER);
-    draw_text(ctx, 12, 116, "Tryb USB", 1, COL_MUTED);
+    draw_text(ctx, 12, 116, TR(ctx, T_USB_MODE_TITLE), 1, COL_MUTED);
     if (usb_mode_sanitize((int)ui->usb_mode) == USB_MODE_CUSTOM) {
         char funcs[24];
         (void)usb_custom_format(funcs, sizeof(funcs), usb_custom_sanitize((int)ui->usb_custom_mask));
-        snprintf(line, sizeof(line), "%s: %s", usb_mode_label_pl(USB_MODE_CUSTOM), funcs);
+        fmt_line(line, sizeof(line), "%s: %s", ats_usb_mode_label(USB_MODE_CUSTOM, ctx->lang), funcs);
     } else {
-        snprintf(line, sizeof(line), "%s", usb_mode_label_pl((eczas_usb_mode_t)ui->usb_mode));
+        fmt_line(line, sizeof(line), "%s", ats_usb_mode_label((int)ui->usb_mode, ctx->lang));
     }
     draw_text(ctx, 12, 128, line, 1, usb_ncm ? COL_CYAN : COL_TEXT);
 
@@ -451,69 +716,69 @@ static void render_radio_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
     draw_rect_frame(ctx, 163, 114, 151, 26,
                     sync_win ? COL_CYAN : (srv_on ? COL_PURPLE : ((usb_ncm && !ui->wifi_on) ? COL_GREEN : COL_BORDER)));
     if (sync_win) {
-        draw_text(ctx, 169, 116, "NASŁUCH CZASU", 1, COL_CYAN);
-        snprintf(line, sizeof(line), "Wi-Fi za %u:%02u",
+        draw_text(ctx, 169, 116, TR(ctx, T_TIME_LISTEN), 1, COL_CYAN);
+        fmt_line(line, sizeof(line), TR(ctx, T_WIFI_IN_LONG_FMT),
                  (unsigned)(tel->wifi_sync_rem_s / 60u), (unsigned)(tel->wifi_sync_rem_s % 60u));
         draw_text(ctx, 169, 128, line, 1, COL_AMBER);
     } else if (srv_on) {
         const char *ip = tel->wifi_ip[0] ? tel->wifi_ip : "192.168.4.1";
-        draw_text(ctx, 169, 116, "Serwer HTTP/NTP: WŁ", 1, COL_PURPLE);
+        draw_text(ctx, 169, 116, TR(ctx, T_SRV_ON), 1, COL_PURPLE);
         snprintf(line, sizeof(line), "http://%s", ip);
         draw_text(ctx, 169, 128, line, 1, COL_GREEN);
     } else if (usb_ncm && !ui->wifi_on) {
-        draw_text(ctx, 169, 116, "Serwer HTTP/NTP: USB", 1, COL_GREEN);
+        draw_text(ctx, 169, 116, TR(ctx, T_SRV_USB), 1, COL_GREEN);
         draw_text(ctx, 169, 128, "http://" ECZAS_USB_NET_IP_STR, 1, COL_GREEN);
     } else {
-        draw_text(ctx, 169, 116, "Serwer HTTP/NTP", 1, COL_MUTED);
+        draw_text(ctx, 169, 116, TR(ctx, T_SRV), 1, COL_MUTED);
         if (ui->wifi_on) {
-            draw_text(ctx, 169, 128, "Uruchamianie Wi-Fi...", 1, COL_AMBER);
+            draw_text(ctx, 169, 128, TR(ctx, T_WIFI_STARTING), 1, COL_AMBER);
         } else {
-            draw_text(ctx, 169, 128, "Wyłączony (WYŁ)", 1, COL_TEXT);
+            draw_text(ctx, 169, 128, TR(ctx, T_SRV_DISABLED), 1, COL_TEXT);
         }
     }
 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
-    snprintf(line, sizeof(line), "Obrót: Głośność %u/63", (unsigned)ui->volume);
+    fmt_line(line, sizeof(line), TR(ctx, T_FOOT_TURN_VOL_FMT), (unsigned)ui->volume);
     draw_text(ctx, 8, 152, line, 1, COL_TEXT);
-    draw_text_right(ctx, 314, 152, "Klik:Ekran | Długi:Menu", 1, COL_CYAN);
+    draw_text_right(ctx, 314, 152, TR(ctx, T_FOOT_CLICK_HOLD), 1, COL_CYAN);
 }
 
 static void render_antenna_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
 {
     char line[64];
 
-    draw_text(ctx, 8, 27, "STROJENIE ANTENY 225 kHz", 1, COL_CYAN);
+    draw_text(ctx, 8, 27, TR(ctx, T_ANT_TITLE), 1, COL_CYAN);
     snprintf(line, sizeof(line), "LCD: %s", tel->panel_name[0] ? tel->panel_name : "AUTO");
     draw_text_right(ctx, 312, 27, line, 1, COL_MUTED);
 
-    draw_text(ctx, 8, 40, "Jakość PCSK-225 (CNR)", 1, COL_TEXT);
+    draw_text(ctx, 8, 40, TR(ctx, T_ANT_CNR), 1, COL_TEXT);
     snprintf(line, sizeof(line), "%+5.1f dB", (double)tel->cnr_db);
     uint16_t cnr_col = tel->cnr_db >= 14.0f ? COL_GREEN : (tel->cnr_db >= 6.0f ? COL_AMBER : COL_RED);
     draw_text_right(ctx, 312, 40, line, 1, cnr_col);
     draw_bar(ctx, 8, 51, 304, 8, cnr_to_pct(tel->cnr_db), cnr_col);
 
-    draw_text(ctx, 8, 63, "Wejście ADC (IO11)", 1, COL_TEXT);
+    draw_text(ctx, 8, 63, TR(ctx, T_ANT_ADC), 1, COL_TEXT);
     const char *adc_badge;
     uint16_t adc_col;
     if (tel->wifi_sync_window) {
         /* ADC2 (IO11) is running again during the xx:57 time-listen window */
-        snprintf(line, sizeof(line), "NASŁUCH CZASU %u%%", (unsigned)tel->adc_rms_pct);
+        fmt_line(line, sizeof(line), TR(ctx, T_ADC_LISTEN_FMT), (unsigned)tel->adc_rms_pct);
         adc_badge = line;
         adc_col = COL_CYAN;
     } else if (tel->wifi_paused_adc) {
-        adc_badge = "WSTRZ. (Wi-Fi)";
+        adc_badge = TR(ctx, T_ADC_PAUSED);
         adc_col = COL_PURPLE;
     } else if (tel->adc_rms_pct >= 15u) {
-        snprintf(line, sizeof(line), "SYGNAŁ OK %u%%", (unsigned)tel->adc_rms_pct);
+        fmt_line(line, sizeof(line), TR(ctx, T_ADC_OK_FMT), (unsigned)tel->adc_rms_pct);
         adc_badge = line;
         adc_col = COL_GREEN;
     } else if (tel->adc_rms_pct >= 5u) {
-        snprintf(line, sizeof(line), "SŁABY %u%%", (unsigned)tel->adc_rms_pct);
+        fmt_line(line, sizeof(line), TR(ctx, T_ADC_WEAK_FMT), (unsigned)tel->adc_rms_pct);
         adc_badge = line;
         adc_col = COL_AMBER;
     } else {
-        adc_badge = "BRAK IO11";
+        adc_badge = TR(ctx, T_ADC_NONE);
         adc_col = COL_RED;
     }
     draw_text_right(ctx, 312, 63, adc_badge, 1, adc_col);
@@ -532,23 +797,22 @@ static void render_antenna_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, co
                  (int)ui->bfo_hz, (double)tel->f_if_hz);
     } else {
         snprintf(line, sizeof(line), "BFO: %+d Hz  |  SI4732: %s",
-                 (int)ui->bfo_hz, tel->si4732_ok ? "OK" : "BŁĄD");
+                 (int)ui->bfo_hz, tel->si4732_ok ? "OK" : TR(ctx, T_ERROR));
     }
     draw_text(ctx, 12, 113, line, 1, COL_TEXT);
     draw_text(ctx, 12, 126,
-              tel->patch_loaded ? "Patch SSB: WGRANY (NVS)"
-                                : "Patch SSB: BRAK (wgraj w Web Monitorze)",
+              tel->patch_loaded ? TR(ctx, T_PATCH_LOADED) : TR(ctx, T_PATCH_NONE),
               1, tel->patch_loaded ? COL_GREEN : COL_AMBER);
 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
     if (ui->mode == ATS_MODE_LW_TUNE) {
-        snprintf(line, sizeof(line), "Obrót: %u kHz (±1)", (unsigned)ui->lw_freq_khz);
+        fmt_line(line, sizeof(line), TR(ctx, T_FOOT_TURN_LW_FMT), (unsigned)ui->lw_freq_khz);
     } else {
-        snprintf(line, sizeof(line), "Obrót: BFO %+d Hz (±%d)", (int)ui->bfo_hz, ATS_BFO_UI_STEP_HZ);
+        fmt_line(line, sizeof(line), TR(ctx, T_FOOT_TURN_BFO_FMT), (int)ui->bfo_hz, ATS_BFO_UI_STEP_HZ);
     }
     draw_text(ctx, 8, 152, line, 1, COL_AMBER);
-    draw_text_right(ctx, 314, 152, "Klik:Ekran | Długi:Menu", 1, COL_CYAN);
+    draw_text_right(ctx, 314, 152, TR(ctx, T_FOOT_CLICK_HOLD), 1, COL_CYAN);
 }
 
 static void draw_scrollbar(strip_ctx_t *ctx, int y, int h, uint8_t scroll, uint8_t visible, uint8_t total)
@@ -564,10 +828,6 @@ static void draw_scrollbar(strip_ctx_t *ctx, int y, int h, uint8_t scroll, uint8
     int thumb_y = y + ((h - thumb_h) * (int)scroll) / max_sc;
     fill_rect(ctx, 314, thumb_y, 4, thumb_h, COL_CYAN);
 }
-
-/* Footer while a setting is being edited (draft shown, applied on the 2nd click) */
-#define EDIT_HINT     "Obrót: Zmień | Klik: Zatwierdź | Długi: Anuluj"
-#define EDIT_HINT_USB "Obrót: Zmień | Klik: Restart USB | Długi: Anuluj"
 
 /* Amber draft-value pill on the right of a Zakładka PCSK-225 row */
 static void draw_eczas_edit_pill(strip_ctx_t *ctx, int ry, const char *val)
@@ -609,14 +869,14 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
     draw_text(ctx, 78, 29, line, 1, tel->cnr_db >= 14.0f ? COL_GREEN : COL_AMBER);
 
     if (tel->wifi_paused_adc) {
-        draw_text_right(ctx, 310, 29, "IO11: WSTRZ.", 1, COL_PURPLE);
+        draw_text_right(ctx, 310, 29, TR(ctx, T_IO11_PAUSED), 1, COL_PURPLE);
     } else {
         snprintf(line, sizeof(line), "IO11: %u%%", (unsigned)tel->adc_rms_pct);
         draw_text_right(ctx, 310, 29, line, 1, tel->adc_rms_pct >= 15u ? COL_GREEN : COL_AMBER);
     }
 
     if (tel->wifi_sync_window) {
-        snprintf(line, sizeof(line), "NASŁUCH CZASU (Wi-Fi za %u:%02u)",
+        fmt_line(line, sizeof(line), TR(ctx, T_TAB_LISTEN_FMT),
                  (unsigned)(tel->wifi_sync_rem_s / 60u), (unsigned)(tel->wifi_sync_rem_s % 60u));
         draw_text(ctx, 10, 44, line, 1, COL_CYAN);
     } else {
@@ -644,9 +904,9 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
             draw_rect_frame(ctx, 4, ry, 306, 18, COL_AMBER);
         }
         if (item == ATS_ECZAS_USB_MODE) {
-            const char *val = usb_mode_label_pl((eczas_usb_mode_t)(editing ? ui->edit_val : ui->usb_mode));
+            const char *val = ats_usb_mode_label((int)(editing ? ui->edit_val : ui->usb_mode), ctx->lang);
             draw_text(ctx, 12, ry + 4, "•", 1, COL_CYAN);
-            draw_text(ctx, 28, ry + 4, ats_eczas_tab_label_pl(item), 1, sel ? COL_TEXT : COL_MUTED);
+            draw_text(ctx, 28, ry + 4, ats_eczas_tab_label(item, ctx->lang), 1, sel ? COL_TEXT : COL_MUTED);
             if (editing) {
                 draw_eczas_edit_pill(ctx, ry, val);
             } else {
@@ -658,19 +918,19 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
                            (item == ATS_ECZAS_DNR)       ? ui->dnr_on :
                                                            ui->speaker_on;
             draw_checkbox(ctx, 10, ry + 3, checked, sel);
-            draw_text(ctx, 28, ry + 4, ats_eczas_tab_label_pl(item), 1, sel ? COL_TEXT : COL_MUTED);
+            draw_text(ctx, 28, ry + 4, ats_eczas_tab_label(item, ctx->lang), 1, sel ? COL_TEXT : COL_MUTED);
             if (editing) {
-                draw_eczas_edit_pill(ctx, ry, checked ? "WŁ" : "WYŁ");
+                draw_eczas_edit_pill(ctx, ry, checked ? TR(ctx, T_ON) : TR(ctx, T_OFF));
             } else if (item == ATS_ECZAS_HTTP_WIFI && checked && tel->wifi_sync_window) {
-                draw_text_right(ctx, 304, ry + 4, "NASŁUCH", 1, COL_CYAN);
+                draw_text_right(ctx, 304, ry + 4, TR(ctx, T_PILL_LISTEN), 1, COL_CYAN);
             } else {
-                draw_text_right(ctx, 304, ry + 4, checked ? "WŁ" : "WYŁ", 1,
+                draw_text_right(ctx, 304, ry + 4, checked ? TR(ctx, T_ON) : TR(ctx, T_OFF), 1,
                                 checked ? COL_GREEN : COL_MUTED);
             }
         } else {
             const char *ico = (item == ATS_ECZAS_BACK) ? "←" : "→";
             draw_text(ctx, 12, ry + 4, ico, 1, COL_CYAN);
-            draw_text(ctx, 28, ry + 4, ats_eczas_tab_label_pl(item), 1, sel ? COL_CYAN : COL_TEXT);
+            draw_text(ctx, 28, ry + 4, ats_eczas_tab_label(item, ctx->lang), 1, sel ? COL_CYAN : COL_TEXT);
         }
     }
 
@@ -679,11 +939,12 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
     if (ui->eczas_editing) {
-        draw_text(ctx, 8, 152, (ui->eczas_cursor == (uint8_t)ATS_ECZAS_USB_MODE) ? EDIT_HINT_USB : EDIT_HINT,
+        draw_text(ctx, 8, 152,
+                  TR(ctx, (ui->eczas_cursor == (uint8_t)ATS_ECZAS_USB_MODE) ? T_EDIT_HINT_USB : T_EDIT_HINT),
                   1, COL_AMBER);
     } else {
-        draw_text(ctx, 8, 152, "Klik: edytuj / otwórz", 1, COL_TEXT);
-        draw_text_right(ctx, 314, 152, "Długi: Menu", 1, COL_CYAN);
+        draw_text(ctx, 8, 152, TR(ctx, T_TAB_FOOT), 1, COL_TEXT);
+        draw_text_right(ctx, 314, 152, TR(ctx, T_TAB_FOOT_HOLD), 1, COL_CYAN);
     }
 }
 
@@ -692,29 +953,29 @@ static void render_ant_tune_footer(strip_ctx_t *ctx, const ats_ui_state_t *ui, c
     char line[64];
     uint16_t col = COL_TEXT;
     if (ui->ant_tune_busy) {
-        snprintf(line, sizeof(line), "Skan ANTCAP %u%% | RSSI %u | Klik: przerwij",
+        fmt_line(line, sizeof(line), TR(ctx, T_ANT_SCAN_FMT),
                  (unsigned)tel->ant_tune_pct, (unsigned)tel->rssi_dbuv);
         col = COL_AMBER;
     } else if (tel->ant_res == (uint8_t)ATS_ANT_RES_MANUAL && ui->antcap == tel->ant_res_cap) {
-        snprintf(line, sizeof(line), "Wynik: %u RSSI %u SNR %u (AUTO %u/%u)",
+        fmt_line(line, sizeof(line), TR(ctx, T_ANT_RES_MANUAL_FMT),
                  (unsigned)tel->ant_res_cap, (unsigned)tel->ant_res_rssi, (unsigned)tel->ant_res_snr,
                  (unsigned)tel->ant_auto_rssi, (unsigned)tel->ant_auto_snr);
         col = COL_GREEN;
     } else if (tel->ant_res == (uint8_t)ATS_ANT_RES_AUTO && ui->antcap == 0u) {
-        snprintf(line, sizeof(line), "Wynik: AUTO najlepsze (RSSI %u SNR %u)",
+        fmt_line(line, sizeof(line), TR(ctx, T_ANT_RES_AUTO_FMT),
                  (unsigned)tel->ant_auto_rssi, (unsigned)tel->ant_auto_snr);
         col = COL_GREEN;
     } else if (tel->ant_res == (uint8_t)ATS_ANT_RES_CANCEL) {
-        snprintf(line, sizeof(line), "Skan przerwany - przywrócono ustawienie");
+        fmt_line(line, sizeof(line), "%s", TR(ctx, T_ANT_CANCEL));
         col = COL_AMBER;
     } else if (tel->ant_res == (uint8_t)ATS_ANT_RES_FAIL) {
-        snprintf(line, sizeof(line), "Błąd SI4732 - skan przerwany");
+        fmt_line(line, sizeof(line), "%s", TR(ctx, T_ANT_FAIL));
         col = COL_RED;
     } else if (ui->antcap != 0u) {
-        snprintf(line, sizeof(line), "Ręcznie %u | Klik: powrót do AUTO", (unsigned)ui->antcap);
+        fmt_line(line, sizeof(line), TR(ctx, T_ANT_MANUAL_FMT), (unsigned)ui->antcap);
         col = COL_CYAN;
     } else {
-        snprintf(line, sizeof(line), "Klik: skan ANTCAP (AUTO vs 1..6143)");
+        fmt_line(line, sizeof(line), "%s", TR(ctx, T_ANT_HINT));
         col = COL_MUTED;
     }
     draw_text(ctx, 8, 152, line, 1, col);
@@ -751,21 +1012,21 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
                            (item == ATS_MENU_DNR)   ? ui->dnr_on :
                                                       ui->speaker_on;
             draw_checkbox(ctx, 10, ry + 4, checked, sel);
-            draw_text(ctx, 28, ry + 6, ats_menu_item_label_pl(item), 1, sel ? COL_TEXT : COL_MUTED);
+            draw_text(ctx, 28, ry + 6, ats_menu_item_label(item, ctx->lang), 1, sel ? COL_TEXT : COL_MUTED);
             fill_rect(ctx, 260, ry + 3, 44, 15, editing ? COL_AMBER : (checked ? COL_GREEN : COL_OFF_PILL));
-            draw_text_centered(ctx, 282, ry + 6, checked ? "WŁ" : "WYŁ", 1,
+            draw_text_centered(ctx, 282, ry + 6, checked ? TR(ctx, T_ON) : TR(ctx, T_OFF), 1,
                                (editing || checked) ? COL_BG : COL_TEXT);
         } else {
             uint16_t lbl_col = (item == ATS_MENU_ECZAS_TAB) ? COL_CYAN : (sel ? COL_TEXT : COL_MUTED);
             uint16_t idle_col = sel ? COL_AMBER : COL_TEXT;
-            draw_text(ctx, 12, ry + 6, ats_menu_item_label_pl(item), 1, lbl_col);
+            draw_text(ctx, 12, ry + 6, ats_menu_item_label(item, ctx->lang), 1, lbl_col);
             if (item == ATS_MENU_ECZAS_TAB) {
-                draw_text_right(ctx, 304, ry + 6, "OTWÓRZ →", 1, COL_CYAN);
+                draw_text_right(ctx, 304, ry + 6, TR(ctx, T_OPEN), 1, COL_CYAN);
             } else if (item == ATS_MENU_MODE) {
                 ats_radio_mode_t m = editing ? (ats_radio_mode_t)ui->edit_val : ui->mode;
                 const char *mlbl = (m == ATS_MODE_ECZAS_SSB && !tel->patch_loaded)
-                                       ? "PCSK-225 (brak patcha)"
-                                       : ats_mode_label_pl(m);
+                                       ? TR(ctx, T_NO_PATCH_MODE)
+                                       : ats_mode_label(m, ctx->lang);
                 uint16_t mcol = (m == ATS_MODE_ECZAS_SSB && tel->patch_loaded)
                                     ? COL_CYAN : COL_AMBER;
                 draw_menu_value(ctx, ry, mlbl, editing, mcol);
@@ -774,15 +1035,18 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
                 draw_menu_value(ctx, ry, r180 ? "180°" : "0°", editing, idle_col);
             } else if (item == ATS_MENU_ENCODER) {
                 bool half = editing ? (ui->edit_val != 0) : ui->enc_half_step;
-                draw_menu_value(ctx, ry, half ? "Półkrok" : "Pełny", editing, idle_col);
+                draw_menu_value(ctx, ry, half ? TR(ctx, T_ENC_HALF) : TR(ctx, T_ENC_FULL), editing, idle_col);
+            } else if (item == ATS_MENU_LANG) {
+                ats_lang_t lg = ats_lang_sanitize(editing ? (int)ui->edit_val : (int)ui->lang);
+                draw_menu_value(ctx, ry, ats_lang_name(lg), editing, idle_col);
             } else if (item == ATS_MENU_BOOTLOADER) {
-                draw_text_right(ctx, 304, ry + 6, "WEJDŹ →", 1, sel ? COL_AMBER : COL_MUTED);
+                draw_text_right(ctx, 304, ry + 6, TR(ctx, T_ENTER), 1, sel ? COL_AMBER : COL_MUTED);
             } else if (item == ATS_MENU_BACK) {
                 draw_text_right(ctx, 304, ry + 6, "←", 1, sel ? COL_CYAN : COL_MUTED);
             } else if (item == ATS_MENU_ANT_TUNE) {
                 uint16_t acol = sel ? COL_AMBER : COL_TEXT;
                 if (ui->ant_tune_busy) {
-                    snprintf(val_buf, sizeof(val_buf), "Skan... %u%%", (unsigned)tel->ant_tune_pct);
+                    fmt_line(val_buf, sizeof(val_buf), TR(ctx, T_SCAN_PCT_FMT), (unsigned)tel->ant_tune_pct);
                     acol = COL_AMBER;
                 } else if (ui->antcap != 0u) {
                     snprintf(val_buf, sizeof(val_buf), "%u", (unsigned)ui->antcap);
@@ -795,8 +1059,8 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
                 draw_text_right(ctx, 304, ry + 6, val_buf, 1, acol);
             } else {
                 if (item == ATS_MENU_USB_MODE) {
-                    snprintf(val_buf, sizeof(val_buf), "%s",
-                             usb_mode_label_pl((eczas_usb_mode_t)(editing ? ui->edit_val : ui->usb_mode)));
+                    fmt_line(val_buf, sizeof(val_buf), "%s",
+                             ats_usb_mode_label((int)(editing ? ui->edit_val : ui->usb_mode), ctx->lang));
                 } else if (item == ATS_MENU_VOLUME) {
                     snprintf(val_buf, sizeof(val_buf), "%u/63", (unsigned)(editing ? ui->edit_val : ui->volume));
                 } else if (item == ATS_MENU_BFO) {
@@ -820,18 +1084,18 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
     if (ui->menu_editing) {
         bool usb_row = (ui->menu_cursor == (uint8_t)ATS_MENU_USB_MODE) ||
                        ats_menu_usb_cust_bit((ats_menu_item_t)ui->menu_cursor) != 0u;
-        draw_text(ctx, 8, 152, usb_row ? EDIT_HINT_USB : EDIT_HINT, 1, COL_AMBER);
+        draw_text(ctx, 8, 152, TR(ctx, usb_row ? T_EDIT_HINT_USB : T_EDIT_HINT), 1, COL_AMBER);
     } else if (ui->menu_cursor == (uint8_t)ATS_MENU_ANT_TUNE) {
         render_ant_tune_footer(ctx, ui, tel);
     } else if (ui->wifi_on || tel->wifi_state != ATS_WIFI_OFF) {
         char net_line[64];
-        format_wifi_summary(net_line, sizeof(net_line), ui, tel);
+        format_wifi_summary(ctx, net_line, sizeof(net_line), ui, tel);
         uint16_t nc = tel->wifi_sync_window ? COL_CYAN :
                       (tel->wifi_state == ATS_WIFI_CONNECTED) ? COL_GREEN :
                       (tel->wifi_state == ATS_WIFI_AP ? COL_PURPLE : COL_AMBER);
         draw_text(ctx, 8, 152, net_line, 1, nc);
     } else {
-        draw_text(ctx, 8, 152, "Klik: edytuj/otwórz | Długi: powrót", 1, COL_MUTED);
+        draw_text(ctx, 8, 152, TR(ctx, T_MENU_FOOT), 1, COL_MUTED);
     }
 }
 
@@ -845,18 +1109,18 @@ static void render_usb_reboot_overlay(strip_ctx_t *ctx, const ats_ui_state_t *ui
     draw_rect_frame(ctx, 14, 44, 292, 84, col);
     draw_rect_frame(ctx, 15, 45, 290, 82, col);
     if (boot) {
-        draw_text_centered(ctx, ATS_LCD_W / 2, 52, "TRYB BOOTLOADER...", 2, col);
-        draw_text_centered(ctx, ATS_LCD_W / 2, 80, "Wgraj firmware w Web Flasherze", 1, COL_TEXT);
-        draw_text_centered(ctx, ATS_LCD_W / 2, 94, "port: USB JTAG/serial (303A:1001)", 1, COL_MUTED);
-        draw_text_centered(ctx, ATS_LCD_W / 2, 110, "Wyjście: wyłącz i włącz zasilanie", 1, COL_MUTED);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 52, TR(ctx, T_BOOT_TITLE), 2, col);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 80, TR(ctx, T_BOOT_FLASH), 1, COL_TEXT);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 94, TR(ctx, T_BOOT_PORT), 1, COL_MUTED);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 110, TR(ctx, T_BOOT_EXIT), 1, COL_MUTED);
     } else {
         const eczas_usb_mode_info_t *mi = usb_mode_resolve((eczas_usb_mode_t)ui->usb_mode, ui->usb_custom_mask);
-        draw_text_centered(ctx, ATS_LCD_W / 2, 52, "ZMIANA TRYBU USB", 2, col);
-        snprintf(line, sizeof(line), "Restart → %s", mi->label_pl);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 52, TR(ctx, T_USB_TITLE), 2, col);
+        fmt_line(line, sizeof(line), TR(ctx, T_USB_RESTART_FMT), ats_usb_mode_label((int)mi->mode, ctx->lang));
         draw_text_centered(ctx, ATS_LCD_W / 2, 80, line, 1, COL_TEXT);
         snprintf(line, sizeof(line), "%s | PID 0x%04X", mi->profile, (unsigned)mi->pid);
         draw_text_centered(ctx, ATS_LCD_W / 2, 94, line, 1, COL_MUTED);
-        draw_text_centered(ctx, ATS_LCD_W / 2, 110, "Komputer wykryje nowe urządzenie", 1, COL_MUTED);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 110, TR(ctx, T_USB_DETECT), 1, COL_MUTED);
     }
 }
 
@@ -877,7 +1141,7 @@ void ats_ui_render_strip(const ats_ui_state_t *ui,
         strip_h = ATS_LCD_H - y0;
     }
 
-    strip_ctx_t ctx = {y0, strip_h, rgb565_buf, swap_bytes};
+    strip_ctx_t ctx = {y0, strip_h, rgb565_buf, swap_bytes, ats_lang_sanitize((int)ui->lang)};
     fill_rect(&ctx, 0, y0, ATS_LCD_W, strip_h, COL_BG);
 
     render_header(&ctx, ui, tel);

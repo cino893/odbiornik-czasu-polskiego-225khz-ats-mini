@@ -3,7 +3,7 @@
 [🇵🇱 Polski](README.md) | **🇬🇧 English** | [🇨🇳 简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/actions/workflows/ci.yml/badge.svg)](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/actions/workflows/ci.yml)
-[![Web Flasher](https://img.shields.io/badge/Web%20Flasher-Flash%20in%201%20click-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/)
+[![Web Flasher](https://img.shields.io/badge/Web%20Flasher-Flash%20in%201%20click-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/?lang=en)
 [![Latest Release](https://img.shields.io/github/v/release/cino893/odbiornik-czasu-polskiego-225khz-ats-mini?label=Release&color=16a34a)](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/releases/latest)
 
 An open (MIT), low-cost receiver for the Polish official time signal **PCSK-225 (225 kHz, Solec Kujawski, e-Czas Radio)** and **Polskie Radio Jedynka** on the **ATS-Mini V4 pocket radio (`ESP32-S3` + `SI4732-A10`)**. All you need is **a single `1 kΩ` resistor** and a simple ferrite antenna — even the coil from a DCF77 radio clock works.
@@ -23,12 +23,13 @@ An open (MIT), low-cost receiver for the Polish official time signal **PCSK-225 
 
 ## Getting started
 
-- ⚡ **[Web Flasher — flash the firmware in 1 click from the browser](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/)** (Chrome / Edge, ATS-Mini V4 selected by default; page in Polish, English and Chinese)
-- 🖥️ **[Online LCD screen simulator](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/simulator.html)** — try the menu without hardware
+- ⚡ **[Web Flasher — flash the firmware in 1 click from the browser](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/?lang=en)** (Chrome / Edge, ATS-Mini V4 selected by default; page in Polish, English and Chinese)
+- 🖥️ **[Online LCD screen simulator](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/simulator.html?lang=en)** — try the menu without hardware
+- 🌐 **LCD and built-in web panel `http://192.168.7.1/` in Polish, English and Chinese (`Polski / English / 中文`)** — switch the radio to English in `MENU PROJEKTU → Język` → `English` (click → turn → click, saved in NVS) or with the USB command `LANG EN`; Polish by default.
 
 ### 5 steps after assembly
 
-1. **Flash the firmware + SSB patch** in the [Web Flasher](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/) (you download `patch_full.h` yourself — without it only Jedynka AM works).
+1. **Flash the firmware + SSB patch** in the [Web Flasher](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/?lang=en) (you download `patch_full.h` yourself — without it only Jedynka AM works).
 2. **Solder the `1 kΩ` resistor — ⭐ recommended Variant B:** `SI4732-A10` Pin 1 (`LOUT`) → `ESP32-S3` Pin 19 (`IO11`). [HD diagram and guide (Polish)](doc/ATS_MINI.md#3-krok-2--modyfikacja-audio--adc-pin-19--io11--adc2_ch0).
 3. **Antenna:** screw the 225 kHz ferrite antenna into the SMA jack and lay the rod **broadside (sideways) to the direction of Solec Kujawski**, away from laptops and power supplies.
 4. **Keep `Głośnik wewnętrzny: WYŁ`** (internal speaker OFF — the default; the speaker amplifier disturbs 225 kHz) and run **`Menu Projektu → Auto-strojenie ant.`** (antenna auto-tune). Shortly the screen shows a green **`SYNCHR.`**

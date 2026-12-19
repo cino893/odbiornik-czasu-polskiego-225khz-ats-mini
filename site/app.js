@@ -8,7 +8,7 @@ import {
   buildUsbAudioToggleCommands,
 } from './parser.js';
 import { createAudioMonitor } from './audio_denoiser.js';
-import { detectLang, bindLangSwitch, HTML_LANG, DATE_LOCALE } from './lang.js';
+import { initPageLang, bindLangSwitch, HTML_LANG, DATE_LOCALE, LCD_LANG } from './lang.js';
 
 const BOARDS = {
   'ats-mini': {
@@ -53,7 +53,7 @@ const I18N = {
     flash_ats_guide: 'Przewodnik krok po kroku',
     flash_simulator: '🖥️ Symulator ekranu',
     show_ats_caption: 'Prawdziwy interfejs firmware — renderowany na żywo',
-    show_ats_f1: 'Ekran 320×170 PL',
+    show_ats_f1: 'Ekran 320×170 PL / EN / 中文',
     show_ats_f2: 'Jedynka AM + PCSK-225',
     show_ats_f3: 'Auto-synchr. :57',
     show_ats_sim: 'Otwórz symulator 320×170 →',
@@ -287,6 +287,7 @@ const I18N = {
     a_ats_mode: 'Tryb radia ATS-Mini V4',
     a_ats_bfo_vol: 'BFO i głośność ATS-Mini V4',
     a_ats_ant: 'Auto-strojenie anteny ATS-Mini V4 (ANTCAP SI4732)',
+    a_ats_lang: 'Język ekranu LCD ATS-Mini V4 (komenda LANG PL|EN|ZH, zapis w NVS)',
     a_ats_ant_pill: 'SI4732 ANTCAP (0 = AUTO, 1..6143 ręcznie) / READANTCAP',
     a_ats_ant_tune: 'ANT TUNE: skan ANTCAP 1..6143 i porównanie z AUTO (~13–16 s), lepsze ustawienie trafia do NVS',
     a_ats_ant_auto: 'ANTCAP AUTO: automatyczny dobór kondensatora antenowego przez SI4732',
@@ -343,7 +344,7 @@ const I18N = {
     flash_ats_guide: 'Step-by-step guide',
     flash_simulator: '🖥️ LCD Simulator',
     show_ats_caption: 'The real firmware UI — rendered live',
-    show_ats_f1: '320×170 Polish LCD',
+    show_ats_f1: '320×170 LCD: PL / EN / 中文',
     show_ats_f2: 'Jedynka AM + PCSK-225',
     show_ats_f3: 'Auto-sync :57',
     show_ats_sim: 'Open 320×170 simulator →',
@@ -577,6 +578,7 @@ const I18N = {
     a_ats_mode: 'ATS-Mini V4 radio mode',
     a_ats_bfo_vol: 'ATS-Mini V4 BFO and volume',
     a_ats_ant: 'ATS-Mini V4 antenna auto-tune (SI4732 ANTCAP)',
+    a_ats_lang: 'ATS-Mini V4 LCD language (LANG PL|EN|ZH command, saved in NVS)',
     a_ats_ant_pill: 'SI4732 ANTCAP (0 = AUTO, 1..6143 manual) / READANTCAP',
     a_ats_ant_tune: 'ANT TUNE: scans ANTCAP 1..6143 and compares with AUTO (~13–16 s); the better setting is saved to NVS',
     a_ats_ant_auto: 'ANTCAP AUTO: let the SI4732 pick the antenna tuning capacitor automatically',
@@ -633,7 +635,7 @@ const I18N = {
     flash_ats_guide: '分步指南',
     flash_simulator: '🖥️ 屏幕模拟器',
     show_ats_caption: '真实固件界面——实时渲染',
-    show_ats_f1: '320×170 波兰语屏幕',
+    show_ats_f1: '320×170 屏幕：PL / EN / 中文',
     show_ats_f2: 'Jedynka AM + PCSK-225',
     show_ats_f3: ':57 自动对时',
     show_ats_sim: '打开 320×170 模拟器 →',
@@ -867,6 +869,7 @@ const I18N = {
     a_ats_mode: 'ATS-Mini V4 收音机模式',
     a_ats_bfo_vol: 'ATS-Mini V4 BFO 与音量',
     a_ats_ant: 'ATS-Mini V4 天线自动调谐（SI4732 ANTCAP）',
+    a_ats_lang: 'ATS-Mini V4 屏幕语言（LANG PL|EN|ZH 命令，保存在 NVS）',
     a_ats_ant_pill: 'SI4732 ANTCAP（0 = AUTO，1..6143 手动）/ READANTCAP',
     a_ats_ant_tune: 'ANT TUNE：扫描 ANTCAP 1..6143 并与 AUTO 比较（约 13–16 秒）；较好的设置会保存到 NVS',
     a_ats_ant_auto: 'ANTCAP AUTO：让 SI4732 自动选择天线调谐电容',
@@ -901,7 +904,7 @@ const I18N = {
 const MAX_LOG_ENTRIES = 500;
 
 const state = {
-  lang: detectLang(),
+  lang: initPageLang(),
   board: 'ats-mini', // Domyślnie główna polecana płytka: ATS-Mini V4
   view: 'flash',
   monTab: 'ats',
@@ -1484,7 +1487,7 @@ function updateAtsUi() {
 
   ['btn-ats-am', 'btn-ats-eczas', 'btn-ats-lw', 'btn-ats-bfo-dn', 'btn-ats-bfo-up',
     'btn-ats-vol-dn', 'btn-ats-vol-up', 'btn-ats-spk', 'btn-ats-ant-tune', 'btn-ats-ant-auto',
-    'btn-patch-pick', 'btn-patch-clear']
+    'btn-ats-lang-pl', 'btn-ats-lang-en', 'btn-ats-lang-zh', 'btn-patch-pick', 'btn-patch-clear']
     .forEach((id) => {
       const el = $(id);
       if (el) el.disabled = ctrlDisabled;
@@ -1545,6 +1548,7 @@ function updateAtsUi() {
   if ($('btn-ats-lw')) $('btn-ats-lw').classList.toggle('active', a.mode === 'lw');
   if ($('btn-ats-spk')) $('btn-ats-spk').classList.toggle('active', a.spk);
   if ($('btn-ats-ant-auto')) $('btn-ats-ant-auto').classList.toggle('active', a.antCap === 0 && !state.antTuneBusy);
+  document.querySelectorAll('[data-ats-lang]').forEach((b) => b.classList.toggle('active', b.dataset.atsLang === a.lcdLang));
 }
 
 // SI4732 ANTCAP pill: AUTO (READANTCAP) / manual step / scan in progress; "—" on firmware without antcap=
@@ -2175,6 +2179,7 @@ function drawLcdPreview(force = false) {
   const m = lcd.mod;
   const tm = m.polishLocalTime(Date.now() / 1000);
   Object.assign(lcd.tel, tm);
+  lcd.ui.lang = LCD_LANG[state.lang] ?? 0;
   m.renderFrameRgb565(lcd.ui, lcd.tel, lcd.frame);
   m.rgb565ToImageData(lcd.frame, lcd.image.data, false, 100);
   lcd.ctx.putImageData(lcd.image, 0, 0);
@@ -2265,6 +2270,7 @@ function initEvents() {
     state.lang = lang;
     applyTranslations();
     renderFrameCounters();
+    if (lcd.mod && lcd.timer !== null) drawLcdPreview(true);
   });
 
   // Wybór płytki (ATS-Mini V4 domyślnie vs XIAO ESP32-S3)
@@ -2312,6 +2318,10 @@ function initEvents() {
     if (state.antTuneBusy) sendSerialCommand('ANT STOP');
     setAntTuneBusy(false);
     sendSerialCommand('ANTCAP AUTO');
+  });
+  // Język ekranu LCD radia (LANG PL|EN|ZH, firmware zapisuje go w NVS)
+  document.querySelectorAll('[data-ats-lang]').forEach((btn) => {
+    btn.addEventListener('click', () => sendSerialCommand(`LANG ${btn.dataset.atsLang.toUpperCase()}`));
   });
 
   // Wymagany lokalny uploader patcha SSB (w zakładce Wgrywanie)

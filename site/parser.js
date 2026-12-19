@@ -444,6 +444,20 @@ export function parseUsbCustomMask(text) {
   return USB_CUSTOM_VALID_MASKS.includes(v) ? v : null;
 }
 
+/** Języki ekranu LCD radia (ats_lang_t): Polski / English / 中文. */
+export const LCD_LANGS = Object.freeze(['pl', 'en', 'zh']);
+
+/** Język LCD z telemetrii (lang=) albo null (starszy firmware / nieznany token). */
+export function parseLcdLang(text) {
+  const v = typeof text === 'string' ? text.toLowerCase() : '';
+  return LCD_LANGS.includes(v) ? v : null;
+}
+
+/** Komenda zmieniająca język LCD (radio zapisuje go w NVS). */
+export function buildLangCommand(lang) {
+  return LCD_LANGS.includes(lang) ? `LANG ${lang.toUpperCase()}` : null;
+}
+
 /** Komenda ustawiająca funkcje trybu Własny (radio zapisuje NVS i robi restart). */
 export function buildUsbCustomCommand(mask) {
   return USB_CUSTOM_VALID_MASKS.includes(mask) ? `USB CUSTOM MASK ${mask}` : null;
@@ -580,6 +594,7 @@ function parseAudLine(line) {
  *   ATS mode=eczas|am|lw freq=224 bfo=-11 rssi=42 snr=18 vol=42 spk=0
  *       vbat=4050 pct=85 patch=1 panel=ST7789 adc=28 wifi_pause=0 sync_win=0 sync_rem=0
  *       antcap=0 antcap_rd=2928 (ANTCAP SI4732: 0 = AUTO, 1..6143 ręcznie; READANTCAP)
+ *       usb_mode=monitor usb_cust=3 lang=pl (język LCD: pl | en | zh)
  *   (freq= to rzeczywiste strojenie SI4732: 224 kHz USB z aktywnym patchem SSB,
  *    225 kHz AM w trybie PCSK-225 bez działającego patcha; sync_win=1 oznacza
  *    okno nasłuchu czasu xx:57–xx:00, sync_rem= sekundy do wznowienia Wi-Fi)
@@ -641,6 +656,8 @@ export function parseAtsLine(line) {
     // SI4732 ANTCAP (0 = AUTO, 1..6143 ręcznie) + READANTCAP; null w starszym firmware
     antCap: kv.antcap !== undefined ? Number.parseInt(kv.antcap, 10) : null,
     antCapRead: kv.antcap_rd !== undefined ? Number.parseInt(kv.antcap_rd, 10) : null,
+    // Język LCD (lang=pl|en|zh, komenda LANG PL|EN|ZH); null w starszym firmware
+    lcdLang: parseLcdLang(kv.lang),
     raw: line,
   };
 }

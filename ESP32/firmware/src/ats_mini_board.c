@@ -121,7 +121,7 @@ static bool prefs_load_from_nvs(void)
     if (nvs_open(PREFS_NVS_NS, NVS_READONLY, &h) != ESP_OK) {
         return false;
     }
-    /* v3 blob (24 B) or legacy v2 blob (20 B -> antcap = AUTO, BFO/rotation kept) */
+    /* v4 / v3 blob (24 B, v3 -> lang = PL) or legacy v2 blob (20 B -> antcap = AUTO, lang = PL) */
     ats_mini_prefs_t prefs;
     size_t len = 0u;
     bool ok = (nvs_get_blob(h, PREFS_NVS_KEY, NULL, &len) == ESP_OK) &&
@@ -130,11 +130,13 @@ static bool prefs_load_from_nvs(void)
               ats_prefs_load_blob(&prefs, len, &s_ui);
     nvs_close(h);
     if (ok) {
-        ESP_LOGI(TAG, "Loaded NVS prefs v%u (mode=%s freq=%u bfo=%d vol=%u spk=%d bl=%u rot=%u antcap=%u)",
-                 len == sizeof(prefs) ? (unsigned)ATS_PREFS_VERSION : (unsigned)ATS_PREFS_VERSION_V2,
+        /* magic + version lead every layout, so prefs.version is valid for v2 too */
+        ESP_LOGI(TAG, "Loaded NVS prefs v%u (mode=%s freq=%u bfo=%d vol=%u spk=%d bl=%u rot=%u antcap=%u lang=%s)",
+                 (unsigned)prefs.version,
                  ats_mode_name(s_ui.mode), (unsigned)s_ui.lw_freq_khz, (int)s_ui.bfo_hz,
                  (unsigned)s_ui.volume, s_ui.speaker_on ? 1 : 0,
-                 (unsigned)s_ui.backlight_pct, s_ui.rotate_180 ? 180u : 0u, (unsigned)s_ui.antcap);
+                 (unsigned)s_ui.backlight_pct, s_ui.rotate_180 ? 180u : 0u, (unsigned)s_ui.antcap,
+                 ats_lang_token((ats_lang_t)s_ui.lang));
     }
     return ok;
 }
@@ -151,9 +153,10 @@ static bool prefs_save_to_nvs(const ats_ui_state_t *ui)
               (nvs_commit(h) == ESP_OK);
     nvs_close(h);
     if (ok) {
-        ESP_LOGI(TAG, "Saved NVS prefs (vol=%u bfo=%d bl=%u rot=%u antcap=%u)",
-                 (unsigned)prefs.volume, (int)prefs.bfo_hz,
-                 (unsigned)prefs.backlight_pct, prefs.rotate_180 ? 180u : 0u, (unsigned)prefs.antcap);
+        ESP_LOGI(TAG, "Saved NVS prefs v%u (vol=%u bfo=%d bl=%u rot=%u antcap=%u lang=%s)",
+                 (unsigned)prefs.version, (unsigned)prefs.volume, (int)prefs.bfo_hz,
+                 (unsigned)prefs.backlight_pct, prefs.rotate_180 ? 180u : 0u, (unsigned)prefs.antcap,
+                 ats_lang_token((ats_lang_t)prefs.lang));
     }
     return ok;
 }
@@ -764,6 +767,33 @@ static void handle_antcap_cmd_locked(const char *arg)
     (void)eczas_hal_diag_write_line(msg);
 }
 
+/* LANG PL|EN|ZH: LCD language (saved in NVS prefs v4); bare LANG reports it. */
+static void handle_lang_cmd_locked(const char *arg)
+{
+    char msg[48];
+    ats_lang_t lang;
+    arg = skip_ws(arg);
+    if (*arg == '\0' || *arg == '\r' || *arg == '\n') {
+        snprintf(msg, sizeof(msg), "LANG lang=%s\n", ats_lang_token((ats_lang_t)s_ui.lang));
+        (void)eczas_hal_diag_write_line(msg);
+        return;
+    }
+    if (!ats_lang_parse(arg, &lang)) {
+        (void)eczas_hal_diag_write_line("ERR LANG PL|EN|ZH\n");
+        return;
+    }
+    if (s_ui.lang != (uint8_t)lang) {
+        s_ui.lang = (uint8_t)lang;
+        /* A draft shown in the old language is dropped with it */
+        s_ui.menu_editing = false;
+        s_ui.eczas_editing = false;
+        s_ui_redraw_req = true;
+        prefs_mark_dirty_locked();
+    }
+    snprintf(msg, sizeof(msg), "LANG ok lang=%s\n", ats_lang_token(lang));
+    (void)eczas_hal_diag_write_line(msg);
+}
+
 static void handle_ant_cmd_locked(const char *arg)
 {
     char msg[96];
@@ -822,6 +852,10 @@ int ats_mini_handle_cmd(const char *raw_line)
     } else if (ci_prefix(raw_line, "ANTCAP") &&
                (raw_line[6] == '\0' || isspace((unsigned char)raw_line[6]))) {
         handle_antcap_cmd_locked(raw_line + 6);
+        handled = 1;
+    } else if (ci_prefix(raw_line, "LANG") &&
+               (raw_line[4] == '\0' || isspace((unsigned char)raw_line[4]))) {
+        handle_lang_cmd_locked(raw_line + 4);
         handled = 1;
     } else if (ci_prefix(raw_line, "ANT") &&
                (raw_line[3] == '\0' || isspace((unsigned char)raw_line[3]))) {
@@ -1199,7 +1233,8 @@ static void ats_ui_task(void *arg)
             }
             if ((acts & (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_BACKLIGHT_APPLY |
                                    ATS_ACT_ROTATION_APPLY | ATS_ACT_MODE_CHANGED |
-                                   ATS_ACT_SPEAKER_TOGGLE | ATS_ACT_ENCODER_APPLY)) != 0u) {
+                                   ATS_ACT_SPEAKER_TOGGLE | ATS_ACT_ENCODER_APPLY |
+                                   ATS_ACT_LANG_APPLY)) != 0u) {
                 s_prefs_dirty = true;
                 s_prefs_dirty_since_ms = now_ms;
             }

@@ -3,7 +3,7 @@
 [🇵🇱 Polski](README.md) | [🇬🇧 English](README.en.md) | **🇨🇳 简体中文**
 
 [![CI](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/actions/workflows/ci.yml/badge.svg)](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/actions/workflows/ci.yml)
-[![Web Flasher](https://img.shields.io/badge/Web%20Flasher-%E4%B8%80%E9%94%AE%E7%83%A7%E5%BD%95-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/)
+[![Web Flasher](https://img.shields.io/badge/Web%20Flasher-%E4%B8%80%E9%94%AE%E7%83%A7%E5%BD%95-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/?lang=zh)
 [![Latest Release](https://img.shields.io/github/v/release/cino893/odbiornik-czasu-polskiego-225khz-ats-mini?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=16a34a)](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/releases/latest)
 
 开源（MIT）、低成本的波兰官方标准时间接收机：接收 **PCSK-225**（波兰 225 kHz 官方原子钟相位调制授时信号，Solec Kujawski 发射台，e-Czas Radio 服务）以及**波兰广播电台第一套节目（Jedynka）**，运行在口袋收音机 **ATS-Mini V4（`ESP32-S3` + `SI4732-A10`）** 上。只需 **1 个 `1 kΩ` 电阻** 和一根简单的磁棒天线——甚至可以直接使用 DCF77 电波钟里的磁棒线圈。
@@ -23,12 +23,13 @@
 
 ## 快速开始
 
-- ⚡ **[Web Flasher——在浏览器中一键烧录固件](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/)**（Chrome / Edge，默认已选中 ATS-Mini V4；页面右上角可切换为 `中文`，也支持波兰语和英语）
-- 🖥️ **[在线 LCD 屏幕模拟器](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/simulator.html)**——无需硬件即可体验菜单
+- ⚡ **[Web Flasher——在浏览器中一键烧录固件](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/?lang=zh)**（Chrome / Edge，默认已选中 ATS-Mini V4；页面右上角可切换为 `中文`，也支持波兰语和英语）
+- 🖥️ **[在线 LCD 屏幕模拟器](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/simulator.html?lang=zh)**——无需硬件即可体验菜单
+- 🌐 **LCD 屏幕与内置网页面板 `http://192.168.7.1/` 支持波兰语、英语和中文（`Polski / English / 中文`）** —— 在 `MENU PROJEKTU → Język` 中选择 `中文`（单击 → 旋转 → 单击，保存在 NVS），或通过 USB 命令 `LANG ZH` 切换；默认波兰语。
 
 ### 组装后 5 步上手
 
-1. **烧录固件 + SSB 补丁：** 在 [Web Flasher](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/) 中完成（`patch_full.h` 需自行下载——没有它只能收听 Jedynka AM 广播）。
+1. **烧录固件 + SSB 补丁：** 在 [Web Flasher](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/?lang=zh) 中完成（`patch_full.h` 需自行下载——没有它只能收听 Jedynka AM 广播）。
 2. **焊接 `1 kΩ` 电阻——⭐ 推荐方案 B：** `SI4732-A10` 第 1 脚（`LOUT`）→ `ESP32-S3` 第 19 脚（`IO11`）。[高清接线图与说明（波兰语）](doc/ATS_MINI.md#3-krok-2--modyfikacja-audio--adc-pin-19--io11--adc2_ch0)。
 3. **天线：** 将 225 kHz 磁棒天线拧到 SMA 接口上，让磁棒**侧面朝向（垂直于）Solec Kujawski 方向**，并远离笔记本电脑和开关电源。
 4. **保持 `内置扬声器：关闭`**（`Głośnik wewnętrzny: WYŁ`，默认设置——扬声器功放会严重干扰 225 kHz 接收），然后运行 **`Menu Projektu → Auto-strojenie ant.`**（天线自动调谐）。稍等片刻，屏幕将显示绿色 **`SYNCHR.`**。
