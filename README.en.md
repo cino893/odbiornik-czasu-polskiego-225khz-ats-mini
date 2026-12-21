@@ -30,7 +30,7 @@ An open (MIT), low-cost receiver for the Polish official time signal **PCSK-225 
 ### 5 steps after assembly
 
 1. **Flash the firmware + SSB patch** in the [Web Flasher](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/?lang=en) (you download `patch_full.h` yourself — without it only Jedynka AM works).
-2. **Solder the `1 kΩ` resistor — ⭐ recommended Variant B:** `SI4732-A10` Pin 1 (`LOUT`) → `ESP32-S3` Pin 19 (`IO11`). [HD diagram and guide (Polish)](doc/ATS_MINI.md#3-krok-2--modyfikacja-audio--adc-pin-19--io11--adc2_ch0).
+2. **Solder the `1 kΩ` resistor — ⭐ recommended Variant B:** `SI4732-A10` Pin 1 (`LOUT`) → `ESP32-S3` Pin 19 (`IO11`). [HD diagram and guide (Polish)](doc/ATS_MINI.md).
 3. **Antenna:** screw the 225 kHz ferrite antenna into the SMA jack and lay the rod **broadside (sideways) to the direction of Solec Kujawski**, away from laptops and power supplies.
 4. **Keep `Głośnik wewnętrzny: WYŁ`** (internal speaker OFF — the default; the speaker amplifier disturbs 225 kHz) and run **`Menu Projektu → Auto-strojenie ant.`** (antenna auto-tune). Shortly the screen shows a green **`SYNCHR.`**
 5. **Plug USB into Windows:** the radio becomes a network adapter at **`192.168.7.1`** (NTP Stratum 1). Set the Windows clock by double-clicking [`tools/windows-ntp-usb.cmd`](tools/windows-ntp-usb.cmd) or in `timedate.cpl` → “Internet Time” → `192.168.7.1`.

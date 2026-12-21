@@ -30,7 +30,7 @@ Otwarty (MIT), niskokosztowy odbiornik polskiego czasu urzędowego **PCSK-225 (2
 ### 5 kroków uruchomienia po złożeniu
 
 1. **Wgraj firmware + patch SSB** w [Web Flasherze](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/?lang=pl) (plik `patch_full.h` pobierasz sam — bez niego działa tylko Jedynka AM).
-2. **Przylutuj rezystor `1 kΩ` — Wariant B ⭐ zalecany:** `SI4732-A10` Pin 1 (`LOUT`) → `ESP32-S3` Pin 19 (`IO11`). [Schemat HD i instrukcja](doc/ATS_MINI.md#3-krok-2--modyfikacja-audio--adc-pin-19--io11--adc2_ch0).
+2. **Przylutuj rezystor `1 kΩ` — Wariant B ⭐ zalecany:** `SI4732-A10` Pin 1 (`LOUT`) → `ESP32-S3` Pin 19 (`IO11`). [Schemat HD i instrukcja](doc/ATS_MINI.md).
 3. **Antena:** wkręć antenę ferrytową 225 kHz w SMA i połóż pręt **prostopadle (bokiem) do kierunku na Solec Kujawski**, z dala od laptopa i zasilaczy.
 4. **Zostaw `Głośnik wewnętrzny: WYŁ`** (domyślnie — wzmacniacz głośnika zakłóca 225 kHz) i uruchom **`Menu Projektu → Auto-strojenie ant.`**. Po chwili ekran pokaże zielone **`SYNCHR.`**
 5. **Podłącz USB do Windows:** radio staje się kartą sieciową **`192.168.7.1`** (NTP Stratum 1). Zegar Windows ustawisz dwuklikiem [`tools/windows-ntp-usb.cmd`](tools/windows-ntp-usb.cmd) albo w `timedate.cpl` → „Czas z Internetu” → `192.168.7.1`.
