@@ -278,6 +278,8 @@ static void clamp_scroll(uint8_t cursor, uint8_t *scroll, uint8_t visible, uint8
     }
 }
 
+static void cal_refresh_auto(ats_ui_state_t *ui);
+
 void ats_ui_init(ats_ui_state_t *ui)
 {
     if (ui == NULL) {
@@ -309,7 +311,8 @@ void ats_ui_init(ats_ui_state_t *ui)
     ui->cal_lon_deg = ATS_SITE_DEFAULT_LON;
     ui->cal_analog_us = 0;
     ui->cal_prop_us = 0;
-    ui->cal_prop_auto = false;
+    ui->cal_prop_auto = true;
+    cal_refresh_auto(ui);
 }
 
 static int clamp_int(int v, int lo, int hi)

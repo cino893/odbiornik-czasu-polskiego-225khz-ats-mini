@@ -2064,6 +2064,9 @@ static void test_cal_digit_editor(void)
     CHECK(ats_ui_take_actions(&ui) == (uint32_t)ATS_ACT_CAL_APPLY);
 
     ui.cal_cursor = ATS_CAL_AUTO;
+    CHECK(ui.cal_prop_auto == true);
+    CHECK(ui.cal_prop_us > 0);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_CAL_APPLY);
     CHECK(ui.cal_prop_auto == false);
     CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_CAL_APPLY);
     CHECK(ui.cal_prop_auto == true);

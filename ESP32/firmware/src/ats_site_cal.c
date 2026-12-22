@@ -44,7 +44,8 @@ void ats_site_defaults(ats_site_cal_t *s)
     s->lon_deg = ATS_SITE_DEFAULT_LON;
     s->analog_delay_us = 0;
     s->prop_delay_us = 0;
-    s->prop_auto = false;
+    s->prop_auto = true;
+    ats_site_apply_auto(s);
 }
 
 void ats_site_sanitize(ats_site_cal_t *s)

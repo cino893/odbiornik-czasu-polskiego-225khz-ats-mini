@@ -25,13 +25,16 @@ int main(void)
     ats_site_defaults(&s);
     CHECK(s.lat_deg > 52.24 && s.lat_deg < 52.25);
     CHECK(s.lon_deg > 21.00 && s.lon_deg < 21.01);
-    CHECK(s.analog_delay_us == 0 && s.prop_delay_us == 0 && !s.prop_auto);
+    CHECK(s.analog_delay_us == 0 && s.prop_auto);
+    CHECK(s.prop_delay_us == (int32_t)eczas_cal_prop_delay_us(s.lat_deg, s.lon_deg));
+    CHECK(s.prop_delay_us > 0);
 
     CHECK(ats_site_pack(&s, &blob));
     CHECK(blob.magic == ATS_SITE_MAGIC && blob.version == ATS_SITE_VERSION);
     memset(&s, 0, sizeof s);
     CHECK(ats_site_unpack(&blob, sizeof blob, &s));
-    CHECK(s.analog_delay_us == 0 && !s.prop_auto);
+    CHECK(s.analog_delay_us == 0 && s.prop_auto);
+    CHECK(s.prop_delay_us == (int32_t)eczas_cal_prop_delay_us(s.lat_deg, s.lon_deg));
 
     blob.crc32 ^= 1u;
     CHECK(!ats_site_unpack(&blob, sizeof blob, &s));

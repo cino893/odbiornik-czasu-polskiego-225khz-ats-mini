@@ -756,7 +756,7 @@ export const UI_FIELDS = Object.freeze([
 
 /** Port of ats_ui_init(): firmware boot defaults. */
 export function createSimState() {
-  return {
+  const ui = {
     mode: MODE.JEDYNKA_AM,
     view: VIEW.CLOCK,
     prev_view: VIEW.CLOCK,
@@ -790,7 +790,7 @@ export function createSimState() {
     cal_lon_deg: 21.00084,
     cal_analog_us: 0,
     cal_prop_us: 0,
-    cal_prop_auto: false,
+    cal_prop_auto: true,
     cal_cursor: 0,
     cal_scroll: 0,
     cal_editing: false,
@@ -800,6 +800,8 @@ export function createSimState() {
     cal_edit_cursor: 0,
     dirty_cal: false,
   };
+  calRefreshAuto(ui);
+  return ui;
 }
 
 function clampScroll(cursor, scroll, visible, total) {

@@ -237,6 +237,10 @@ test('time calibration digit editor: rotate cell, click confirm, comma/dot, long
   assert.equal(uiButton(ui, BTN.SHORT), ACT.CAL_APPLY);
   assert.equal(ui.cal_editing, false);
   ui.cal_cursor = sim.CAL.AUTO;
+  assert.equal(ui.cal_prop_auto, true);
+  assert.ok(ui.cal_prop_us > 0);
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.CAL_APPLY);
+  assert.equal(ui.cal_prop_auto, false);
   assert.equal(uiButton(ui, BTN.SHORT), ACT.CAL_APPLY);
   assert.equal(ui.cal_prop_auto, true);
   assert.ok(ui.cal_prop_us > 0);
@@ -350,6 +354,8 @@ test('boot defaults match ats_ui_init()', () => {
   assert.deepEqual([ui.usb_mode, ui.edit_val, ui.menu_editing, ui.eczas_editing], [sim.USB_MODE.MONITOR, 0, false, false],
     'fresh flash boots in USB Monitor mode');
   assert.equal(ui.usb_custom_mask, sim.USB_CUST.NTP | sim.USB_CUST.AUDIO, 'Własny default: NTP + Radio');
+  assert.equal(ui.cal_prop_auto, true);
+  assert.ok(ui.cal_prop_us > 0);
   assert.equal(uiTakeActions(ui), ACT.RADIO_APPLY | ACT.BACKLIGHT_APPLY | ACT.ROTATION_APPLY);
   assert.equal(uiTakeActions(ui), 0);
 });
