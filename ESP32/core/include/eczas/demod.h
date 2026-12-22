@@ -221,7 +221,13 @@ typedef struct eczas_demod {
     double frame_n0;
     int64_t frame_q16;
     float frame_D;
-    int frame_ramp_ms;         /* 1, 10 or 19; refine_t0 models this edge */
+    int frame_ramp_ms;         /* 1, 10 or 19; bank pick used to arm the frame */
+    float frame_ramp_fit;      /* measured edge length in ms; refine_t0 models this */
+    double ramp_acc[39];       /* leaky slope residual, index = ramp_ms * 2 */
+    int ramp_acc_n;
+    int ramp_acc_bank;
+    float ramp_held_ms;
+    int ramp_search_age;
     int frame_soft;            /* t0 came from the 24-bit score, not the 16-bit peak */
     float frame_phi_ref;
     float frame_dd_integ;

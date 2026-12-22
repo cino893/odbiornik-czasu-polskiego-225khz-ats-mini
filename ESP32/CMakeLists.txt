@@ -56,6 +56,7 @@ function(eczas_demod_test name src)
 endfunction()
 
 eczas_demod_test(demod_clean test_demod_clean.c)
+eczas_demod_test(demod_ramp test_demod_ramp.c)
 eczas_demod_test(demod_snr test_demod_snr.c)
 eczas_demod_test(demod_offsets test_demod_offsets.c)
 eczas_demod_test(demod_real_wav test_demod_real_wav.c)

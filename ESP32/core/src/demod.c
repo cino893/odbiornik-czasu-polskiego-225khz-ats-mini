@@ -1126,8 +1126,9 @@ static int bit_of(const uint8_t b[12], int k)
 
 /* Ideal unipolar phase. depth is signed: bit 0 sits at `depth`, idle and
  * bit 1 sit at 0. t_ms is milliseconds after t0, the start of the ramp.
- * ramp_ms is the edge chosen for this frame (1, 10 or 19). */
-static float ideal_phase_ms(const uint8_t b[12], double t_ms, float depth, int ramp_ms)
+ * ramp_ms is the edge length. The transmitter may use a value other than
+ * the 1 / 10 / 19 ms bank, and t0 is the start of that edge. */
+static float ideal_phase_ms(const uint8_t b[12], double t_ms, float depth, double ramp_ms)
 {
     int k;
     double u;
@@ -1136,8 +1137,8 @@ static float ideal_phase_ms(const uint8_t b[12], double t_ms, float depth, int r
 
     if (t_ms < 0.0)
         return 0.0f;
-    if (ramp_ms < 1)
-        ramp_ms = 19;
+    if (!(ramp_ms >= 1.0) || ramp_ms > 19.5)
+        ramp_ms = 19.0;
     k = (int)(t_ms / (double)ECZAS_BIT_MS);
     u = t_ms - (double)k * (double)ECZAS_BIT_MS;
     if (k >= ECZAS_FRAME_BITS)
@@ -1155,7 +1156,7 @@ static float ideal_phase_ms(const uint8_t b[12], double t_ms, float depth, int r
  * signal passed through. ref[s] is that phase at the baseband instant
  * m_to_n maps back to t0 + s milliseconds. */
 static void filtered_frame(const eczas_demod_t *d, const uint8_t b[12], float depth,
-                           float *ref, int nref, int ramp_ms)
+                           float *ref, int nref, double ramp_ms)
 {
     /* One complex sample per millisecond. A 19 ms ramp moves 0.03 rad in
      * that millisecond, so the CIC's average and the sample at its centre
@@ -1237,9 +1238,9 @@ static double refine_t0(const eczas_demod_t *d, double m0, const uint8_t b[12])
         scale = d->dec_period / 3000.0;
 
     {
-        int ramp = d->frame_ramp_ms;
-        if (ramp != 1 && ramp != 10 && ramp != 19)
-            ramp = 19;
+        double ramp = (double)d->frame_ramp_fit;
+        if (!(ramp >= 1.0) || ramp > 19.5)
+            ramp = 19.0;
         filtered_frame(d, b, depth, ref, nref, ramp);
     }
     /* e = a + b*t + c*slope, with obs(t) ≈ ref(t) - tau*slope, so tau = -c.
@@ -1501,6 +1502,183 @@ static int diff_repair(const eczas_demod_t *d, uint8_t bits[ECZAS_FRAME_BITS],
     return REPAIR_NONE;
 }
 
+/* Mean squared phase error of the wide timing trace against the filtered
+ * frame model at this ramp length. Lower is a better edge model. */
+static double ramp_residual(eczas_demod_t *d, double m0, const uint8_t b[12],
+                            double ramp)
+{
+    float ref[ECZAS_FRAME_BITS * ECZAS_BIT_MS];
+    double scale = 1.0;
+    double acc = 0.0;
+    int nref = ECZAS_FRAME_BITS * ECZAS_BIT_MS;
+    int n = 0;
+    int s;
+
+    if (d->dec_n >= 2 && d->dec_period > 1.0)
+        scale = d->dec_period / 3000.0;
+    filtered_frame(d, b, d->frame_D, ref, nref, ramp);
+    /* Score the phase slope, not the absolute phase. The carrier offset
+     * is unknown, and an absolute comparison cannot tell a 19 ms edge
+     * from a 14 ms edge. Depth is fitted as a gain: the wide-filter step
+     * is not the narrow-filter depth stored in frame_D. */
+    {
+        double so = 0.0, smm = 0.0;
+        double gain;
+        for (s = 2; s < nref - 2; s += 2) {
+            float obs = wrapf(phase_wide_at(d, m0 + (double)(s + 1) * scale)
+                              - phase_wide_at(d, m0 + (double)s * scale));
+            float mod = wrapf(ref[s + 1] - ref[s]);
+            so += (double)obs * (double)mod;
+            smm += (double)mod * (double)mod;
+            n++;
+        }
+        if (n <= 0 || smm < 1.0e-12)
+            return 1.0e9;
+        gain = so / smm;
+        n = 0;
+        for (s = 2; s < nref - 2; s += 2) {
+            float obs = wrapf(phase_wide_at(d, m0 + (double)(s + 1) * scale)
+                              - phase_wide_at(d, m0 + (double)s * scale));
+            float mod = wrapf(ref[s + 1] - ref[s]);
+            float e = obs - (float)gain * mod;
+            acc += (double)e * (double)e;
+            n++;
+        }
+    }
+    if (n <= 0)
+        return 1.0e9;
+    return acc / (double)n;
+}
+
+/* Use a measured edge length for this frame. The correlator locks near
+ * the middle of the edge, so a shorter edge starts later than the bank t0. */
+static void use_ramp_fit(eczas_demod_t *d, const uint8_t b[12], double ramp, double bank)
+{
+    double guess;
+
+    if (!(ramp >= 1.0) || ramp > 19.5 || fabs(ramp - bank) < 0.25) {
+        d->frame_ramp_fit = (float)bank;
+        return;
+    }
+    d->frame_ramp_fit = (float)ramp;
+    guess = d->frame_m0 + 0.5 * (bank - ramp);
+    d->frame_m0 = refine_t0(d, guess, b);
+}
+
+/* The public signal may change the phase-transition time. A bank pick of
+ * 19 ms on a shorter edge leaves t0 early by half the difference, which
+ * is kilometres to hundreds of kilometres of range. Search the edge that
+ * fits, average that residual across frames, and keep the bank unless
+ * another length fits clearly better. The full search is the expensive
+ * part, so a stable fit is reused and rechecked every few frames. */
+static void fit_ramp_t0(eczas_demod_t *d, const uint8_t b[12])
+{
+    double bank = (double)d->frame_ramp_ms;
+    double best_ramp = bank;
+    double best_m;
+    double best_r;
+    double bank_r;
+    int half;
+    int search;
+
+    d->frame_ramp_fit = (float)bank;
+    /* A 1 ms bank edge is already inside the timing bar. Searching it
+     * prefers a longer model and walks t0 by about a millisecond. */
+    if (d->frame_ramp_ms == 1)
+        return;
+
+    if (d->ramp_acc_bank != d->frame_ramp_ms) {
+        memset(d->ramp_acc, 0, sizeof d->ramp_acc);
+        d->ramp_acc_n = 0;
+        d->ramp_acc_bank = d->frame_ramp_ms;
+        d->ramp_held_ms = 0.0f;
+        d->ramp_search_age = 0;
+    }
+
+    search = d->ramp_acc_n < 6 || d->ramp_search_age >= 8;
+    if (!search) {
+        d->ramp_search_age++;
+        use_ramp_fit(d, b, (double)d->ramp_held_ms, bank);
+        return;
+    }
+
+    best_m = refine_t0(d, d->frame_m0, b);
+    bank_r = ramp_residual(d, best_m, b, bank);
+    best_r = bank_r;
+
+    for (half = 2; half <= 38; half++) {
+        double cand = 0.5 * (double)half;
+        double m_guess;
+        double m_ref;
+        double r;
+        int idx;
+
+        if (fabs(cand - bank) < 0.25)
+            continue;
+        d->frame_ramp_fit = (float)cand;
+        m_guess = d->frame_m0 + 0.5 * (bank - cand);
+        m_ref = refine_t0(d, m_guess, b);
+        r = ramp_residual(d, m_ref, b, cand);
+        idx = (int)(cand * 2.0 + 0.5);
+        if (d->ramp_acc_n == 0)
+            d->ramp_acc[idx] = r;
+        else
+            d->ramp_acc[idx] = 0.85 * d->ramp_acc[idx] + r;
+        if (r < best_r) {
+            best_r = r;
+            best_ramp = cand;
+            best_m = m_ref;
+        }
+    }
+    {
+        int idx = (int)(bank * 2.0 + 0.5);
+        if (d->ramp_acc_n == 0)
+            d->ramp_acc[idx] = bank_r;
+        else
+            d->ramp_acc[idx] = 0.85 * d->ramp_acc[idx] + bank_r;
+    }
+    d->ramp_acc_n++;
+    d->ramp_search_age = 0;
+
+    if (d->ramp_acc_n >= 6) {
+        int hi;
+        int win = (int)(bank * 2.0 + 0.5);
+        double win_r = d->ramp_acc[win];
+        double bank_acc = win_r;
+
+        for (hi = 2; hi <= 38; hi++) {
+            if (d->ramp_acc[hi] > 0.0 && d->ramp_acc[hi] < win_r) {
+                win_r = d->ramp_acc[hi];
+                win = hi;
+            }
+        }
+        if (fabs(0.5 * (double)win - bank) >= 1.5 && win_r < 0.92 * bank_acc)
+            d->ramp_held_ms = (float)(0.5 * (double)win);
+        else
+            d->ramp_held_ms = (float)bank;
+        use_ramp_fit(d, b, (double)d->ramp_held_ms, bank);
+        return;
+    }
+
+    /* Until the average is ready, move t0 only when this frame itself
+     * shows a miss. A true 19 ms edge at CNR 30 can prefer 18 ms, but
+     * that preference moves t0 by under a millisecond. */
+    {
+        double shift = fabs(best_m - d->frame_m0);
+        int clear_miss = shift > 1.20;
+        int better_edge = best_r < 0.75 * bank_r && shift > 0.90;
+
+        if (best_ramp != bank && best_r < bank_r && (clear_miss || better_edge)) {
+            d->frame_ramp_fit = (float)best_ramp;
+            d->frame_m0 = best_m;
+            d->ramp_held_ms = (float)best_ramp;
+        } else {
+            d->frame_ramp_fit = (float)bank;
+            d->ramp_held_ms = (float)bank;
+        }
+    }
+}
+
 static void finish_frame(eczas_demod_t *d, const uint8_t bytes[12], int detector,
                          int foreign, int n_flip, int n_slip)
 {
@@ -1510,6 +1688,7 @@ static void finish_frame(eczas_demod_t *d, const uint8_t bytes[12], int detector
 
     memset(&fr, 0, sizeof fr);
     memcpy(fr.bytes, bytes, 12);
+    fit_ramp_t0(d, bytes);
     m_ref = refine_t0(d, d->frame_m0, bytes);
     raw_n = m_to_n(d, m_ref);
     /* Only a validated time frame votes. A corrected frame may have been
@@ -1545,6 +1724,7 @@ static void emit_failed_time(eczas_demod_t *d, const uint8_t bytes[12])
 
     memset(&fr, 0, sizeof fr);
     memcpy(fr.bytes, bytes, 12);
+    fit_ramp_t0(d, bytes);
     m_ref = refine_t0(d, d->frame_m0, bytes);
     raw_n = m_to_n(d, m_ref);
     nominal = 3.0 * (double)d->cfg.fs_in;
@@ -1666,6 +1846,7 @@ static void arm_frame(eczas_demod_t *d, double m0)
     d->frame_on = 1;
     d->frame_adj = 0;
     d->frame_ramp_ms = 19;
+    d->frame_ramp_fit = 19.0f;
     d->frame_soft = 0;
     d->frame_m0 = m0;
     d->frame_n0 = n0;
@@ -2843,6 +3024,7 @@ int eczas_demod_init(eczas_demod_t *d, const eczas_demod_config_t *cfg,
 
     build_template(d);
     d->frame_ramp_ms = 19;
+    d->frame_ramp_fit = 19.0f;
     d->adc_min = 32767;
     d->adc_max = -32768;
     d->dec_forced_slot = -1000000;
