@@ -117,28 +117,26 @@ static void test_si4732_patch_validation_and_hex(void)
     CHECK(si4732_hex_decode("123", decoded, sizeof(decoded)) == -1);
     CHECK(si4732_hex_decode("ZZ", decoded, sizeof(decoded)) == -1);
 
-    CHECK(SI4732_MAX_PATCH_BYTES == 32768u);
+    CHECK(SI4732_MAX_PATCH_BYTES == 16384u);
     CHECK(si4732_patch_len_ok(8u));
     CHECK(si4732_patch_len_ok(16384u));
-    CHECK(si4732_patch_len_ok(32768u));
     CHECK(!si4732_patch_len_ok(0u));
     CHECK(!si4732_patch_len_ok(12u));
-    CHECK(!si4732_patch_len_ok(32776u));
+    CHECK(!si4732_patch_len_ok(16392u));
 
-    uint8_t *big = (uint8_t *)malloc(32768u);
+    uint8_t *big = (uint8_t *)malloc(16384u);
     CHECK(big != NULL);
-    for (size_t off = 0u; off < 32768u; off += 8u) {
+    for (size_t off = 0u; off < 16384u; off += 8u) {
         big[off] = (off == 0u) ? 0x15u : 0x16u;
         memset(big + off + 1u, 0, 7u);
     }
-    CHECK(si4732_patch_validate(big, 32768u, si4732_crc32(big, 32768u), true));
-    CHECK(si4732_patch_validate(big, 32760u, 0u, false));
-    CHECK(si4732_patch_validate(big, 16384u, 0u, false));
+    CHECK(si4732_patch_validate(big, 16384u, si4732_crc32(big, 16384u), true));
+    CHECK(si4732_patch_validate(big, 16376u, 0u, false));
     big[8] = 0x99u;
-    CHECK(!si4732_patch_validate(big, 32768u, 0u, false));
+    CHECK(!si4732_patch_validate(big, 16384u, 0u, false));
     free(big);
 
-    uint8_t over[32776];
+    uint8_t over[16392];
     memset(over, 0, sizeof(over));
     for (size_t off = 0u; off < sizeof(over); off += 8u) {
         over[off] = 0x16u;
@@ -154,9 +152,9 @@ static void test_si4732_patch_cli_and_slots(void)
     CHECK(cli.slot == SI4732_PATCH_SLOT_SSB && cli.cmd == SI4732_PATCH_CLI_BEGIN);
     CHECK(cli.begin_len == 16u && cli.begin_crc == 0xAABBCCDDu);
 
-    CHECK(si4732_patch_cli_parse("patch ssb begin 32768 1", &cli));
+    CHECK(si4732_patch_cli_parse("patch ssb begin 16384 1", &cli));
     CHECK(cli.slot == SI4732_PATCH_SLOT_SSB && cli.cmd == SI4732_PATCH_CLI_BEGIN);
-    CHECK(cli.begin_len == 32768u && cli.begin_crc == 1u);
+    CHECK(cli.begin_len == 16384u && cli.begin_crc == 1u);
 
     CHECK(si4732_patch_cli_parse("PATCH AM BEGIN 24 ff", &cli));
     CHECK(cli.slot == SI4732_PATCH_SLOT_AM && cli.cmd == SI4732_PATCH_CLI_BEGIN);
@@ -187,7 +185,7 @@ static void test_si4732_patch_cli_and_slots(void)
     /* BEGIN parse accepts the numbers; length policy is checked separately. */
     CHECK(si4732_patch_cli_parse("PATCH BEGIN 12 AABBCCDD", &cli));
     CHECK(!si4732_patch_len_ok(cli.begin_len));
-    CHECK(si4732_patch_cli_parse("PATCH AM BEGIN 32776 1", &cli));
+    CHECK(si4732_patch_cli_parse("PATCH AM BEGIN 16392 1", &cli));
     CHECK(!si4732_patch_len_ok(cli.begin_len));
 
     CHECK(strcmp(si4732_patch_nvs_ns(SI4732_PATCH_SLOT_SSB), "ssb_patch") == 0);
@@ -874,7 +872,7 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     CHECK(strstr(ats_eczas_tab_label_pl(ATS_ECZAS_DNR), "USB") != NULL);
 
     /* Telemetry line format matches site/parser.js (including rot=) */
-    char line[256];
+    char line[352];
     size_t len = ats_format_telemetry_line(line, sizeof(line), &ui, &tel);
     CHECK(len > 60u);
     CHECK(strstr(line, "ATS mode=eczas freq=224") != NULL);
@@ -1424,7 +1422,7 @@ static void test_sync_window_lcd_and_hostname(void)
     CHECK(frame_count_color(frame, 306 - hint_w, 122, hint_w, 10, cyan) == 0);
 
     /* Telemetry line exposes the window for the Web Monitor */
-    char line[256];
+    char line[352];
     tel.wifi_sync_window = true;
     tel.wifi_sync_rem_s = 42u;
     CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 60u);

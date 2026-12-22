@@ -700,7 +700,7 @@ export function parseSsbPatchFile(input) {
     return null;
   }
 
-  if (bytes.length < 8 || bytes.length > 32768 || (bytes.length % 8) !== 0) {
+  if (bytes.length < 8 || bytes.length > 16384 || (bytes.length % 8) !== 0) {
     return null;
   }
   for (let off = 0; off < bytes.length; off += 8) {
@@ -725,7 +725,7 @@ export function parseSsbPatchFile(input) {
  *   { ok: false, code: 'empty' }             — pusty plik
  *   { ok: false, code: 'html' }              — zapisana strona HTML z GitHuba (zamiast Raw)
  *   { ok: false, code: 'compressed' }        — skompresowany patch / brak bloków 0x15/0x16
- *   { ok: false, code: 'too_large' }         — więcej niż 32 KB danych patcha
+ *   { ok: false, code: 'too_large' }         — więcej niż 16 KB danych patcha
  */
 export function diagnoseSsbPatchFile(input, fileName = '') {
   const name = String(fileName || '').toLowerCase();
@@ -754,7 +754,7 @@ export function diagnoseSsbPatchFile(input, fileName = '') {
   const info = parseSsbPatchFile(text !== null ? text : input);
   if (info) return { ok: true, info };
   const n = text !== null ? (text.match(/0x[0-9a-fA-F]{1,2}\b/g) || []).length : input.length;
-  if (n > 32768) return { ok: false, code: 'too_large' };
+  if (n > 16384) return { ok: false, code: 'too_large' };
   return { ok: false, code: 'compressed' };
 }
 

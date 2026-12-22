@@ -72,9 +72,9 @@ extern "C" {
 #define SI4732_ANTCAP_MAX        6143u
 
 /* Optional user-supplied patch bounds (NEVER bundled in repository).
- * 32768 bytes covers larger user uploads; frames stay 8-byte 0x15/0x16. */
+ * 16384 bytes matches the existing NVS slot budget; frames stay 8-byte 0x15/0x16. */
 #define SI4732_PATCH_CHUNK_BYTES 8u
-#define SI4732_MAX_PATCH_BYTES   32768u
+#define SI4732_MAX_PATCH_BYTES   16384u
 
 typedef enum {
     SI4732_PATCH_SLOT_SSB = 0, /* NVS "ssb_patch"; CLI PATCH / PATCH SSB */

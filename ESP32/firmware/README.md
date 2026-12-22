@@ -74,7 +74,7 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 | `SPK ON\|OFF` | `Głośnik wewnętrzny: WŁ / WYŁ` (wzmacniacz `GPIO10`; domyślnie WYŁ, bo zakłóca odbiór 225 kHz) |
 | `BL <10..100>` | Jasność podświetlenia ekranu LCD (`GPIO38`, PWM w procentach) |
 | `VIEW [CLOCK\|RADIO\|ANT\|ECZAS\|MENU]` | Przełączenie ekranu LCD (`Zegar Atomowy`, `PR Jedynka`, `Strojenie Anteny`, `Zakładka PCSK-225`, `Menu Projektu`) |
-| `PATCH BEGIN <size> <crc32_hex>` / `PATCH DATA <hex>` / `PATCH END` | Strumieniowe wgranie lokalnego patcha SSB użytkownika do NVS (`ssb_patch`) z walidacją CRC-32 (Web Monitor). Alias: `PATCH SSB …`. Limit: wielokrotność 8 B, ramki `0x15`/`0x16`, max 32768 B |
+| `PATCH BEGIN <size> <crc32_hex>` / `PATCH DATA <hex>` / `PATCH END` | Strumieniowe wgranie lokalnego patcha SSB użytkownika do NVS (`ssb_patch`) z walidacją CRC-32 (Web Monitor). Alias: `PATCH SSB …`. Limit: wielokrotność 8 B, ramki `0x15`/`0x16`, max 16384 B |
 | `PATCH STATUS` / `PATCH CLEAR` | Status lub usunięcie patcha SSB (`PATCH SSB STATUS` / `PATCH SSB CLEAR` — te same sloty) |
 | `PATCH AM BEGIN <size> <crc32_hex>` / `PATCH AM DATA <hex>` / `PATCH AM END <crc>` / `PATCH AM CLEAR` / `PATCH AM STATUS` | Opcjonalny patch AM użytkownika w NVS (`am_patch`). AM/LW: jeśli slot jest ważny, `POWER_UP` w trybie patcha i pobranie; w przeciwnym razie stock `POWER_UP 0x11`. Patch SSB nigdy nie jest stosowany w AM i odwrotnie |
 | `ANT TUNE` / `ANT TUNE V` / `ANT STOP` | Auto-strojenie anteny (`MENU PROJEKTU` → **`Auto-strojenie ant.`**): skan `ANTCAP 1..6143` + porównanie z `AUTO`, zapis najlepszego ustawienia w NVS (`V` = każdy punkt) |

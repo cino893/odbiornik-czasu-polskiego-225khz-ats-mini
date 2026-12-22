@@ -453,12 +453,12 @@ test('SSB patch diagnostics: friendly errors for HTML pages, compressed patches 
   assert.equal(diagnoseSsbPatchFile('const uint8_t x[] = {0x01, 0x02, 0x03};', 'notes.h').code, 'compressed', 'not 0x15/0x16 blocks');
   assert.equal(diagnoseSsbPatchFile('   \n', 'patch_init.h').code, 'empty');
   assert.equal(diagnoseSsbPatchFile(new Uint8Array(0), 'x.bin').code, 'empty');
-  const huge = new Uint8Array(32776);
+  const huge = new Uint8Array(16392);
   for (let i = 0; i < huge.length; i += 8) huge[i] = 0x16;
   assert.equal(diagnoseSsbPatchFile(huge, 'big.bin').code, 'too_large');
-  const ok32 = new Uint8Array(32768);
-  for (let i = 0; i < ok32.length; i += 8) ok32[i] = 0x16;
-  assert.equal(diagnoseSsbPatchFile(ok32, 'ok32.bin').ok, true);
+  const ok16 = new Uint8Array(16384);
+  for (let i = 0; i < ok16.length; i += 8) ok16[i] = 0x16;
+  assert.equal(diagnoseSsbPatchFile(ok16, 'ok16.bin').ok, true);
 });
 
 test('Web Flasher & Monitor expose the USB mode selector, BOOT button and simplified SSB patch step in Flash tab (PL + EN)', () => {

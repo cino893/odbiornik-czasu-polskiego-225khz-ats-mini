@@ -56,7 +56,7 @@ static int32_t DRAM_ATTR s_enc_isr_steps = 0;
 static int32_t DRAM_ATTR s_enc_isr_half_step = 0;
 
 /* Active user-patch metadata (blobs stay in Flash NVS and are loaded into a short-lived
- * heap buffer only when SI4732 actually boots that slot, saving up to 32 KB of permanent DRAM). */
+ * heap buffer only when SI4732 actually boots that slot, saving up to 16 KB of permanent DRAM). */
 static size_t s_patch_len;     /* SSB slot */
 static size_t s_am_patch_len;  /* AM slot */
 
