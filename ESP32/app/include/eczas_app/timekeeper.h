@@ -10,8 +10,9 @@
  * over the last two hours. Absolute POSIX time stays int64; the sums use
  * offsets from an integer reference. Slope is clamped to ±200 ppm.
  * Applying the fit steps the output clock only at the first lock and when
- * the error is above 50 ms. Otherwise the output stays continuous and the
- * phase is pulled in at no more than 3 ns per second. The regression is
+ * the error is above 50 ms. Otherwise the output stays continuous. The
+ * fast start closes phase error from the interval since the last update.
+ * After that the correction is at most 3 ns per second. The regression is
  * the sanity reference; the continuous line is what 1PPS follows.
  */
 

@@ -255,8 +255,16 @@ int eczas_tk_apply_ns(eczas_tk_t *tk, int64_t now_local, int force_step, int64_t
     /* Fast start: follow the fitted slope and pull phase at up to 10 ms/s,
      * still without a step. The 3 ns/s limit applies only after that. */
     if (!tk->settled) {
-        double rate = err / 3.0; /* close the phase error over about 3 s */
+        /* Close half the phase error over the interval since the last
+         * update. A fixed 3 s horizon oscillates when frames are 6 s apart
+         * and overshoots when a gap is longer, which walks 1PPS past 1 ms. */
+        double elapsed_s = (double)(now_local - tk->out_ref_local) / 1.0e9;
+        double rate;
         const double lim = 10000000.0; /* 10 ms/s */
+
+        if (elapsed_s < 1.0)
+            elapsed_s = 1.0;
+        rate = err / (2.0 * elapsed_s);
 
         if (rate > lim)
             rate = lim;
