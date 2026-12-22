@@ -1172,13 +1172,32 @@ static void render_cal_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const 
     if (eczas_cal_format_locator(ui->cal_lat_deg, ui->cal_lon_deg, loc, sizeof loc) != 0) {
         snprintf(loc, sizeof loc, "------");
     }
-    if (tel->f_if_hz > 100.0f) {
-        snprintf(summary, sizeof summary, "LOC %s  A %ld  P %ld%s  SI %+.1f", loc,
-                 (long)ui->cal_analog_us, (long)ui->cal_prop_us,
-                 ui->cal_prop_auto ? " AUTO" : "", (double)tel->si_ppm);
-    } else {
-        snprintf(summary, sizeof summary, "LOC %s  A %ld  P %ld%s", loc,
-                 (long)ui->cal_analog_us, (long)ui->cal_prop_us, ui->cal_prop_auto ? " AUTO" : "");
+    {
+        long analog_us = (long)ui->cal_analog_us;
+        long prop_us = (long)ui->cal_prop_us;
+        double si_ppm = (double)tel->si_ppm;
+
+        /* Bound the fields the line can print. GCC otherwise treats %ld and
+         * %+.1f as wide enough to overflow the 48-byte summary. */
+        if (analog_us < 0)
+            analog_us = 0;
+        if (analog_us > ECZAS_CAL_DELAY_MAX_US)
+            analog_us = ECZAS_CAL_DELAY_MAX_US;
+        if (prop_us < 0)
+            prop_us = 0;
+        if (prop_us > ECZAS_CAL_DELAY_MAX_US)
+            prop_us = ECZAS_CAL_DELAY_MAX_US;
+        if (si_ppm > 999.9)
+            si_ppm = 999.9;
+        if (si_ppm < -999.9)
+            si_ppm = -999.9;
+        if (tel->f_if_hz > 100.0f) {
+            snprintf(summary, sizeof summary, "LOC %.7s  A %ld  P %ld%.5s  SI %+.1f",
+                     loc, analog_us, prop_us, ui->cal_prop_auto ? " AUTO" : "", si_ppm);
+        } else {
+            snprintf(summary, sizeof summary, "LOC %.7s  A %ld  P %ld%.5s",
+                     loc, analog_us, prop_us, ui->cal_prop_auto ? " AUTO" : "");
+        }
     }
     draw_text(ctx, 10, 30, summary, 1, COL_TEXT);
 
