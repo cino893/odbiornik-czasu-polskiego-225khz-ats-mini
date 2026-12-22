@@ -1,0 +1,7 @@
+---
+description: Jednorazowe review Z1-Z4 i PR 53 - zegar nawigacyjny ATS-Mini (usuń po przeczytaniu)
+alwaysApply: true
+---
+
+Zanim zmergujesz PR 53 albo ruszysz `timekeeper.c`, `app.c`, `demod.c`, `cal.c` lub patche SI4732,
+przeczytaj w całości `doc/cursor-handoff/REVIEW_NAV_CLOCK.md` i wykonaj punkt "Po przeczytaniu" z tego pliku.
