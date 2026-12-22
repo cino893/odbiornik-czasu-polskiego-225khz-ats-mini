@@ -95,6 +95,7 @@ static char s_time_src[12];
 static bool s_log_csv;
 static temperature_sensor_handle_t s_temp;
 static bool s_temp_ready;
+static void emit_csv_locked(void);
 static bool s_site_dirty;
 
 typedef enum {
