@@ -180,7 +180,6 @@ void wifi_server_get_ntp_clock(net_ntp_clock_t *clk)
 {
     wifi_time_update_t snap;
     int64_t now_local;
-    int64_t delta_us;
     int64_t cur_posix_us;
 
     memset(clk, 0, sizeof *clk);
@@ -199,10 +198,14 @@ void wifi_server_get_ntp_clock(net_ntp_clock_t *clk)
         return;
 
     now_local = eczas_hal_read_us();
-    delta_us = now_local - snap.local_us_at_update;
-    if (delta_us < 0 || delta_us > 10000000LL)
-        delta_us = 0;
-    cur_posix_us = snap.posix_us + delta_us;
+    if (snap.leap_hold) {
+        cur_posix_us = snap.posix_us;
+    } else {
+        cur_posix_us = net_proto_ntp_extrapolate_posix_us(
+            snap.posix_us, snap.local_us_at_update, now_local, snap.slope);
+    }
+    if (cur_posix_us <= 0)
+        return;
     clk->unix_sec = cur_posix_us / 1000000LL;
     clk->unix_usec = (uint32_t)(cur_posix_us % 1000000LL);
     if (clk->ref_unix_sec > 0 && clk->unix_sec > clk->ref_unix_sec) {

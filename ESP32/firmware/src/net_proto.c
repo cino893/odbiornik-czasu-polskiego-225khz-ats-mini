@@ -45,6 +45,25 @@ static void put_ntp_ts(uint8_t *dst, int64_t unix_sec, uint32_t unix_usec)
     put_be32(dst + 4u, frac_ntp);
 }
 
+int64_t net_proto_ntp_extrapolate_posix_us(int64_t snap_posix_us,
+                                           int64_t snap_local_us,
+                                           int64_t now_local_us,
+                                           double slope)
+{
+    double s;
+    double posix;
+
+    if (snap_posix_us <= 0)
+        return 0;
+    s = slope;
+    if (!(s > 0.0) || !isfinite(s))
+        s = 1.0;
+    posix = (double)snap_posix_us + s * (double)(now_local_us - snap_local_us);
+    if (posix <= 0.0)
+        return 0;
+    return (int64_t)llround(posix);
+}
+
 uint32_t net_proto_ntp_holdover_age(const net_ntp_clock_t *clk)
 {
     if (!clk)
@@ -128,10 +147,17 @@ int net_proto_build_ntp_reply(const uint8_t *req_pkt, size_t req_len,
     /* Originate Timestamp = exact copy of client's Transmit Timestamp. */
     memcpy(out_pkt + 24u, req_pkt + 40u, 8u);
 
-    /* Receive and Transmit Timestamps. */
+    /* Receive Timestamp (T2) and Transmit Timestamp (T3). */
     if (clk->unix_sec > 0) {
+        int64_t xmit_sec = clk->unix_sec;
+        uint32_t xmit_usec = clk->unix_usec;
+
         put_ntp_ts(out_pkt + 32u, clk->unix_sec, clk->unix_usec);
-        put_ntp_ts(out_pkt + 40u, clk->unix_sec, clk->unix_usec);
+        if (clk->xmit_unix_sec > 0) {
+            xmit_sec = clk->xmit_unix_sec;
+            xmit_usec = clk->xmit_unix_usec;
+        }
+        put_ntp_ts(out_pkt + 40u, xmit_sec, xmit_usec);
     }
     return (int)NET_PROTO_NTP_PACKET_LEN;
 }

@@ -38,12 +38,14 @@
 #define NET_PROTO_AP_SSID_XIAO      "eCzas-225kHz"
 
 typedef struct net_ntp_clock {
-    int64_t unix_sec;         /* UTC seconds since 1970-01-01 (<=0 if unset) */
-    uint32_t unix_usec;       /* 0..999999 */
+    int64_t unix_sec;         /* T2 receive: UTC seconds since 1970-01-01 (<=0 if unset) */
+    uint32_t unix_usec;       /* T2 receive: 0..999999 */
     int has_fix;              /* 1 = atomic lock (Stratum 1), 0 = unsync (Stratum 16) */
     uint8_t leap_ind;         /* 0=none, 1=+1s, 2=-1s (forced to 3 when !has_fix) */
     int64_t ref_unix_sec;     /* Last valid PCSK-225 frame unix_sec (<=0 uses unix_sec) */
     uint32_t holdover_age_s;  /* Seconds since last verified PCSK-225 fix (0=auto from ref) */
+    int64_t xmit_unix_sec;    /* T3 transmit: UTC seconds; <=0 copies T2 */
+    uint32_t xmit_unix_usec;  /* T3 transmit: 0..999999 */
 } net_ntp_clock_t;
 
 typedef struct pcm_ringbuf {
@@ -112,7 +114,17 @@ uint32_t net_proto_ntp_holdover_age(const net_ntp_clock_t *clk);
 /* Returns 1 if NTP clock is synchronized (Stratum 1), 0 if unsync / expired holdover. */
 int net_proto_ntp_is_synced(const net_ntp_clock_t *clk);
 
+/* Extrapolate POSIX microseconds from a clock snapshot.
+ * posix_now = snap_posix_us + slope * (now_local_us - snap_local_us).
+ * slope <= 0 or non-finite uses 1.0. Returns 0 if snap_posix_us <= 0. */
+int64_t net_proto_ntp_extrapolate_posix_us(int64_t snap_posix_us,
+                                           int64_t snap_local_us,
+                                           int64_t now_local_us,
+                                           double slope);
+
 /* Build an RFC 5905 NTPv4 server reply (48 bytes) in big-endian byte order.
+ * Receive Timestamp uses clk unix_sec/unix_usec; Transmit Timestamp uses
+ * xmit_unix_sec/xmit_unix_usec when xmit_unix_sec > 0, otherwise T2.
  * Returns NET_PROTO_NTP_PACKET_LEN (48) on success, or -1 if malformed. */
 int net_proto_build_ntp_reply(const uint8_t *req_pkt, size_t req_len,
                               const net_ntp_clock_t *clk,

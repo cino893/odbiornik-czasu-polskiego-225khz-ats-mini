@@ -90,7 +90,8 @@ static int test_ntp_stratum1_and_leap(void)
     if (memcmp(resp + 24u, req + 40u, 8u) != 0)
         return fail("NTP Originate Timestamp did not copy client Transmit Timestamp");
 
-    /* Receive & Transmit timestamps: sec + 0.5s (0x80000000) */
+    /* Receive & Transmit timestamps: sec + 0.5s (0x80000000).
+     * Unset T3 copies T2 so a single clock sample still fills both stamps. */
     {
         uint32_t exp_sec = (uint32_t)(1796131200ULL + NET_PROTO_NTP_UNIX_OFFSET);
         if (get_be32(resp + 32u) != exp_sec || get_be32(resp + 36u) != 0x80000000u)
@@ -143,6 +144,75 @@ static int test_ntp_stratum1_and_leap(void)
         get_be32(resp + 8u) != 0x00010000u ||
         net_proto_ntp_is_synced(&clk))
         return fail("NTP >3600s holdover must drop to unsync Stratum 16 / LI=3");
+
+    return 0;
+}
+
+static uint32_t ntp_frac_from_usec(uint32_t unix_usec)
+{
+    return (uint32_t)(((uint64_t)unix_usec << 32) / 1000000ULL);
+}
+
+static int test_ntp_recv_xmit_and_extrapolate(void)
+{
+    uint8_t req[NET_PROTO_NTP_PACKET_LEN];
+    uint8_t resp[NET_PROTO_NTP_PACKET_LEN];
+    net_ntp_clock_t clk;
+    int64_t snap_posix;
+    int64_t snap_local;
+    int64_t later;
+    int64_t slope_posix;
+    uint32_t exp_sec;
+
+    memset(req, 0, sizeof req);
+    req[0] = (0u << 6) | (4u << 3) | 3u;
+    req[40] = 0x11u;
+    req[47] = 0x22u;
+
+    memset(&clk, 0, sizeof clk);
+    clk.unix_sec = 1796131200LL;
+    clk.unix_usec = 500000u;
+    clk.has_fix = 1;
+    clk.ref_unix_sec = 1796131200LL;
+    clk.xmit_unix_sec = 1796131200LL;
+    clk.xmit_unix_usec = 501000u;
+
+    if (net_proto_build_ntp_reply(req, sizeof req, &clk, resp) != 48)
+        return fail("NTP reply with distinct T2/T3 failed");
+    if (memcmp(resp + 24u, req + 40u, 8u) != 0)
+        return fail("NTP Originate Timestamp must still copy client Transmit Timestamp");
+
+    exp_sec = (uint32_t)(1796131200ULL + NET_PROTO_NTP_UNIX_OFFSET);
+    if (get_be32(resp + 32u) != exp_sec ||
+        get_be32(resp + 36u) != ntp_frac_from_usec(500000u))
+        return fail("NTP T2 Receive Timestamp mismatch");
+    if (get_be32(resp + 40u) != exp_sec ||
+        get_be32(resp + 44u) != ntp_frac_from_usec(501000u))
+        return fail("NTP T3 Transmit Timestamp mismatch");
+    if (memcmp(resp + 32u, resp + 40u, 8u) == 0)
+        return fail("NTP T2 and T3 must differ when the clock advanced");
+
+    snap_posix = 1796131200LL * 1000000LL + 500000LL;
+    snap_local = 1000000LL;
+    later = net_proto_ntp_extrapolate_posix_us(snap_posix, snap_local,
+                                               snap_local + 15000000LL, 1.0);
+    if (later != snap_posix + 15000000LL)
+        return fail("NTP extrapolation beyond 10 s must not freeze");
+    if (later == snap_posix)
+        return fail("NTP extrapolation froze at the snapshot");
+
+    slope_posix = net_proto_ntp_extrapolate_posix_us(snap_posix, snap_local,
+                                                     snap_local + 1000000LL,
+                                                     1.000020);
+    if (slope_posix != snap_posix + 1000020LL)
+        return fail("NTP slope != 1 must change extrapolated POSIX time");
+    if (slope_posix == snap_posix + 1000000LL)
+        return fail("NTP slope 1.000020 must not match 1:1 extrapolation");
+
+    if (net_proto_ntp_extrapolate_posix_us(snap_posix, snap_local,
+                                           snap_local + 1000000LL, 0.0) !=
+        snap_posix + 1000000LL)
+        return fail("NTP unknown slope must default to 1.0");
 
     return 0;
 }
@@ -438,6 +508,8 @@ static int test_status_json_and_wifi_cli(void)
 int main(void)
 {
     if (test_ntp_stratum1_and_leap() != 0)
+        return 1;
+    if (test_ntp_recv_xmit_and_extrapolate() != 0)
         return 1;
     if (test_ntp_unsync_and_malformed() != 0)
         return 1;

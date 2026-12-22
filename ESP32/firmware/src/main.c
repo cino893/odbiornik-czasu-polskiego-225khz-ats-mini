@@ -333,6 +333,15 @@ static void sync_wifi_time_snapshot(int force)
     memset(&upd, 0, sizeof upd);
     upd.local_us_at_update = now_local;
     upd.posix_us = eczas_app_posix_us(&g_app, now_local);
+    upd.slope = 1.0;
+    if (eczas_tk_have(&g_app.tk) && isfinite(g_app.tk.out_slope) &&
+        g_app.tk.out_slope > 0.0)
+        upd.slope = g_app.tk.out_slope;
+    if (upd.posix_us > 0 &&
+        eczas_app_posix_us(&g_app, now_local + 1000LL) == upd.posix_us) {
+        upd.leap_hold = 1;
+        upd.slope = 0.0;
+    }
     upd.ref_unix_sec = g_app.have_last ? (g_app.last_posix_us / 1000000LL) : 0;
     upd.has_fix = eczas_app_fix(&g_app) ? 1 : 0;
     upd.leap_ind = g_app.leap_insert ? 1u : (g_app.leap_delete ? 2u : 0u);

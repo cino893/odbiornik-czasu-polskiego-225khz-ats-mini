@@ -182,9 +182,13 @@ static void ntp_server_task(void *arg)
 
         if (n >= (int)NET_PROTO_NTP_PACKET_LEN) {
             net_ntp_clock_t clk;
+            net_ntp_clock_t xmit;
             int out_len;
 
             wifi_server_get_ntp_clock(&clk);
+            wifi_server_get_ntp_clock(&xmit);
+            clk.xmit_unix_sec = xmit.unix_sec;
+            clk.xmit_unix_usec = xmit.unix_usec;
             out_len = net_proto_build_ntp_reply(req, (size_t)n, &clk, resp);
             if (out_len == (int)NET_PROTO_NTP_PACKET_LEN) {
                 (void)sendto(sock, resp, (size_t)out_len, 0,
