@@ -113,4 +113,7 @@ int64_t eczas_app_posix_us(const eczas_app_t *app, int64_t raw_local_us);
 /* Unix second the app is about to (or just did) emit on 1PPS. -1 if none. */
 int64_t eczas_app_emit_unix(const eczas_app_t *app);
 
+/* Autocalibrated local-clock error in ppm (positive = fast). 0 if unset. */
+double eczas_app_ppm(const eczas_app_t *app);
+
 #endif

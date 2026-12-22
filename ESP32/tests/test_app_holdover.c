@@ -138,6 +138,7 @@ int main(void)
         inject_at(start + dt, (double)dt * fs_eff);
     }
     CHECK(eczas_app_fix(app) == 1);
+    CHECK_NEAR(eczas_app_ppm(app), PPM, 2.0);
     last_unix = start + last_dt;
 
     eczas_hal_host_advance(&host, sample_at_dt((double)last_dt + 3600.0, fs_eff));

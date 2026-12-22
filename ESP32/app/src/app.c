@@ -107,6 +107,11 @@ int64_t eczas_app_emit_unix(const eczas_app_t *app)
     return app ? app->emit_unix : -1;
 }
 
+double eczas_app_ppm(const eczas_app_t *app)
+{
+    return app ? eczas_tk_ppm(&app->tk) : 0.0;
+}
+
 static int64_t leap_M(const eczas_app_t *app)
 {
     if (!app->leap_insert && !app->leap_delete)

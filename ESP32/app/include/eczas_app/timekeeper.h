@@ -51,6 +51,14 @@ int eczas_tk_apply(eczas_tk_t *tk, int64_t now_local, int force_step, int64_t *e
 
 int eczas_tk_have(const eczas_tk_t *tk);
 
+/* Autocalibrated sample-clock error in ppm. Positive = local clock fast.
+ * 0 if the fit is not ready. Clamped with the model slope (±200 ppm).
+ */
+double eczas_tk_ppm(const eczas_tk_t *tk);
+
+/* POSIX microseconds advanced per local microsecond (model slope, or 1). */
+double eczas_tk_slope(const eczas_tk_t *tk);
+
 /* Fold a finished slew. Call before reading the clock. */
 void eczas_tk_service(eczas_tk_t *tk, int64_t now_local);
 

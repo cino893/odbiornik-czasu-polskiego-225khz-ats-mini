@@ -222,6 +222,24 @@ int eczas_tk_have(const eczas_tk_t *tk)
     return tk->out_have;
 }
 
+double eczas_tk_slope(const eczas_tk_t *tk)
+{
+    if (!tk || !tk->model_have || tk->model_slope <= 0.0)
+        return 1.0;
+    return tk->model_slope;
+}
+
+double eczas_tk_ppm(const eczas_tk_t *tk)
+{
+    double slope;
+
+    if (!tk || !tk->model_have)
+        return 0.0;
+    slope = eczas_tk_slope(tk);
+    /* Local clock fast => POSIX advances slower per local µs => slope < 1. */
+    return (1.0 / slope - 1.0) * 1.0e6;
+}
+
 int64_t eczas_tk_window_oldest_posix_us(const eczas_tk_t *tk)
 {
     int64_t oldest_ok;
