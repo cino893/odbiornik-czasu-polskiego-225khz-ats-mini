@@ -226,6 +226,7 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
 
 > **Bardzo ważne:** bez wgranego patcha SSB **nie działa funkcja zegara atomowego PCSK-225 (`224 kHz USB`)** — bez patcha układ `SI4732-A10` odbiera wyłącznie zwykłe AM (**Polskie Radio Jedynka 225 kHz AM**).
 > **To repozytorium celowo NIE zawiera żadnych zastrzeżonych plików binarnych patcha SSB.**
+> Firmware przyjmuje wyłącznie patch, który **użytkownik wgrywa sam** (plik lokalny / CLI). Eksperymentalne patche społecznościowe, w tym opcjonalny patch AM, też są wyłącznie danymi użytkownika — nie są dostarczane ani osadzane w repozytorium.
 
 Patch wgrywasz z **własnego lokalnego pliku**, w 100% po stronie przeglądarki, bezpośrednio w zakładce **[⚡ Wgrywanie](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/#flash)**:
 
@@ -234,6 +235,8 @@ Patch wgrywasz z **własnego lokalnego pliku**, w 100% po stronie przeglądarki,
 3. **Gotowe — Plug & Play `Zegar NTP`** — po poprawnej weryfikacji firmware odpowiada `PATCH ok saved_and_active`, ustawia tryb `PCSK-225` (zapis w NVS) i automatycznie przełącza USB z `Monitor` w **`Zegar NTP`** (USB-NCM `303A:4002`, `192.168.7.1`, linia `USB MODE NTP (auto after patch; ...)`). Web Serial nie jest już potrzebny; panel radia: `http://192.168.7.1/`.
 
 Usunięcie patcha: przycisk **„Usuń patch z NVS”** lub komenda `PATCH CLEAR` (w trybie `Monitor`).
+
+Opcjonalny patch AM (tylko plik użytkownika, CLI `PATCH AM BEGIN/DATA/END/CLEAR/STATUS`, NVS `am_patch`) może być pobrany przy starcie AM/LW. Bez niego radio zostaje przy stock `POWER_UP 0x11`. PCSK-225 nadal wymaga patcha SSB; sloty się nie mieszają.
 
 ---
 

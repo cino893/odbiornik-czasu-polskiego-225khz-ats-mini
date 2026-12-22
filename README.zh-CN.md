@@ -29,7 +29,7 @@
 
 ### 组装后 5 步上手
 
-1. **烧录固件 + SSB 补丁：** 在 [Web Flasher](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/?lang=zh) 中完成（`patch_full.h` 需自行下载——没有它只能收听 Jedynka AM 广播）。
+1. **烧录固件 + SSB 补丁：** 在 [Web Flasher](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/?lang=zh) 中完成（`patch_full.h` 需自行下载——没有它只能收听 Jedynka AM 广播）。补丁（包括实验性社区 AM/SSB 上传）仅由用户自行提供，本仓库不附带任何补丁数据。
 2. **焊接 `1 kΩ` 电阻——⭐ 推荐方案 B：** `SI4732-A10` 第 1 脚（`LOUT`）→ `ESP32-S3` 第 19 脚（`IO11`）。[高清接线图与说明（波兰语）](doc/ATS_MINI.md)。
 3. **天线：** 将 225 kHz 磁棒天线拧到 SMA 接口上，让磁棒**侧面朝向（垂直于）Solec Kujawski 方向**，并远离笔记本电脑和开关电源。
 4. **保持 `内置扬声器：关闭`**（`Głośnik wewnętrzny: WYŁ`，默认设置——扬声器功放会严重干扰 225 kHz 接收），然后运行 **`Menu Projektu → Auto-strojenie ant.`**（天线自动调谐）。稍等片刻，屏幕将显示绿色 **`SYNCHR.`**。

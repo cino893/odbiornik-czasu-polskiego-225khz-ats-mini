@@ -88,6 +88,9 @@ typedef enum {
     T_ERROR,
     T_PATCH_LOADED,
     T_PATCH_NONE,
+    T_PATCH_BOTH_FMT,
+    T_PATCH_YES,
+    T_PATCH_NO,
     T_FOOT_TURN_LW_FMT,
     T_FOOT_TURN_BFO_FMT,
     T_EDIT_HINT,
@@ -187,6 +190,9 @@ static const char *const TXT[T_COUNT][ATS_LANG_COUNT] = {
     [T_PATCH_LOADED]       = { "Patch SSB: WGRANY (NVS)", "SSB patch: LOADED (NVS)", "SSB 补丁: 已加载 (NVS)" },
     [T_PATCH_NONE]         = { "Patch SSB: BRAK (wgraj w Web Monitorze)", "SSB patch: NONE (upload in Web Monitor)",
                                "SSB 补丁: 无 (请在 Web Monitor 上传)" },
+    [T_PATCH_BOTH_FMT]     = { "SSB: %s | AM: %s", "SSB: %s | AM: %s", "SSB: %s | AM: %s" },
+    [T_PATCH_YES]          = { "WGRANY", "LOADED", "已加载" },
+    [T_PATCH_NO]           = { "BRAK", "NONE", "无" },
     [T_FOOT_TURN_LW_FMT]   = { "Obrót: %u kHz (±1)", "Turn: %u kHz (±1)", "旋转: %u kHz (±1)" },
     [T_FOOT_TURN_BFO_FMT]  = { "Obrót: BFO %+d Hz (±%d)", "Turn: BFO %+d Hz (±%d)", "旋转: BFO %+d Hz (±%d)" },
     [T_EDIT_HINT]          = { "Obrót: Zmień | Klik: Zatwierdź | Długi: Anuluj",
@@ -823,9 +829,11 @@ static void render_antenna_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, co
                  (int)ui->bfo_hz, tel->si4732_ok ? "OK" : TR(ctx, T_ERROR));
     }
     draw_text(ctx, 12, 113, line, 1, COL_TEXT);
-    draw_text(ctx, 12, 126,
-              tel->patch_loaded ? TR(ctx, T_PATCH_LOADED) : TR(ctx, T_PATCH_NONE),
-              1, tel->patch_loaded ? COL_GREEN : COL_AMBER);
+    fmt_line(line, sizeof(line), TR(ctx, T_PATCH_BOTH_FMT),
+             tel->patch_loaded ? TR(ctx, T_PATCH_YES) : TR(ctx, T_PATCH_NO),
+             tel->am_patch_loaded ? TR(ctx, T_PATCH_YES) : TR(ctx, T_PATCH_NO));
+    draw_text(ctx, 12, 126, line, 1,
+              (tel->patch_loaded || tel->am_patch_loaded) ? COL_GREEN : COL_AMBER);
 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);

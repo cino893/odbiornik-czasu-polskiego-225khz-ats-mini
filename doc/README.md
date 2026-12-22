@@ -85,7 +85,7 @@ Wszystkie 4 oryginalne dokumenty PDF opisujące protokół PCSK-225 oraz referen
 
 ## Licencja
 
-Kod, firmware, strona WWW i projekty sprzętowe są udostępnione na licencji **MIT** — © 2024 e-CzasPL (oryginalny projekt referencyjny GUM), © 2026 cino893 (ten projekt). Pełny tekst: [`LICENSE`](../LICENSE). Dokumenty w [`doc/spec/`](spec/) zachowują prawa i licencje swoich autorów (specyfikacje GUM; artykuł IEEE Access — CC BY-NC-ND 4.0, dołączony bez zmian). Patch SSB `patch_full.h` (pu2clr/SI4735) nie jest częścią repozytorium — pobierasz go sam.
+Kod, firmware, strona WWW i projekty sprzętowe są udostępnione na licencji **MIT** — © 2024 e-CzasPL (oryginalny projekt referencyjny GUM), © 2026 cino893 (ten projekt). Pełny tekst: [`LICENSE`](../LICENSE). Dokumenty w [`doc/spec/`](spec/) zachowują prawa i licencje swoich autorów (specyfikacje GUM; artykuł IEEE Access — CC BY-NC-ND 4.0, dołączony bez zmian). Patch SSB `patch_full.h` (pu2clr/SI4735) oraz ewentualne eksperymentalne patche społecznościowe nie są częścią repozytorium — firmware przyjmuje wyłącznie plik, który użytkownik wgrywa sam.
 
 ## English summary
 

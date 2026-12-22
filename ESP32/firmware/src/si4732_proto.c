@@ -1,5 +1,7 @@
 #include "si4732_proto.h"
 
+#include <ctype.h>
+#include <stdio.h>
 #include <string.h>
 
 size_t si4732_build_power_up_am(uint8_t out[3])
@@ -260,12 +262,16 @@ uint32_t si4732_crc32(const uint8_t *data, size_t len)
     return ~crc;
 }
 
+bool si4732_patch_len_ok(size_t len)
+{
+    return (len >= SI4732_PATCH_CHUNK_BYTES) &&
+           (len <= SI4732_MAX_PATCH_BYTES) &&
+           ((len % SI4732_PATCH_CHUNK_BYTES) == 0u);
+}
+
 bool si4732_patch_validate(const uint8_t *data, size_t len, uint32_t expected_crc32, bool check_crc)
 {
-    if (data == NULL || len < SI4732_PATCH_CHUNK_BYTES || len > SI4732_MAX_PATCH_BYTES) {
-        return false;
-    }
-    if ((len % SI4732_PATCH_CHUNK_BYTES) != 0u) {
+    if (data == NULL || !si4732_patch_len_ok(len)) {
         return false;
     }
     /* Every Si473x patch consists of 8-byte commands starting with 0x15 (PATCH_ARGS) or 0x16 (PATCH_DATA) */
@@ -325,4 +331,122 @@ int si4732_hex_decode(const char *hex, uint8_t *out, size_t out_cap)
         return -1; /* odd number of hex digits */
     }
     return (int)count;
+}
+
+const char *si4732_patch_nvs_ns(si4732_patch_slot_t slot)
+{
+    if (slot == SI4732_PATCH_SLOT_AM) {
+        return "am_patch";
+    }
+    return "ssb_patch";
+}
+
+static const char *skip_cli_ws(const char *p)
+{
+    while (*p == ' ' || *p == '\t') {
+        ++p;
+    }
+    return p;
+}
+
+static bool cli_token_eq(const char *s, const char *tok, const char **end_out)
+{
+    while (*tok != '\0') {
+        if (toupper((unsigned char)*s) != toupper((unsigned char)*tok)) {
+            return false;
+        }
+        ++s;
+        ++tok;
+    }
+    if (*s != '\0' && *s != ' ' && *s != '\t' && *s != '\r' && *s != '\n') {
+        return false;
+    }
+    if (end_out != NULL) {
+        *end_out = s;
+    }
+    return true;
+}
+
+bool si4732_patch_cli_parse(const char *line, si4732_patch_cli_t *out)
+{
+    const char *p;
+    const char *rest = NULL;
+
+    if (line == NULL || out == NULL) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    out->slot = SI4732_PATCH_SLOT_SSB;
+    out->cmd = SI4732_PATCH_CLI_NONE;
+
+    p = skip_cli_ws(line);
+    if (!cli_token_eq(p, "PATCH", &rest)) {
+        return false;
+    }
+    p = skip_cli_ws(rest);
+    if (cli_token_eq(p, "AM", &rest)) {
+        out->slot = SI4732_PATCH_SLOT_AM;
+        p = skip_cli_ws(rest);
+    } else if (cli_token_eq(p, "SSB", &rest)) {
+        out->slot = SI4732_PATCH_SLOT_SSB;
+        p = skip_cli_ws(rest);
+    }
+
+    if (cli_token_eq(p, "STATUS", &rest)) {
+        p = skip_cli_ws(rest);
+        if (*p != '\0' && *p != '\r' && *p != '\n') {
+            return false;
+        }
+        out->cmd = SI4732_PATCH_CLI_STATUS;
+        return true;
+    }
+    if (cli_token_eq(p, "CLEAR", &rest)) {
+        p = skip_cli_ws(rest);
+        if (*p != '\0' && *p != '\r' && *p != '\n') {
+            return false;
+        }
+        out->cmd = SI4732_PATCH_CLI_CLEAR;
+        return true;
+    }
+    if (cli_token_eq(p, "END", &rest)) {
+        p = skip_cli_ws(rest);
+        if (*p != '\0' && *p != '\r' && *p != '\n') {
+            return false;
+        }
+        out->cmd = SI4732_PATCH_CLI_END;
+        return true;
+    }
+    if (cli_token_eq(p, "DATA", &rest)) {
+        p = skip_cli_ws(rest);
+        if (*p == '\0' || *p == '\r' || *p == '\n') {
+            return false;
+        }
+        out->cmd = SI4732_PATCH_CLI_DATA;
+        out->data_hex = p;
+        return true;
+    }
+    if (cli_token_eq(p, "BEGIN", &rest)) {
+        unsigned long len = 0ul;
+        unsigned long crc = 0ul;
+        char extra = '\0';
+        p = skip_cli_ws(rest);
+        if (sscanf(p, "%lu %lx %c", &len, &crc, &extra) != 2) {
+            return false;
+        }
+        out->cmd = SI4732_PATCH_CLI_BEGIN;
+        out->begin_len = (size_t)len;
+        out->begin_crc = (uint32_t)crc;
+        return true;
+    }
+    return false;
+}
+
+si4732_boot_kind_t si4732_select_user_patch_boot(bool ssb_mode,
+                                                 bool ssb_patch_valid,
+                                                 bool am_patch_valid)
+{
+    if (ssb_mode) {
+        return ssb_patch_valid ? SI4732_BOOT_SSB_USER_PATCH : SI4732_BOOT_AM_STOCK;
+    }
+    return am_patch_valid ? SI4732_BOOT_AM_USER_PATCH : SI4732_BOOT_AM_STOCK;
 }

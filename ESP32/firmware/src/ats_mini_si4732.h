@@ -21,7 +21,9 @@ extern "C" {
 #define ATS_PIN_AMP_EN      10
 
 int ats_si4732_init(void);
-int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t patch_len);
+int ats_si4732_apply(const ats_ui_state_t *ui,
+                     const uint8_t *ssb_patch, size_t ssb_len,
+                     const uint8_t *am_patch, size_t am_len);
 bool ats_si4732_poll_rsq(si4732_rsq_t *out);
 /* Re-tune the current frequency/mode with a new ANTCAP (0 = AUTO, 1..6143 manual)
  * and return READANTCAP from AM_TUNE_STATUS. Used by the ANT TUNE scan. */
@@ -30,6 +32,7 @@ uint16_t ats_si4732_applied_antcap(void);
 uint16_t ats_si4732_read_antcap(void);
 bool ats_si4732_is_ok(void);
 bool ats_si4732_is_ssb_active(void);
+bool ats_si4732_is_am_patch_active(void);
 
 #ifdef __cplusplus
 }

@@ -71,9 +71,39 @@ extern "C" {
 #define SI4732_ANTCAP_AUTO       0u
 #define SI4732_ANTCAP_MAX        6143u
 
-/* Optional user-supplied SSB patch bounds (NEVER bundled in repository) */
+/* Optional user-supplied patch bounds (NEVER bundled in repository).
+ * 32768 bytes covers larger user uploads; frames stay 8-byte 0x15/0x16. */
 #define SI4732_PATCH_CHUNK_BYTES 8u
-#define SI4732_MAX_PATCH_BYTES   16384u
+#define SI4732_MAX_PATCH_BYTES   32768u
+
+typedef enum {
+    SI4732_PATCH_SLOT_SSB = 0, /* NVS "ssb_patch"; CLI PATCH / PATCH SSB */
+    SI4732_PATCH_SLOT_AM = 1,  /* NVS "am_patch";  CLI PATCH AM */
+    SI4732_PATCH_SLOT_COUNT = 2
+} si4732_patch_slot_t;
+
+typedef enum {
+    SI4732_PATCH_CLI_NONE = 0,
+    SI4732_PATCH_CLI_BEGIN,
+    SI4732_PATCH_CLI_DATA,
+    SI4732_PATCH_CLI_END,
+    SI4732_PATCH_CLI_CLEAR,
+    SI4732_PATCH_CLI_STATUS
+} si4732_patch_cli_cmd_t;
+
+typedef struct {
+    si4732_patch_slot_t slot;
+    si4732_patch_cli_cmd_t cmd;
+    size_t begin_len;
+    uint32_t begin_crc;
+    const char *data_hex; /* remainder after DATA; NULL unless cmd == DATA */
+} si4732_patch_cli_t;
+
+typedef enum {
+    SI4732_BOOT_AM_STOCK = 0,     /* POWER_UP 0x11, no patch download */
+    SI4732_BOOT_AM_USER_PATCH,    /* POWER_UP 0x31 + user AM slot, then AM tune */
+    SI4732_BOOT_SSB_USER_PATCH    /* POWER_UP 0x31 + user SSB slot, then SSB mode */
+} si4732_boot_kind_t;
 
 typedef struct {
     uint8_t status;
@@ -130,10 +160,17 @@ bool si4732_parse_rev(const uint8_t resp[9], si4732_rev_t *out);
 bool si4732_parse_rsq(const uint8_t resp[8], si4732_rsq_t *out);
 bool si4732_parse_tune_status(const uint8_t resp[8], si4732_tune_status_t *out);
 
-/* Optional user-supplied SSB patch helpers (CRC32 + structural validation + hex decoder) */
+/* Optional user-supplied patch helpers (CRC32 + structural validation + hex decoder) */
 uint32_t si4732_crc32(const uint8_t *data, size_t len);
+bool si4732_patch_len_ok(size_t len);
 bool si4732_patch_validate(const uint8_t *data, size_t len, uint32_t expected_crc32, bool check_crc);
 int si4732_hex_decode(const char *hex, uint8_t *out, size_t out_cap);
+const char *si4732_patch_nvs_ns(si4732_patch_slot_t slot);
+bool si4732_patch_cli_parse(const char *line, si4732_patch_cli_t *out);
+/* SSB mode uses only the SSB slot; AM/LW uses only the AM slot. Never the other. */
+si4732_boot_kind_t si4732_select_user_patch_boot(bool ssb_mode,
+                                                 bool ssb_patch_valid,
+                                                 bool am_patch_valid);
 
 #ifdef __cplusplus
 }

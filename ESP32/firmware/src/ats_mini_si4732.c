@@ -15,6 +15,7 @@ static i2c_master_bus_handle_t s_bus;
 static i2c_master_dev_handle_t s_dev;
 static bool s_ok;
 static bool s_ssb_active;
+static bool s_am_patch_active;
 static bool s_powered_up;
 static ats_radio_mode_t s_applied_mode = ATS_MODE_COUNT;
 static uint16_t s_applied_freq;
@@ -120,6 +121,38 @@ static void si4732_hw_reset(void)
     delay_ms(15u);
     s_powered_up = false;
     s_ssb_active = false;
+    s_am_patch_active = false;
+}
+
+static bool si4732_apply_am_properties(void)
+{
+    uint8_t cmd[6];
+    /* Wide 6 kHz AM filter, EU 50 us de-emphasis, high LW AVC gain, soft mute off */
+    size_t n = si4732_build_set_property(cmd, SI4732_PROP_AM_CHANNEL_FILTER, 0x0000u);
+    (void)si4732_send_cmd(cmd, n, 80u);
+    n = si4732_build_am_deemphasis(cmd, SI4732_AM_DEEMPHASIS_50US);
+    (void)si4732_send_cmd(cmd, n, 80u);
+    n = si4732_build_am_avc_max_gain(cmd, SI4732_AM_AVC_MAX_GAIN_LW);
+    (void)si4732_send_cmd(cmd, n, 80u);
+    n = si4732_build_set_property(cmd, SI4732_PROP_AM_SOFT_MUTE_MAX, 0x0000u);
+    (void)si4732_send_cmd(cmd, n, 80u);
+    return true;
+}
+
+static bool si4732_download_user_patch(const uint8_t *patch_buf, size_t patch_len, const char *slot)
+{
+    size_t chunk_idx = 0u;
+    for (size_t off = 0u; off < patch_len; off += SI4732_PATCH_CHUNK_BYTES) {
+        if (!si4732_send_cmd_fast(patch_buf + off, SI4732_PATCH_CHUNK_BYTES, 120u)) {
+            ESP_LOGE(TAG, "%s patch chunk failed at offset %u", slot, (unsigned)off);
+            return false;
+        }
+        chunk_idx++;
+        if ((chunk_idx & 0x0Fu) == 0u) {
+            vTaskDelay(1);
+        }
+    }
+    return true;
 }
 
 static bool si4732_boot_am(void)
@@ -131,17 +164,35 @@ static bool si4732_boot_am(void)
         return false;
     }
     delay_ms(25u);
-    /* Wide 6 kHz AM filter, EU 50 us de-emphasis, high LW AVC gain, soft mute off */
-    n = si4732_build_set_property(cmd, SI4732_PROP_AM_CHANNEL_FILTER, 0x0000u);
-    (void)si4732_send_cmd(cmd, n, 80u);
-    n = si4732_build_am_deemphasis(cmd, SI4732_AM_DEEMPHASIS_50US);
-    (void)si4732_send_cmd(cmd, n, 80u);
-    n = si4732_build_am_avc_max_gain(cmd, SI4732_AM_AVC_MAX_GAIN_LW);
-    (void)si4732_send_cmd(cmd, n, 80u);
-    n = si4732_build_set_property(cmd, SI4732_PROP_AM_SOFT_MUTE_MAX, 0x0000u);
-    (void)si4732_send_cmd(cmd, n, 80u);
+    (void)si4732_apply_am_properties();
     s_powered_up = true;
     s_ssb_active = false;
+    s_am_patch_active = false;
+    return true;
+}
+
+static bool si4732_boot_am_patch(const uint8_t *patch_buf, size_t patch_len)
+{
+    uint8_t cmd[6];
+    if (!si4732_patch_validate(patch_buf, patch_len, 0u, false)) {
+        return false;
+    }
+    si4732_hw_reset();
+    /* Same patch-download POWER_UP as SSB (0x31); AM properties follow, never SSB_MODE. */
+    size_t n = si4732_build_power_up_ssb_patch(cmd);
+    if (!si4732_send_cmd(cmd, n, 250u)) {
+        return false;
+    }
+    delay_ms(20u);
+    if (!si4732_download_user_patch(patch_buf, patch_len, "AM")) {
+        return false;
+    }
+    delay_ms(20u);
+    (void)si4732_apply_am_properties();
+    s_powered_up = true;
+    s_ssb_active = false;
+    s_am_patch_active = true;
+    ESP_LOGI(TAG, "SI4732 booted with user AM patch (%u bytes)", (unsigned)patch_len);
     return true;
 }
 
@@ -160,16 +211,8 @@ static bool si4732_boot_ssb(const uint8_t *patch_buf, size_t patch_len)
 
     /* Download user-supplied 8-byte patch frames into SI4732 RAM at 400 kHz I2C
      * with fast 200 us CTS polling (yielding every 16 chunks to feed WDT). */
-    size_t chunk_idx = 0u;
-    for (size_t off = 0u; off < patch_len; off += SI4732_PATCH_CHUNK_BYTES) {
-        if (!si4732_send_cmd_fast(patch_buf + off, SI4732_PATCH_CHUNK_BYTES, 120u)) {
-            ESP_LOGE(TAG, "SSB patch chunk failed at offset %u", (unsigned)off);
-            return false;
-        }
-        chunk_idx++;
-        if ((chunk_idx & 0x0Fu) == 0u) {
-            vTaskDelay(1);
-        }
+    if (!si4732_download_user_patch(patch_buf, patch_len, "SSB")) {
+        return false;
     }
     delay_ms(20u);
     /* Disable AFC and enable 2.2 kHz audio BW for phase-stable 225 kHz PCSK-225 */
@@ -181,6 +224,7 @@ static bool si4732_boot_ssb(const uint8_t *patch_buf, size_t patch_len)
     (void)si4732_send_cmd(cmd, n, 80u);
     s_powered_up = true;
     s_ssb_active = true;
+    s_am_patch_active = false;
     ESP_LOGI(TAG, "SI4732 booted with user SSB patch (%u bytes)", (unsigned)patch_len);
     return true;
 }
@@ -334,26 +378,43 @@ static bool si4732_get_property(uint16_t prop, uint16_t *val_out)
     return true;
 }
 
-int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t patch_len)
+int ats_si4732_apply(const ats_ui_state_t *ui,
+                     const uint8_t *ssb_patch, size_t ssb_len,
+                     const uint8_t *am_patch, size_t am_len)
 {
     uint8_t cmd[6];
     if (!ui || !s_dev) {
         return -1;
     }
 
-    bool want_ssb = (ui->mode == ATS_MODE_ECZAS_SSB) &&
-                    (patch_len >= SI4732_PATCH_CHUNK_BYTES);
-    if (!s_ok || !s_powered_up || want_ssb != s_ssb_active) {
+    bool ssb_valid = (ssb_len >= SI4732_PATCH_CHUNK_BYTES);
+    bool am_valid = (am_len >= SI4732_PATCH_CHUNK_BYTES);
+    bool want_ssb_mode = (ui->mode == ATS_MODE_ECZAS_SSB);
+    si4732_boot_kind_t want = si4732_select_user_patch_boot(want_ssb_mode, ssb_valid, am_valid);
+    si4732_boot_kind_t have = s_ssb_active ? SI4732_BOOT_SSB_USER_PATCH
+                             : (s_am_patch_active ? SI4732_BOOT_AM_USER_PATCH
+                                                  : SI4732_BOOT_AM_STOCK);
+    if (!s_ok || !s_powered_up || want != have) {
         bool ok = false;
         for (int attempt = 0; attempt < 3; ++attempt) {
-            ok = (want_ssb && patch_buf != NULL) ? si4732_boot_ssb(patch_buf, patch_len) : si4732_boot_am();
+            if (want == SI4732_BOOT_SSB_USER_PATCH && ssb_patch != NULL) {
+                ok = si4732_boot_ssb(ssb_patch, ssb_len);
+            } else if (want == SI4732_BOOT_AM_USER_PATCH && am_patch != NULL) {
+                ok = si4732_boot_am_patch(am_patch, am_len);
+            } else {
+                ok = si4732_boot_am();
+            }
             if (ok) {
                 break;
             }
-            ESP_LOGW(TAG, "SI4732 %s boot retry %d/3", want_ssb ? "SSB" : "AM", attempt + 1);
+            ESP_LOGW(TAG, "SI4732 %s boot retry %d/3",
+                     want == SI4732_BOOT_SSB_USER_PATCH ? "SSB" :
+                     (want == SI4732_BOOT_AM_USER_PATCH ? "AM-patch" : "AM"),
+                     attempt + 1);
             delay_ms(20u);
         }
-        if (!ok && want_ssb) {
+        if (!ok && want != SI4732_BOOT_AM_STOCK) {
+            /* SSB fallback stays stock AM: never apply the AM patch while the UI is in SSB. */
             ok = si4732_boot_am();
         }
         if (!ok) {
@@ -456,4 +517,9 @@ bool ats_si4732_is_ok(void)
 bool ats_si4732_is_ssb_active(void)
 {
     return s_ssb_active;
+}
+
+bool ats_si4732_is_am_patch_active(void)
+{
+    return s_am_patch_active;
 }

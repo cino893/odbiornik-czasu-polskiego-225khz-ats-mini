@@ -116,6 +116,92 @@ static void test_si4732_patch_validation_and_hex(void)
     CHECK(decoded[0] == 0x15u && decoded[4] == 0xCAu);
     CHECK(si4732_hex_decode("123", decoded, sizeof(decoded)) == -1);
     CHECK(si4732_hex_decode("ZZ", decoded, sizeof(decoded)) == -1);
+
+    CHECK(SI4732_MAX_PATCH_BYTES == 32768u);
+    CHECK(si4732_patch_len_ok(8u));
+    CHECK(si4732_patch_len_ok(16384u));
+    CHECK(si4732_patch_len_ok(32768u));
+    CHECK(!si4732_patch_len_ok(0u));
+    CHECK(!si4732_patch_len_ok(12u));
+    CHECK(!si4732_patch_len_ok(32776u));
+
+    uint8_t *big = (uint8_t *)malloc(32768u);
+    CHECK(big != NULL);
+    for (size_t off = 0u; off < 32768u; off += 8u) {
+        big[off] = (off == 0u) ? 0x15u : 0x16u;
+        memset(big + off + 1u, 0, 7u);
+    }
+    CHECK(si4732_patch_validate(big, 32768u, si4732_crc32(big, 32768u), true));
+    CHECK(si4732_patch_validate(big, 32760u, 0u, false));
+    CHECK(si4732_patch_validate(big, 16384u, 0u, false));
+    big[8] = 0x99u;
+    CHECK(!si4732_patch_validate(big, 32768u, 0u, false));
+    free(big);
+
+    uint8_t over[32776];
+    memset(over, 0, sizeof(over));
+    for (size_t off = 0u; off < sizeof(over); off += 8u) {
+        over[off] = 0x16u;
+    }
+    CHECK(!si4732_patch_validate(over, sizeof(over), 0u, false));
+}
+
+static void test_si4732_patch_cli_and_slots(void)
+{
+    si4732_patch_cli_t cli;
+
+    CHECK(si4732_patch_cli_parse("PATCH BEGIN 16 AABBCCDD", &cli));
+    CHECK(cli.slot == SI4732_PATCH_SLOT_SSB && cli.cmd == SI4732_PATCH_CLI_BEGIN);
+    CHECK(cli.begin_len == 16u && cli.begin_crc == 0xAABBCCDDu);
+
+    CHECK(si4732_patch_cli_parse("patch ssb begin 32768 1", &cli));
+    CHECK(cli.slot == SI4732_PATCH_SLOT_SSB && cli.cmd == SI4732_PATCH_CLI_BEGIN);
+    CHECK(cli.begin_len == 32768u && cli.begin_crc == 1u);
+
+    CHECK(si4732_patch_cli_parse("PATCH AM BEGIN 24 ff", &cli));
+    CHECK(cli.slot == SI4732_PATCH_SLOT_AM && cli.cmd == SI4732_PATCH_CLI_BEGIN);
+    CHECK(cli.begin_len == 24u && cli.begin_crc == 0xFFu);
+
+    CHECK(si4732_patch_cli_parse("PATCH DATA 15000000", &cli));
+    CHECK(cli.slot == SI4732_PATCH_SLOT_SSB && cli.cmd == SI4732_PATCH_CLI_DATA);
+    CHECK(cli.data_hex != NULL && strcmp(cli.data_hex, "15000000") == 0);
+
+    CHECK(si4732_patch_cli_parse("PATCH AM DATA 16 11", &cli));
+    CHECK(cli.slot == SI4732_PATCH_SLOT_AM && cli.cmd == SI4732_PATCH_CLI_DATA);
+
+    CHECK(si4732_patch_cli_parse("PATCH END", &cli) && cli.cmd == SI4732_PATCH_CLI_END);
+    CHECK(si4732_patch_cli_parse("PATCH SSB END", &cli) && cli.slot == SI4732_PATCH_SLOT_SSB);
+    CHECK(si4732_patch_cli_parse("PATCH AM END", &cli) && cli.slot == SI4732_PATCH_SLOT_AM);
+    CHECK(si4732_patch_cli_parse("PATCH CLEAR", &cli) && cli.cmd == SI4732_PATCH_CLI_CLEAR);
+    CHECK(si4732_patch_cli_parse("PATCH AM CLEAR", &cli) && cli.slot == SI4732_PATCH_SLOT_AM);
+    CHECK(si4732_patch_cli_parse("PATCH STATUS", &cli) && cli.cmd == SI4732_PATCH_CLI_STATUS);
+    CHECK(si4732_patch_cli_parse("PATCH SSB STATUS", &cli) && cli.slot == SI4732_PATCH_SLOT_SSB);
+    CHECK(si4732_patch_cli_parse("PATCH AM STATUS", &cli) && cli.slot == SI4732_PATCH_SLOT_AM);
+
+    CHECK(!si4732_patch_cli_parse("PATCH", &cli));
+    CHECK(!si4732_patch_cli_parse("PATCH BEGIN 16", &cli));
+    CHECK(!si4732_patch_cli_parse("PATCH AM DATA", &cli));
+    CHECK(!si4732_patch_cli_parse("RADIO AM", &cli));
+    CHECK(!si4732_patch_cli_parse(NULL, &cli));
+
+    /* BEGIN parse accepts the numbers; length policy is checked separately. */
+    CHECK(si4732_patch_cli_parse("PATCH BEGIN 12 AABBCCDD", &cli));
+    CHECK(!si4732_patch_len_ok(cli.begin_len));
+    CHECK(si4732_patch_cli_parse("PATCH AM BEGIN 32776 1", &cli));
+    CHECK(!si4732_patch_len_ok(cli.begin_len));
+
+    CHECK(strcmp(si4732_patch_nvs_ns(SI4732_PATCH_SLOT_SSB), "ssb_patch") == 0);
+    CHECK(strcmp(si4732_patch_nvs_ns(SI4732_PATCH_SLOT_AM), "am_patch") == 0);
+
+    /* SSB mode never selects the AM slot; AM/LW never selects the SSB slot. */
+    CHECK(si4732_select_user_patch_boot(true, true, true) == SI4732_BOOT_SSB_USER_PATCH);
+    CHECK(si4732_select_user_patch_boot(true, true, false) == SI4732_BOOT_SSB_USER_PATCH);
+    CHECK(si4732_select_user_patch_boot(true, false, true) == SI4732_BOOT_AM_STOCK);
+    CHECK(si4732_select_user_patch_boot(true, false, false) == SI4732_BOOT_AM_STOCK);
+    CHECK(si4732_select_user_patch_boot(false, true, true) == SI4732_BOOT_AM_USER_PATCH);
+    CHECK(si4732_select_user_patch_boot(false, false, true) == SI4732_BOOT_AM_USER_PATCH);
+    CHECK(si4732_select_user_patch_boot(false, true, false) == SI4732_BOOT_AM_STOCK);
+    CHECK(si4732_select_user_patch_boot(false, false, false) == SI4732_BOOT_AM_STOCK);
 }
 
 static int glyph_popcount(const ats_glyph_t *g)
@@ -793,6 +879,7 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     CHECK(len > 60u);
     CHECK(strstr(line, "ATS mode=eczas freq=224") != NULL);
     CHECK(strstr(line, "rot=180") != NULL);
+    CHECK(strstr(line, " patch=1 am_patch=0 ") != NULL);
     CHECK(strstr(line, "pct=") != NULL);
     CHECK(strstr(line, "wifi=1") != NULL);
     CHECK(strstr(line, "dnr=1") != NULL);
@@ -1011,11 +1098,11 @@ static void test_prefs_v2_migration_and_antcap(void)
     CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_RADIO_APPLY);
     CHECK(ui.antcap == 0u && ui.dirty_radio);
 
-    /* Telemetry exposes antcap / antcap_rd; worst case still fits the 320 B line */
+    /* Telemetry exposes antcap / antcap_rd; worst case still fits the 352 B line */
     ats_ui_telemetry_t tel;
     memset(&tel, 0, sizeof(tel));
     tel.antcap_read = 2928u;
-    char line[320];
+    char line[352];
     ui.antcap = 6143u;
     CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 60u);
     CHECK(strstr(line, " antcap=6143 antcap_rd=2928 ") != NULL);
@@ -1026,10 +1113,13 @@ static void test_prefs_v2_migration_and_antcap(void)
     tel.rssi_dbuv = 255u;
     tel.snr_db = 255u;
     tel.wifi_sync_rem_s = 65535u;
+    tel.patch_loaded = true;
+    tel.am_patch_loaded = true;
     memset(tel.panel_name, 'X', sizeof(tel.panel_name) - 1u);
     ui.lang = (uint8_t)ATS_LANG_ZH;
     size_t n = ats_format_telemetry_line(line, sizeof(line) - 2u, &ui, &tel);
     CHECK(n < sizeof(line) - 3u && strstr(line, "usb_mode=ntp") != NULL);
+    CHECK(strstr(line, " patch=1 am_patch=1 ") != NULL);
     CHECK(n > 8u && strcmp(line + n - 8u, " lang=zh") == 0);
 }
 
@@ -1992,6 +2082,7 @@ int main(void)
 {
     test_si4732_builders_and_parsers();
     test_si4732_patch_validation_and_hex();
+    test_si4732_patch_cli_and_slots();
     test_polish_utf8_font();
     test_polish_weekday_sakamoto();
     test_encoder_hardware_and_screens();

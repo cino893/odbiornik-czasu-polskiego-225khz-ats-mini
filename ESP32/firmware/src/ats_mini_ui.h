@@ -264,7 +264,8 @@ typedef struct {
     uint16_t vbat_mv;
     bool usb_power;
     bool si4732_ok;
-    bool patch_loaded;
+    bool patch_loaded;       /* user SSB patch stored in NVS (ssb_patch) */
+    bool am_patch_loaded;    /* user AM patch stored in NVS (am_patch) */
     bool ssb_active;         /* SI4732 actually running the SSB patch (224 kHz USB) */
     bool wifi_paused_adc;
     ats_wifi_state_t wifi_state;
