@@ -33,6 +33,8 @@ typedef struct eczas_app_cand {
     int64_t posix_us;
     int64_t raw_local_us;
     int64_t fit_local_us;
+    int64_t raw_local_ns;
+    int64_t fit_local_ns;
     int64_t unix_sec;
 } eczas_app_cand_t;
 

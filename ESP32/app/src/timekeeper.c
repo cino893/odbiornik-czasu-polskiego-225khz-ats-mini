@@ -3,11 +3,23 @@
 #include <math.h>
 #include <string.h>
 
-#define TK_WINDOW_US (2LL * 3600LL * 1000000LL)
-#define TK_SANITY_US 50000.0
-#define TK_SNAP_US 50.0
-#define TK_SLEW_US_PER_S 10000.0
+#define TK_WINDOW_NS (2LL * 3600LL * 1000000000LL)
+#define TK_SANITY_NS 50000000.0
+#define TK_SNAP_NS 50000.0
+#define TK_SLEW_NS_PER_S 10000000.0
 #define TK_PPM 200e-6
+
+static int64_t ns_from_us(int64_t us)
+{
+    return us * 1000LL;
+}
+
+static int64_t us_from_ns(int64_t ns)
+{
+    if (ns >= 0)
+        return (ns + 500LL) / 1000LL;
+    return -((-ns + 500LL) / 1000LL);
+}
 
 void eczas_tk_init(eczas_tk_t *tk)
 {
@@ -21,28 +33,40 @@ void eczas_tk_clear_points(eczas_tk_t *tk)
     tk->n = 0;
 }
 
-void eczas_tk_add_point(eczas_tk_t *tk, int64_t local_us, int64_t posix_us)
+void eczas_tk_add_point_ns(eczas_tk_t *tk, int64_t local_ns, int64_t posix_ns)
 {
     if (tk->n >= ECZAS_TK_MAX_POINTS) {
         memmove(&tk->pt[0], &tk->pt[1],
                 (size_t)(ECZAS_TK_MAX_POINTS - 1) * sizeof tk->pt[0]);
         tk->n = ECZAS_TK_MAX_POINTS - 1;
     }
-    tk->pt[tk->n].local_us = local_us;
-    tk->pt[tk->n].posix_us = posix_us;
+    tk->pt[tk->n].local_ns = local_ns;
+    tk->pt[tk->n].posix_ns = posix_ns;
     tk->n++;
 }
 
-static double model_at(const eczas_tk_t *tk, int64_t local)
+void eczas_tk_add_point(eczas_tk_t *tk, int64_t local_us, int64_t posix_us)
 {
-    return tk->model_posix_at_ref
-        + tk->model_slope * (double)(local - tk->model_ref_local);
+    eczas_tk_add_point_ns(tk, ns_from_us(local_us), ns_from_us(posix_us));
 }
 
-static double out_base(const eczas_tk_t *tk, int64_t local)
+/* POSIX stays int64. Only the offset from the reference is a double, and
+ * that offset is at most the two-hour window, so the nanosecond is exact. */
+static int64_t line_at(int64_t posix_at_ref, double slope, int64_t ref_local,
+                       int64_t local)
 {
-    return tk->out_posix_at_ref
-        + tk->out_slope * (double)(local - tk->out_ref_local);
+    return posix_at_ref + (int64_t)llround(slope * (double)(local - ref_local));
+}
+
+static int64_t model_at(const eczas_tk_t *tk, int64_t local)
+{
+    return line_at(tk->model_posix_at_ref, tk->model_slope, tk->model_ref_local,
+                   local);
+}
+
+static int64_t out_base(const eczas_tk_t *tk, int64_t local)
+{
+    return line_at(tk->out_posix_at_ref, tk->out_slope, tk->out_ref_local, local);
 }
 
 static double slew_add(const eczas_tk_t *tk, int64_t local)
@@ -55,7 +79,7 @@ static double slew_add(const eczas_tk_t *tk, int64_t local)
     if (local >= tk->slew_end)
         return tk->slew_full;
     dt = (double)(local - tk->slew_from);
-    add = dt / 1.0e6 * TK_SLEW_US_PER_S;
+    add = dt / 1.0e9 * TK_SLEW_NS_PER_S;
     if (tk->slew_full >= 0.0) {
         if (add > tk->slew_full)
             add = tk->slew_full;
@@ -67,22 +91,27 @@ static double slew_add(const eczas_tk_t *tk, int64_t local)
     return add;
 }
 
-static double applied_at(const eczas_tk_t *tk, int64_t local)
+static int64_t applied_at(const eczas_tk_t *tk, int64_t local)
 {
     if (tk->slew && local >= tk->slew_end) {
-        double y = out_base(tk, tk->slew_end) + tk->slew_full;
-        return y + tk->out_slope * (double)(local - tk->slew_end);
+        int64_t y = out_base(tk, tk->slew_end) + (int64_t)llround(tk->slew_full);
+        return y + (int64_t)llround(tk->out_slope * (double)(local - tk->slew_end));
     }
-    return out_base(tk, local) + slew_add(tk, local);
+    return out_base(tk, local) + (int64_t)llround(slew_add(tk, local));
 }
 
 void eczas_tk_service(eczas_tk_t *tk, int64_t now_local)
 {
-    double y;
+    eczas_tk_service_ns(tk, ns_from_us(now_local));
+}
+
+void eczas_tk_service_ns(eczas_tk_t *tk, int64_t now_local)
+{
+    int64_t y;
 
     if (!tk->slew || now_local < tk->slew_end)
         return;
-    y = out_base(tk, tk->slew_end) + tk->slew_full;
+    y = out_base(tk, tk->slew_end) + (int64_t)llround(tk->slew_full);
     tk->out_ref_local = tk->slew_end;
     tk->out_posix_at_ref = y;
     tk->slew = 0;
@@ -102,12 +131,12 @@ static void copy_model_to_out(eczas_tk_t *tk)
 /* Caller guarantees n > 0. */
 static int64_t newest_local(const eczas_tk_t *tk)
 {
-    int64_t newest = tk->pt[0].local_us;
+    int64_t newest = tk->pt[0].local_ns;
     int i;
 
     for (i = 1; i < tk->n; i++) {
-        if (tk->pt[i].local_us > newest)
-            newest = tk->pt[i].local_us;
+        if (tk->pt[i].local_ns > newest)
+            newest = tk->pt[i].local_ns;
     }
     return newest;
 }
@@ -117,6 +146,9 @@ static int fit(eczas_tk_t *tk)
     int i;
     int64_t newest;
     int64_t oldest_ok;
+    int64_t ref_local = 0;
+    int64_t ref_posix = 0;
+    int have_ref = 0;
     double sw = 0.0, sx = 0.0, sy = 0.0;
     double mx, my, sxx = 0.0, sxy = 0.0;
     double slope;
@@ -127,14 +159,20 @@ static int fit(eczas_tk_t *tk)
         return -1;
 
     newest = newest_local(tk);
-    oldest_ok = newest - TK_WINDOW_US;
-    sw = 0.0;
+    oldest_ok = newest - TK_WINDOW_NS;
     for (i = 0; i < tk->n; i++) {
         double x, y;
-        if (tk->pt[i].local_us < oldest_ok)
+        if (tk->pt[i].local_ns < oldest_ok)
             continue;
-        x = (double)tk->pt[i].local_us;
-        y = (double)tk->pt[i].posix_us;
+        if (!have_ref) {
+            ref_local = tk->pt[i].local_ns;
+            ref_posix = tk->pt[i].posix_ns;
+            have_ref = 1;
+        }
+        /* Subtract the integer reference before any sum. Absolute POSIX
+         * nanoseconds are about 1.8e18 and do not fit in a double. */
+        x = (double)(tk->pt[i].local_ns - ref_local);
+        y = (double)(tk->pt[i].posix_ns - ref_posix);
         sw += 1.0;
         sx += x;
         sy += y;
@@ -145,15 +183,16 @@ static int fit(eczas_tk_t *tk)
     my = sy / sw;
     for (i = 0; i < tk->n; i++) {
         double dx, dy;
-        if (tk->pt[i].local_us < oldest_ok)
+        if (tk->pt[i].local_ns < oldest_ok)
             continue;
-        dx = (double)tk->pt[i].local_us - mx;
-        dy = (double)tk->pt[i].posix_us - my;
+        dx = (double)(tk->pt[i].local_ns - ref_local) - mx;
+        dy = (double)(tk->pt[i].posix_ns - ref_posix) - my;
         sxx += dx * dx;
         sxy += dx * dy;
     }
-    if (sxx < 1.0e6) {
-        /* Points sit on top of each other: keep the previous rate. */
+    if (sxx < 1.0e12) {
+        /* Points sit on top of each other: keep the previous rate.
+         * 1e12 ns^2 is the old 1e6 us^2 span, scaled by 1000^2. */
         slope = tk->model_have ? tk->model_slope : 1.0;
     } else {
         slope = sxy / sxx;
@@ -166,37 +205,49 @@ static int fit(eczas_tk_t *tk)
     tk->model_have = 1;
     tk->model_slope = slope;
     tk->model_ref_local = newest;
-    tk->model_posix_at_ref = my + slope * ((double)newest - mx);
+    tk->model_posix_at_ref = ref_posix
+        + (int64_t)llround(my + slope * ((double)(newest - ref_local) - mx));
     return 0;
 }
 
 int eczas_tk_apply(eczas_tk_t *tk, int64_t now_local, int force_step, int64_t *err_us)
 {
-    double out_now, model_now, err;
+    int64_t err_ns = 0;
+    int rc = eczas_tk_apply_ns(tk, ns_from_us(now_local), force_step, &err_ns);
+
+    if (err_us)
+        *err_us = us_from_ns(err_ns);
+    return rc;
+}
+
+int eczas_tk_apply_ns(eczas_tk_t *tk, int64_t now_local, int force_step, int64_t *err_ns)
+{
+    int64_t out_now, model_now;
+    double err;
 
     if (fit(tk) != 0)
         return -1;
 
-    eczas_tk_service(tk, now_local);
+    eczas_tk_service_ns(tk, now_local);
 
     if (!tk->out_have || force_step) {
         copy_model_to_out(tk);
-        if (err_us)
-            *err_us = 0;
+        if (err_ns)
+            *err_ns = 0;
         return 1;
     }
 
     out_now = applied_at(tk, now_local);
     model_now = model_at(tk, now_local);
-    err = model_now - out_now;
-    if (err_us)
-        *err_us = (int64_t)llround(err);
+    err = (double)(model_now - out_now);
+    if (err_ns)
+        *err_ns = model_now - out_now;
 
-    if (err > TK_SANITY_US || err < -TK_SANITY_US) {
+    if (err > TK_SANITY_NS || err < -TK_SANITY_NS) {
         copy_model_to_out(tk);
         return 1;
     }
-    if (err < TK_SNAP_US && err > -TK_SNAP_US) {
+    if (err < TK_SNAP_NS && err > -TK_SNAP_NS) {
         copy_model_to_out(tk);
         return 0;
     }
@@ -209,7 +260,7 @@ int eczas_tk_apply(eczas_tk_t *tk, int64_t now_local, int force_step, int64_t *e
     tk->slew_from = now_local;
     tk->slew_full = err;
     {
-        double dur = fabs(err) / TK_SLEW_US_PER_S * 1.0e6;
+        double dur = fabs(err) / TK_SLEW_NS_PER_S * 1.0e9;
         tk->slew_end = now_local + (int64_t)llround(dur);
         if (tk->slew_end <= now_local)
             tk->slew_end = now_local + 1;
@@ -236,7 +287,7 @@ double eczas_tk_ppm(const eczas_tk_t *tk)
     if (!tk || !tk->model_have)
         return 0.0;
     slope = eczas_tk_slope(tk);
-    /* Local clock fast => POSIX advances slower per local µs => slope < 1. */
+    /* Local clock fast => POSIX advances slower per local ns => slope < 1. */
     return (1.0 / slope - 1.0) * 1.0e6;
 }
 
@@ -248,77 +299,86 @@ int64_t eczas_tk_window_oldest_posix_us(const eczas_tk_t *tk)
 
     if (tk->n <= 0)
         return INT64_MIN;
-    oldest_ok = newest_local(tk) - TK_WINDOW_US;
+    oldest_ok = newest_local(tk) - TK_WINDOW_NS;
     for (i = 0; i < tk->n; i++) {
-        if (tk->pt[i].local_us >= oldest_ok && tk->pt[i].posix_us < best)
-            best = tk->pt[i].posix_us;
+        if (tk->pt[i].local_ns >= oldest_ok && tk->pt[i].posix_ns < best)
+            best = tk->pt[i].posix_ns;
     }
-    return best;
+    return us_from_ns(best);
 }
 
 void eczas_tk_shift_local(eczas_tk_t *tk, int64_t delta_us)
 {
     int i;
+    int64_t delta_ns = ns_from_us(delta_us);
 
-    /* Every local reference moves; every double (slopes, POSIX at the
-     * references, slew size) stays. applied_at, model_at and slew_add only
-     * ever see differences of these locals, so they are bit-identical at
-     * L + delta_us after the move to what they were at L before it. */
     for (i = 0; i < tk->n; i++)
-        tk->pt[i].local_us += delta_us;
-    tk->model_ref_local += delta_us;
-    tk->out_ref_local += delta_us;
-    tk->slew_from += delta_us;
-    tk->slew_end += delta_us;
+        tk->pt[i].local_ns += delta_ns;
+    tk->model_ref_local += delta_ns;
+    tk->out_ref_local += delta_ns;
+    tk->slew_from += delta_ns;
+    tk->slew_end += delta_ns;
+}
+
+int64_t eczas_tk_model_posix_ns(const eczas_tk_t *tk, int64_t local_ns)
+{
+    if (!tk->model_have)
+        return 0;
+    return model_at(tk, local_ns);
 }
 
 int64_t eczas_tk_model_posix_us(const eczas_tk_t *tk, int64_t local_us)
 {
-    if (!tk->model_have)
+    return us_from_ns(eczas_tk_model_posix_ns(tk, ns_from_us(local_us)));
+}
+
+int64_t eczas_tk_applied_posix_ns(const eczas_tk_t *tk, int64_t local_ns)
+{
+    if (!tk->out_have)
         return 0;
-    return (int64_t)llround(model_at(tk, local_us));
+    return applied_at(tk, local_ns);
 }
 
 int64_t eczas_tk_applied_posix_us(const eczas_tk_t *tk, int64_t local_us)
 {
-    if (!tk->out_have)
-        return 0;
-    return (int64_t)llround(applied_at(tk, local_us));
+    return us_from_ns(eczas_tk_applied_posix_ns(tk, ns_from_us(local_us)));
 }
 
 int64_t eczas_tk_local_for_posix_us(const eczas_tk_t *tk, int64_t posix_us)
 {
-    double local;
+    int64_t posix_ns;
+    int64_t local;
+    double guess;
 
     if (!tk->out_have || tk->out_slope == 0.0)
         return 0;
 
-    if (!tk->slew) {
-        local = (double)tk->out_ref_local
-            + ((double)posix_us - tk->out_posix_at_ref) / tk->out_slope;
-        return (int64_t)llround(local);
-    }
+    posix_ns = ns_from_us(posix_us);
+    guess = (double)tk->out_ref_local
+        + (double)(posix_ns - tk->out_posix_at_ref) / tk->out_slope;
+    local = (int64_t)llround(guess);
+
+    if (!tk->slew)
+        return us_from_ns(local);
 
     /* Slew bends the line. Search a wide bracket around the linear guess. */
-    local = (double)tk->out_ref_local
-        + ((double)posix_us - tk->out_posix_at_ref) / tk->out_slope;
     {
-        int64_t lo = (int64_t)llround(local) - 2000000LL;
-        int64_t hi = (int64_t)llround(local) + 2000000LL;
+        int64_t lo = local - 2000000000LL;
+        int64_t hi = local + 2000000000LL;
         int guard = 0;
 
-        while (applied_at(tk, lo) > (double)posix_us && guard++ < 40)
-            lo -= 1000000LL;
+        while (applied_at(tk, lo) > posix_ns && guard++ < 40)
+            lo -= 1000000000LL;
         guard = 0;
-        while (applied_at(tk, hi) < (double)posix_us && guard++ < 40)
-            hi += 1000000LL;
+        while (applied_at(tk, hi) < posix_ns && guard++ < 40)
+            hi += 1000000000LL;
         while (hi - lo > 1) {
             int64_t mid = lo + (hi - lo) / 2;
-            if (applied_at(tk, mid) < (double)posix_us)
+            if (applied_at(tk, mid) < posix_ns)
                 lo = mid;
             else
                 hi = mid;
         }
-        return hi;
+        return us_from_ns(hi);
     }
 }

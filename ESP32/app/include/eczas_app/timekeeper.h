@@ -3,10 +3,12 @@
 
 #include <stdint.h>
 
-/* Local (GPTimer) microseconds → POSIX microseconds.
+/* Local (GPTimer) time → POSIX time.
  *
- * Points are (corrected t0, frame POSIX). The fit is an unweighted
- * straight line over the last two hours. Slope is clamped to ±200 ppm.
+ * Points are (corrected t0, frame POSIX) in nanoseconds. The microsecond
+ * calls convert at the boundary. The fit is an unweighted straight line
+ * over the last two hours. Absolute POSIX time stays int64; the sums use
+ * offsets from an integer reference. Slope is clamped to ±200 ppm.
  * Applying the fit steps the output clock when the error is above 50 ms
  * and slews it otherwise (10 ms/s). The regression itself is the sanity
  * reference; the slewed line is what 1PPS follows.
@@ -15,8 +17,8 @@
 #define ECZAS_TK_MAX_POINTS 2400
 
 typedef struct eczas_tk_point {
-    int64_t local_us;
-    int64_t posix_us;
+    int64_t local_ns;
+    int64_t posix_ns;
 } eczas_tk_point_t;
 
 typedef struct eczas_tk {
@@ -25,12 +27,12 @@ typedef struct eczas_tk {
 
     int model_have;
     double model_slope;
-    double model_posix_at_ref;
+    int64_t model_posix_at_ref;
     int64_t model_ref_local;
 
     int out_have;
     double out_slope;
-    double out_posix_at_ref;
+    int64_t out_posix_at_ref;
     int64_t out_ref_local;
 
     int slew;
@@ -42,12 +44,14 @@ typedef struct eczas_tk {
 void eczas_tk_init(eczas_tk_t *tk);
 void eczas_tk_clear_points(eczas_tk_t *tk);
 void eczas_tk_add_point(eczas_tk_t *tk, int64_t local_us, int64_t posix_us);
+void eczas_tk_add_point_ns(eczas_tk_t *tk, int64_t local_ns, int64_t posix_ns);
 
 /* Fit and push the line into the output clock.
  * Returns 1 if the output stepped, 0 if it slewed or snapped, -1 if no points.
  * err_us may be NULL. force_step is the initial lock and a sanity resync.
  */
 int eczas_tk_apply(eczas_tk_t *tk, int64_t now_local, int force_step, int64_t *err_us);
+int eczas_tk_apply_ns(eczas_tk_t *tk, int64_t now_local_ns, int force_step, int64_t *err_ns);
 
 int eczas_tk_have(const eczas_tk_t *tk);
 
@@ -61,9 +65,12 @@ double eczas_tk_slope(const eczas_tk_t *tk);
 
 /* Fold a finished slew. Call before reading the clock. */
 void eczas_tk_service(eczas_tk_t *tk, int64_t now_local);
+void eczas_tk_service_ns(eczas_tk_t *tk, int64_t now_local_ns);
 
 int64_t eczas_tk_model_posix_us(const eczas_tk_t *tk, int64_t local_us);
 int64_t eczas_tk_applied_posix_us(const eczas_tk_t *tk, int64_t local_us);
+int64_t eczas_tk_model_posix_ns(const eczas_tk_t *tk, int64_t local_ns);
+int64_t eczas_tk_applied_posix_ns(const eczas_tk_t *tk, int64_t local_ns);
 int64_t eczas_tk_local_for_posix_us(const eczas_tk_t *tk, int64_t posix_us);
 
 /* Oldest POSIX among the points the fit uses (local within two hours of

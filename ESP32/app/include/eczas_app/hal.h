@@ -28,6 +28,7 @@ enum {
 
 typedef int64_t (*eczas_hal_now_us_fn)(void *ctx);
 typedef int64_t (*eczas_hal_sample_to_local_us_fn)(void *ctx, int64_t sample_q16);
+typedef int64_t (*eczas_hal_sample_to_local_ns_fn)(void *ctx, int64_t sample_q16);
 typedef void (*eczas_hal_pps_schedule_fn)(void *ctx, int64_t local_us_rise, int64_t width_us);
 typedef void (*eczas_hal_led_set_fn)(void *ctx, int id, int on);
 typedef void (*eczas_hal_uart_fn)(void *ctx, const uint8_t *buf, size_t n);
@@ -37,6 +38,7 @@ typedef int (*eczas_hal_cfg_set_fn)(void *ctx, const char *key, const char *valu
 typedef struct eczas_hal {
     eczas_hal_now_us_fn now_us;
     eczas_hal_sample_to_local_us_fn sample_to_local_us;
+    eczas_hal_sample_to_local_ns_fn sample_to_local_ns; /* optional; else us * 1000 */
     eczas_hal_pps_schedule_fn pps_schedule;
     eczas_hal_led_set_fn led_set;
     eczas_hal_uart_fn uart_nmea_write;

@@ -1560,6 +1560,15 @@ static int64_t hal_sample_to_local_us(void *ctx, int64_t sample_q16)
     return eczas_hal_reg_sample_to_us(&r, sample_q16, bias_snapshot());
 }
 
+static int64_t hal_sample_to_local_ns(void *ctx, int64_t sample_q16)
+{
+    eczas_hal_reg_t r;
+
+    (void)ctx;
+    reg_snapshot(&r);
+    return eczas_hal_reg_sample_to_ns(&r, sample_q16, bias_snapshot());
+}
+
 /* SPSC drops after the fs line: one EVT per DROPS_EVT_MIN_US at most,
  * carrying the count since the previous report. */
 static void maybe_drops_evt(void)
@@ -1728,6 +1737,7 @@ void eczas_hal_fill(eczas_hal_t *hal)
     memset(hal, 0, sizeof *hal);
     hal->now_us = hal_now_us;
     hal->sample_to_local_us = hal_sample_to_local_us;
+    hal->sample_to_local_ns = hal_sample_to_local_ns;
     hal->pps_schedule = hal_pps_schedule;
     hal->led_set = hal_led_set;
     hal->uart_nmea_write = hal_nmea_write;

@@ -80,6 +80,16 @@ static int64_t host_now(void *ctx)
     return ((eczas_hal_host_t *)ctx)->now_us;
 }
 
+static int64_t host_sample_ns(void *ctx, int64_t sample_q16)
+{
+    eczas_hal_host_t *h = ctx;
+    double sample = (double)sample_q16 / 65536.0;
+
+    h->stamp_sample = (int64_t)llround(sample);
+    h->stamp_valid = 1;
+    return (int64_t)llround(sample * 1.0e9 / h->fs);
+}
+
 static int64_t host_sample_us(void *ctx, int64_t sample_q16)
 {
     eczas_hal_host_t *h = ctx;
@@ -150,6 +160,7 @@ void eczas_hal_host_bind(eczas_hal_host_t *h, eczas_hal_t *hal)
     memset(hal, 0, sizeof *hal);
     hal->now_us = host_now;
     hal->sample_to_local_us = host_sample_us;
+    hal->sample_to_local_ns = host_sample_ns;
     hal->pps_schedule = host_pps;
     hal->led_set = host_led;
     hal->uart_nmea_write = host_nmea;

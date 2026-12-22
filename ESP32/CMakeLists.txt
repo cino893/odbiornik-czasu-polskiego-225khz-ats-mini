@@ -42,6 +42,7 @@ eczas_app_test(app_holdover test_app_holdover.c)
 eczas_app_test(app_pps_nmea_timing test_app_timing.c)
 eczas_app_test(app_cal test_app_cal.c)
 eczas_app_test(app_ppm test_app_ppm.c)
+eczas_app_test(app_tk_ns test_app_tk_ns.c)
 
 # Demodulator tests need the host synthesizer. Registered here so
 # host/CMakeLists.txt can stay owned by T02.

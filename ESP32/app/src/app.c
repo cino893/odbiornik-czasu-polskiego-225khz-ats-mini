@@ -385,14 +385,26 @@ static int pair_ok(const eczas_app_t *app, const eczas_app_cand_t *a,
     return i64_abs(dT - expect) <= APP_SANITY_US;
 }
 
-static void push_fit(eczas_app_t *app, int64_t fit_local, int64_t posix_us)
+static int64_t sample_local_ns(const eczas_app_t *app, int64_t sample_q16)
 {
-    eczas_tk_add_point(&app->tk, fit_local, posix_us);
+    if (app->hal.sample_to_local_ns)
+        return app->hal.sample_to_local_ns(app->hal.ctx, sample_q16);
+    return app->hal.sample_to_local_us(app->hal.ctx, sample_q16) * 1000LL;
+}
+
+static void push_fit(eczas_app_t *app, int64_t fit_local_ns, int64_t posix_us)
+{
+    eczas_tk_add_point_ns(&app->tk, fit_local_ns, posix_us * 1000LL);
 }
 
 static int64_t fit_local_of(const eczas_app_t *app, int64_t corrected, int64_t unix_sec)
 {
     return corrected - leap_shift_us(app, unix_sec);
+}
+
+static int64_t fit_local_ns_of(const eczas_app_t *app, int64_t corrected_ns, int64_t unix_sec)
+{
+    return corrected_ns - leap_shift_us(app, unix_sec) * 1000LL;
 }
 
 /* A passed leap is retired once the transmitter has cleared LS and every
@@ -444,8 +456,8 @@ static void lock_points(eczas_app_t *app, const eczas_app_cand_t *a,
     int stepped;
 
     eczas_tk_clear_points(&app->tk);
-    push_fit(app, a->fit_local_us, a->posix_us);
-    push_fit(app, b->fit_local_us, b->posix_us);
+    push_fit(app, a->fit_local_ns, a->posix_us);
+    push_fit(app, b->fit_local_ns, b->posix_us);
     stepped = eczas_tk_apply(&app->tk, now, 1, NULL);
     if (stepped > 0)
         evt(app, "STEP");
@@ -522,6 +534,8 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
     eczas_frame_status_t st;
     int64_t raw;
     int64_t corrected;
+    int64_t raw_ns;
+    int64_t corrected_ns;
     int64_t now;
     int coherent;
     int foreign;
@@ -534,6 +548,8 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
 
     raw = app->hal.sample_to_local_us(app->hal.ctx, frame->t0_q16);
     corrected = raw - app->d_total_us;
+    raw_ns = sample_local_ns(app, frame->t0_q16);
+    corrected_ns = raw_ns - app->d_total_us * 1000LL;
     now = app->hal.now_us(app->hal.ctx);
     coherent = (frame->detector != ECZAS_DET_DIFFERENTIAL);
     foreign = frame->foreign || frame->bytes[2] == 0x1F;
@@ -563,6 +579,8 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
         cur.posix_us = posix_us;
         cur.raw_local_us = raw;
         cur.fit_local_us = corrected;
+        cur.raw_local_ns = raw_ns;
+        cur.fit_local_ns = corrected_ns;
         cur.unix_sec = unix_sec;
         emit_frm(app, raw, frame->bytes, status, rs_nerr, frame->D_deg, coherent, 1, posix_us);
         if (!app->pending.valid) {
@@ -578,7 +596,11 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
         adopt_leap(app, &fields, unix_sec);
         app->pending.fit_local_us = fit_local_of(app, app->pending.raw_local_us - app->d_total_us,
                                                  app->pending.unix_sec);
+        app->pending.fit_local_ns = fit_local_ns_of(app,
+            app->pending.raw_local_ns - app->d_total_us * 1000LL,
+            app->pending.unix_sec);
         cur.fit_local_us = fit_local_of(app, corrected, unix_sec);
+        cur.fit_local_ns = fit_local_ns_of(app, corrected_ns, unix_sec);
         lock_points(app, &app->pending, &cur, now);
         adopt_leap(app, &fields, unix_sec);
         retire_leap(app, &fields);
@@ -589,6 +611,7 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
 
     {
         int64_t fit = fit_local_of(app, corrected, unix_sec);
+        int64_t fit_ns = fit_local_ns_of(app, corrected_ns, unix_sec);
         int64_t pred = eczas_tk_model_posix_us(&app->tk, fit);
         int64_t err = posix_us - pred;
         int accept = i64_abs(err) <= APP_SANITY_US;
@@ -603,13 +626,15 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
         cur.posix_us = posix_us;
         cur.raw_local_us = raw;
         cur.fit_local_us = fit;
+        cur.raw_local_ns = raw_ns;
+        cur.fit_local_ns = fit_ns;
         cur.unix_sec = unix_sec;
 
         if (accept) {
             int stepped;
             emit_frm(app, raw, frame->bytes, status, rs_nerr, frame->D_deg,
                      coherent, 1, posix_us);
-            push_fit(app, fit, posix_us);
+            push_fit(app, fit_ns, posix_us);
             stepped = eczas_tk_apply(&app->tk, now, 0, NULL);
             if (stepped > 0)
                 evt(app, "STEP");
@@ -626,7 +651,11 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
             adopt_leap(app, &fields, unix_sec);
             app->reject.fit_local_us = fit_local_of(app,
                 app->reject.raw_local_us - app->d_total_us, app->reject.unix_sec);
+            app->reject.fit_local_ns = fit_local_ns_of(app,
+                app->reject.raw_local_ns - app->d_total_us * 1000LL,
+                app->reject.unix_sec);
             cur.fit_local_us = fit_local_of(app, corrected, unix_sec);
+            cur.fit_local_ns = fit_local_ns_of(app, corrected_ns, unix_sec);
             lock_points(app, &app->reject, &cur, now);
             adopt_leap(app, &fields, unix_sec);
             retire_leap(app, &fields);

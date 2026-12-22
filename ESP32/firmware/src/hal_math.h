@@ -114,6 +114,24 @@ static inline int64_t eczas_hal_reg_sample_to_us(const eczas_hal_reg_t *r,
     return r->t1 + eczas_hal_round_i64(((double)d + (double)frac_q16 / 65536.0) * slope);
 }
 
+/* Same regression as eczas_hal_reg_sample_to_us, kept in nanoseconds.
+ * The anchor t1 is still a whole microsecond. The sample fraction is not
+ * rounded away before the timekeeper sees it. */
+static inline int64_t eczas_hal_reg_sample_to_ns(const eczas_hal_reg_t *r,
+                                                 int64_t sample_q16,
+                                                 int64_t bias)
+{
+    int64_t frac_q16 = (int64_t)((uint64_t)sample_q16 & 0xFFFFu);
+    int64_t whole = (sample_q16 - frac_q16) / 65536;
+    int64_t d = whole + bias - r->n1;
+    double slope_ns = ECZAS_HAL_REG_NOMINAL_US_PER_SAMPLE * 1000.0;
+
+    if (r->ready >= 2 && r->n1 != r->n0)
+        slope_ns = (double)(r->t1 - r->t0) * 1000.0 / (double)(r->n1 - r->n0);
+    return r->t1 * 1000LL
+        + eczas_hal_round_i64(((double)d + (double)frac_q16 / 65536.0) * slope_ns);
+}
+
 /* GPTimer edges for one PPS pulse. The rise is kept when it is more
  * than slack_us ahead of now_us, otherwise it moves to now_us + slack_us.
  * The fall is the armed rise plus max(width_us, min_width_us). */

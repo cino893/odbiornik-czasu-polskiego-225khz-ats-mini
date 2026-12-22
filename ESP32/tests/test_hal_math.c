@@ -177,6 +177,8 @@ static void test_reg_q16(void)
     CHECK_EQ_INT(eczas_hal_reg_sample_to_us(&r, -16384, 0), 999994);
     CHECK_EQ_INT(eczas_hal_reg_sample_to_us(&r, -1, 0), 1000000);
     CHECK_EQ_INT(eczas_hal_reg_sample_to_us(&r, Q16(-3) + 16384, 0), 999931);
+    /* +0.25 sample at 25 us is 6250 ns, which the microsecond path rounds. */
+    CHECK_EQ_INT(eczas_hal_reg_sample_to_ns(&r, Q16(100) + 16384, 0), 1002506250LL);
 }
 
 static void test_reg_bias(void)
