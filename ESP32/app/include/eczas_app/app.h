@@ -49,8 +49,10 @@ typedef struct eczas_app {
     int fix;
     int precise; /* 0 after a step, until the slow loop is the only correction */
     int64_t unc_ns;
-    int64_t resid_ns[16];
+    int64_t resid_ns[64];
     int resid_n;
+    int mad_run;
+    int mad_sign;
     int have_last;
     int64_t last_posix_us;
     int64_t fix_drop_local;

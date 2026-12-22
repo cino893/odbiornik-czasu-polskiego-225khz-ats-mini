@@ -22,7 +22,8 @@ int main(void)
     int64_t err = 0;
 
     eczas_tk_init(&tk);
-    for (i = 0; i < 40; i++) {
+    /* 10 min at 3 s is the shortest window the slow loop now waits for. */
+    for (i = 0; i < 220; i++) {
         int64_t local = (int64_t)i * step;
         eczas_tk_add_point_ns(&tk, local, posix0 + local);
         now = local;

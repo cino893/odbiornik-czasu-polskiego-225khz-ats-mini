@@ -468,6 +468,9 @@ static void lock_points(eczas_app_t *app, const eczas_app_cand_t *a,
     int stepped;
 
     eczas_tk_clear_points(&app->tk);
+    app->resid_n = 0;
+    app->mad_run = 0;
+    app->mad_sign = 0;
     push_fit(app, a->fit_local_ns, a->posix_us);
     push_fit(app, b->fit_local_ns, b->posix_us);
     stepped = eczas_tk_apply(&app->tk, now, 1, NULL);
@@ -644,44 +647,75 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
         cur.fit_local_ns = fit_ns;
         cur.unix_sec = unix_sec;
 
-        if (accept && app->resid_n >= 8 && !app->leap_insert && !app->leap_delete) {
-            int64_t sorted[16];
-            int64_t dev[16];
-            int n = app->resid_n;
-            int a, b;
-            int64_t med, mad, err_ns, gate;
-            int64_t pred_ns = eczas_tk_model_posix_ns(&app->tk, fit_ns);
+        {
+            int mad_reject = 0;
+            int64_t err_ns = 0;
 
-            err_ns = posix_us * 1000LL - pred_ns;
-            for (a = 0; a < n; a++)
-                sorted[a] = app->resid_ns[a];
-            for (a = 1; a < n; a++) {
-                int64_t v = sorted[a];
-                b = a;
-                while (b > 0 && sorted[b - 1] > v) {
-                    sorted[b] = sorted[b - 1];
-                    b--;
+            if (accept && app->resid_n >= 8 && !app->leap_insert && !app->leap_delete) {
+                int64_t sorted[64];
+                int64_t dev[64];
+                int n = app->resid_n;
+                int a, b;
+                int64_t med, mad, gate;
+                int64_t pred_ns = eczas_tk_model_posix_ns(&app->tk, fit_ns);
+
+                err_ns = posix_us * 1000LL - pred_ns;
+                for (a = 0; a < n; a++)
+                    sorted[a] = app->resid_ns[a];
+                for (a = 1; a < n; a++) {
+                    int64_t v = sorted[a];
+                    b = a;
+                    while (b > 0 && sorted[b - 1] > v) {
+                        sorted[b] = sorted[b - 1];
+                        b--;
+                    }
+                    sorted[b] = v;
                 }
-                sorted[b] = v;
-            }
-            med = sorted[n / 2];
-            for (a = 0; a < n; a++) {
-                int64_t d = app->resid_ns[a] - med;
-                dev[a] = d < 0 ? -d : d;
-            }
-            for (a = 1; a < n; a++) {
-                int64_t v = dev[a];
-                b = a;
-                while (b > 0 && dev[b - 1] > v) {
-                    dev[b] = dev[b - 1];
-                    b--;
+                med = sorted[n / 2];
+                for (a = 0; a < n; a++) {
+                    int64_t d = app->resid_ns[a] - med;
+                    dev[a] = d < 0 ? -d : d;
                 }
-                dev[b] = v;
+                for (a = 1; a < n; a++) {
+                    int64_t v = dev[a];
+                    b = a;
+                    while (b > 0 && dev[b - 1] > v) {
+                        dev[b] = dev[b - 1];
+                        b--;
+                    }
+                    dev[b] = v;
+                }
+                mad = dev[n / 2];
+                /* 200 ns is below the frame noise. Keep a floor of 5 us
+                 * so a quiet averaged window does not reject ordinary frames. */
+                if (mad < 5000)
+                    mad = 5000;
+                gate = 5 * mad;
+                if (err_ns - med > gate || med - err_ns > gate) {
+                    accept = 0;
+                    mad_reject = 1;
+                }
             }
-            mad = dev[n / 2];
-            gate = 5 * (mad > 200 ? mad : 200);
-            if (err_ns - med > gate || med - err_ns > gate)
-                accept = 0;
+
+            if (!accept && mad_reject) {
+                int sign = (err_ns >= 0) ? 1 : -1;
+
+                emit_frm(app, raw, frame->bytes, "MAD_SKIP", rs_nerr, frame->D_deg,
+                         coherent, 1, posix_us);
+                if (sign == app->mad_sign)
+                    app->mad_run++;
+                else {
+                    app->mad_sign = sign;
+                    app->mad_run = 1;
+                }
+                /* A shift that stays is not an outlier. Take the new points
+                 * and let the continuous loop follow. Do not step. */
+                if (app->mad_run < 10)
+                    return;
+                accept = 1;
+                app->mad_run = 0;
+                app->mad_sign = 0;
+            }
         }
 
         if (accept) {
@@ -690,11 +724,13 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
             int64_t err_ns = posix_us * 1000LL - pred_ns;
             emit_frm(app, raw, frame->bytes, status, rs_nerr, frame->D_deg,
                      coherent, 1, posix_us);
-            if (app->resid_n < 16)
+            app->mad_run = 0;
+            app->mad_sign = 0;
+            if (app->resid_n < 64)
                 app->resid_ns[app->resid_n++] = err_ns;
             else {
-                memmove(&app->resid_ns[0], &app->resid_ns[1], 15 * sizeof app->resid_ns[0]);
-                app->resid_ns[15] = err_ns;
+                memmove(&app->resid_ns[0], &app->resid_ns[1], 63 * sizeof app->resid_ns[0]);
+                app->resid_ns[63] = err_ns;
             }
             push_fit(app, fit_ns, posix_us);
             stepped = eczas_tk_apply(&app->tk, now, 0, NULL);

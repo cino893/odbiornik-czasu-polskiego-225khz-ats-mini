@@ -201,6 +201,23 @@ static int fit(eczas_tk_t *tk)
     if (slope > hi)
         slope = hi;
 
+    tk->slope_unc = 1.0;
+    if (sw >= 3.0 && sxx >= 1.0e12) {
+        double sse = 0.0;
+        double sigma;
+        for (i = 0; i < tk->n; i++) {
+            double dx, dy, resid;
+            if (tk->pt[i].local_ns < oldest_ok)
+                continue;
+            dx = (double)(tk->pt[i].local_ns - ref_local) - mx;
+            dy = (double)(tk->pt[i].posix_ns - ref_posix) - my;
+            resid = dy - slope * dx;
+            sse += resid * resid;
+        }
+        sigma = sqrt(sse / (sw - 2.0));
+        tk->slope_unc = sigma / sqrt(sxx);
+    }
+
     tk->model_have = 1;
     tk->model_slope = slope;
     tk->model_ref_local = newest;
@@ -275,24 +292,71 @@ int eczas_tk_apply_ns(eczas_tk_t *tk, int64_t now_local, int force_step, int64_t
         tk->out_posix_at_ref = out_now;
         tk->slew = 0;
         tk->slew_full = 0.0;
-        if (tk->updates >= 20 && err < 1000.0 && err > -1000.0)
-            tk->settled = 1;
+        /* Stay in the fast start until the window is long enough for the
+         * slope to be known. Twenty updates and one small error settled
+         * while the model slope was still moving. */
+        {
+            int64_t oldest = tk->pt[0].local_ns;
+            int64_t newest = tk->pt[0].local_ns;
+            int i;
+            for (i = 1; i < tk->n; i++) {
+                if (tk->pt[i].local_ns < oldest)
+                    oldest = tk->pt[i].local_ns;
+                if (tk->pt[i].local_ns > newest)
+                    newest = tk->pt[i].local_ns;
+            }
+            if (newest - oldest >= 600LL * 1000000000LL
+                && tk->slope_unc <= 1.0e-7
+                && err < 1000.0 && err > -1000.0)
+                tk->settled = 1;
+        }
         return 0;
     }
 
-    /* Steady state: phase stays continuous and the correction stays within
-     * 3 ns per second, including any change of slope. */
+    /* Steady state: close the phase error against the model, not against
+     * the previous output slope. The time constant is at least 60 s and
+     * at least four update intervals, and the correction stays within
+     * 3 ns per second. */
     {
-        double old_slope = tk->out_slope;
-        double want = tk->model_slope + err * 1.0e-9;
-        double delta = want - old_slope;
-        const double lim = 3.0e-9;
+        double elapsed_s = (double)(now_local - tk->out_ref_local) / 1.0e9;
+        double tau;
+        double corr;
+        const double lim = 3.0; /* ns per second */
 
-        if (delta > lim)
-            delta = lim;
-        if (delta < -lim)
-            delta = -lim;
-        tk->out_slope = old_slope + delta;
+        if (elapsed_s < 1.0)
+            elapsed_s = 1.0;
+        tau = 4.0 * elapsed_s;
+        if (tau < 60.0)
+            tau = 60.0;
+        corr = err / tau;
+        if (corr > lim)
+            corr = lim;
+        if (corr < -lim)
+            corr = -lim;
+        {
+            /* Stay within 3 ns/s of the model, and do not move the output
+             * slope by more than 3 ns/s from the line already running.
+             * The second limit keeps the existing one-second phase check. */
+            double want = tk->model_slope + corr * 1.0e-9;
+            double lo = tk->model_slope - 3.0e-9;
+            double hi = tk->model_slope + 3.0e-9;
+            double step_lo = tk->out_slope - 3.0e-9;
+            double step_hi = tk->out_slope + 3.0e-9;
+
+            if (step_lo > lo)
+                lo = step_lo;
+            if (step_hi < hi)
+                hi = step_hi;
+            if (lo > hi) {
+                lo = tk->model_slope - 3.0e-9;
+                hi = tk->model_slope + 3.0e-9;
+            }
+            if (want < lo)
+                want = lo;
+            if (want > hi)
+                want = hi;
+            tk->out_slope = want;
+        }
         tk->out_ref_local = now_local;
         tk->out_posix_at_ref = out_now;
         tk->slew = 0;

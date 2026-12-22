@@ -12,8 +12,10 @@
  * Applying the fit steps the output clock only at the first lock and when
  * the error is above 50 ms. Otherwise the output stays continuous. The
  * fast start closes phase error from the interval since the last update.
- * After that the correction is at most 3 ns per second. The regression is
- * the sanity reference; the continuous line is what 1PPS follows.
+ * The slow loop starts only after the fit window is long enough and the
+ * slope uncertainty is small. After that the correction is measured from
+ * the model and stays within 3 ns per second. The regression is the
+ * sanity reference; the continuous line is what 1PPS follows.
  */
 
 #define ECZAS_TK_MAX_POINTS 2400
@@ -44,6 +46,7 @@ typedef struct eczas_tk {
 
     int settled; /* 0 during the fast start, 1 once the slow loop is in charge */
     int updates;
+    double slope_unc; /* 1-sigma slope uncertainty from the fit residuals */
 } eczas_tk_t;
 
 void eczas_tk_init(eczas_tk_t *tk);
