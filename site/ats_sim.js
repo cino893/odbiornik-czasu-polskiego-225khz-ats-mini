@@ -1815,7 +1815,7 @@ export const TEL_FIELDS = Object.freeze([
   'patch_loaded', 'am_patch_loaded', 'ssb_active', 'wifi_paused_adc', 'wifi_state', 'wifi_ip', 'wifi_ssid', 'ntp_active',
   'ntp_requests', 'panel_name', 'wifi_sync_window', 'wifi_sync_rem_s', 'wifi_sync_auto', 'usb_reboot',
   'antcap_read', 'ant_tune_pct', 'ant_res', 'ant_res_cap', 'ant_res_rssi', 'ant_res_snr', 'ant_auto_rssi',
-  'ant_auto_snr', 'ppm',
+  'ant_auto_snr', 'ppm', 'si_ppm',
 ]);
 
 /** Default DHCP hostname + SoftAP SSID of the ATS-Mini V4 (ATS_DEFAULT_HOSTNAME). */
@@ -1865,6 +1865,7 @@ export function createDefaultTelemetry() {
     ant_auto_rssi: 0,
     ant_auto_snr: 0,
     ppm: f32(0),
+    si_ppm: f32(0),
   };
 }
 
@@ -2844,7 +2845,9 @@ function renderCalScreen(ctx, ui, tel) {
   fillRect(ctx, 4, 26, 312, 18, COL.CARD);
   drawRectFrame(ctx, 4, 26, 312, 18, COL.BORDER);
   const loc = calFormatLocator(ui.cal_lat_deg, ui.cal_lon_deg) || '------';
-  const summary = snprintf(48, 'LOC %s  A %d  P %d%s', loc, ui.cal_analog_us, ui.cal_prop_us, ui.cal_prop_auto ? ' AUTO' : '');
+  const summary = tel.f_if_hz > 100
+    ? snprintf(48, 'LOC %s  A %d  P %d%s  SI %+.1f', loc, ui.cal_analog_us, ui.cal_prop_us, ui.cal_prop_auto ? ' AUTO' : '', f32(tel.si_ppm))
+    : snprintf(48, 'LOC %s  A %d  P %d%s', loc, ui.cal_analog_us, ui.cal_prop_us, ui.cal_prop_auto ? ' AUTO' : '');
   drawText(ctx, 10, 30, summary, 1, COL.TEXT);
 
   if (ui.cal_editing) {

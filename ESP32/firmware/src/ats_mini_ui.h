@@ -286,7 +286,8 @@ typedef struct {
     uint8_t ant_res_snr;
     uint8_t ant_auto_rssi;   /* averaged RSSI/SNR measured with ANTCAP = AUTO */
     uint8_t ant_auto_snr;
-    float ppm;               /* eczas_app_ppm(): autocalibrated local-clock error */
+    float ppm;               /* eczas_app_ppm(): autocalibrated ESP32 sample-clock error */
+    float si_ppm;            /* SI4732 LO error from IF, after removing ESP32 sample-clock scale */
 } ats_ui_telemetry_t;
 
 typedef enum {

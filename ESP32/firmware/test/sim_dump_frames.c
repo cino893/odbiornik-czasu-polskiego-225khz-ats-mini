@@ -166,6 +166,7 @@ static int set_tel(ats_ui_telemetry_t *tel, const char *key, const char *val)
     SET_NUM(*tel, ant_auto_rssi)
     SET_NUM(*tel, ant_auto_snr)
     if (strcmp(key, "ppm") == 0) { tel->ppm = strtof(val, NULL); return 0; }
+    if (strcmp(key, "si_ppm") == 0) { tel->si_ppm = strtof(val, NULL); return 0; }
     return -1;
 }
 

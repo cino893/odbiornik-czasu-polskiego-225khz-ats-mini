@@ -115,6 +115,22 @@ double eczas_cal_distance_m(double lat1_deg, double lon1_deg,
     return ECZAS_CAL_EARTH_M * c;
 }
 
+double eczas_cal_si_ppm(double f_if_meas_hz, double f_if_nom_hz,
+                        double esp_ppm, double lo_hz)
+{
+    double f_corr;
+
+    if (!(f_if_meas_hz > 100.0) || !(f_if_nom_hz > 100.0) || !(lo_hz > 1000.0))
+        return 0.0;
+    if (!isfinite(f_if_meas_hz) || !isfinite(f_if_nom_hz) ||
+        !isfinite(esp_ppm) || !isfinite(lo_hz))
+        return 0.0;
+    /* Fast ESP32 sample clock makes the demodulator read a low IF. */
+    f_corr = f_if_meas_hz * (1.0 + esp_ppm * 1.0e-6);
+    /* USB: a fast SI LO lowers the beat frequency. */
+    return -(f_corr - f_if_nom_hz) / lo_hz * 1.0e6;
+}
+
 int64_t eczas_cal_prop_delay_us(double lat_deg, double lon_deg)
 {
     double dist;

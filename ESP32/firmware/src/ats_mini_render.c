@@ -1167,14 +1167,19 @@ static void render_cal_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const 
     char val[16];
     int i;
 
-    (void)tel;
     fill_rect(ctx, 4, 26, 312, 18, COL_CARD);
     draw_rect_frame(ctx, 4, 26, 312, 18, COL_BORDER);
     if (eczas_cal_format_locator(ui->cal_lat_deg, ui->cal_lon_deg, loc, sizeof loc) != 0) {
         snprintf(loc, sizeof loc, "------");
     }
-    snprintf(summary, sizeof summary, "LOC %s  A %ld  P %ld%s", loc,
-             (long)ui->cal_analog_us, (long)ui->cal_prop_us, ui->cal_prop_auto ? " AUTO" : "");
+    if (tel->f_if_hz > 100.0f) {
+        snprintf(summary, sizeof summary, "LOC %s  A %ld  P %ld%s  SI %+.1f", loc,
+                 (long)ui->cal_analog_us, (long)ui->cal_prop_us,
+                 ui->cal_prop_auto ? " AUTO" : "", (double)tel->si_ppm);
+    } else {
+        snprintf(summary, sizeof summary, "LOC %s  A %ld  P %ld%s", loc,
+                 (long)ui->cal_analog_us, (long)ui->cal_prop_us, ui->cal_prop_auto ? " AUTO" : "");
+    }
     draw_text(ctx, 10, 30, summary, 1, COL_TEXT);
 
     if (ui->cal_editing) {

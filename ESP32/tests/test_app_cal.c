@@ -16,6 +16,14 @@ int main(void)
     int64_t delay = 0;
     int i;
 
+    CHECK_NEAR(eczas_cal_si_ppm(988.70, 988.70, 0.0, 224000.0), 0.0, 1e-9);
+    CHECK_NEAR(eczas_cal_si_ppm(993.70, 988.70, 0.0, 224000.0), -5.0 / 224000.0 * 1.0e6, 1e-6);
+    CHECK_NEAR(eczas_cal_si_ppm(983.70, 988.70, 0.0, 224000.0), 5.0 / 224000.0 * 1.0e6, 1e-6);
+    /* +40 ppm sample clock reads 988.70 * (1 - 40e-6) if the IF itself is nominal. */
+    CHECK_NEAR(eczas_cal_si_ppm(988.70 / (1.0 + 40.0e-6), 988.70, 40.0, 224000.0), 0.0, 1e-6);
+    CHECK_NEAR(eczas_cal_si_ppm(0.0, 988.70, 0.0, 224000.0), 0.0, 1e-12);
+    CHECK_NEAR(eczas_cal_si_ppm(988.70, 988.70, 0.0, 0.0), 0.0, 1e-12);
+
     CHECK(eczas_cal_parse_locator("JO92", &lat, &lon) == 0);
     CHECK_NEAR(lat, 52.5, 1e-9);
     CHECK_NEAR(lon, 19.0, 1e-9);

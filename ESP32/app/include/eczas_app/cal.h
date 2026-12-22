@@ -51,6 +51,16 @@ double eczas_cal_distance_m(double lat1_deg, double lon1_deg,
  */
 int64_t eczas_cal_prop_delay_us(double lat_deg, double lon_deg);
 
+/* SI4732 LO error in ppm from the measured IF.
+ * f_if_meas_hz is in ESP32 sample-clock hertz. esp_ppm is the local
+ * sample-clock error (positive = fast), which scales that reading.
+ * lo_hz is the SI4732 tune frequency (ATS-Mini PCSK-225: 224000).
+ * Positive result = SI reference fast = LO high = USB IF low.
+ * Returns 0 if the IF or LO is not usable.
+ */
+double eczas_cal_si_ppm(double f_if_meas_hz, double f_if_nom_hz,
+                        double esp_ppm, double lo_hz);
+
 /* Format NMEA DDMM.MMMM / DDDMM.MMMM (no hemisphere). */
 int eczas_cal_nmea_lat(double lat_deg, char *dst, size_t cap, char *hem);
 int eczas_cal_nmea_lon(double lon_deg, char *dst, size_t cap, char *hem);

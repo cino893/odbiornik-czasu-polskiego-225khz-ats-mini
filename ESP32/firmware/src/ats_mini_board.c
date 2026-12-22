@@ -85,6 +85,7 @@ static ats_board_ctrl_req_t s_ctrl_req;
 static ats_site_cal_t s_site;
 static bool s_site_apply_pending;
 static float s_ppm;
+static float s_si_ppm;
 static bool s_site_dirty;
 
 typedef enum {
@@ -550,6 +551,19 @@ void ats_mini_update_ppm(float ppm)
     }
     s_ppm = ppm;
     s_tel.ppm = ppm;
+    xSemaphoreGive(s_lock);
+}
+
+void ats_mini_update_si_ppm(float si_ppm)
+{
+    if (!s_lock) {
+        return;
+    }
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) != pdTRUE) {
+        return;
+    }
+    s_si_ppm = si_ppm;
+    s_tel.si_ppm = si_ppm;
     xSemaphoreGive(s_lock);
 }
 
@@ -1061,7 +1075,7 @@ static void handle_ppm_cmd_locked(void)
 {
     char msg[48];
 
-    snprintf(msg, sizeof(msg), "PPM ppm=%+.3f\n", (double)s_ppm);
+    snprintf(msg, sizeof(msg), "PPM ppm=%+.3f si=%+.3f\n", (double)s_ppm, (double)s_si_ppm);
     (void)eczas_hal_diag_write_line(msg);
 }
 

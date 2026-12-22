@@ -1096,7 +1096,7 @@ const PL_SCENARIOS = [
   sc('cal_lat_edit_comma', { ops: [LONG, ...rots(14), SHORT, rot(1), SHORT, rot(1), rot(1), rot(1), rot(1)] }),
   sc('cal_edit_long_cancel', { ops: [LONG, ...rots(14), SHORT, SHORT, rot(1), LONG] }),
   sc('cal_auto_toggle', { ops: [LONG, ...rots(14), SHORT, ...rots(5), SHORT] }),
-  sc('cal_ppm_header', { tel: { ppm: 1.25 }, ops: [LONG, ...rots(14), SHORT] }),
+  sc('cal_ppm_header', { tel: { ppm: 1.25, f_if_hz: 988.7, si_ppm: -4.5 }, ops: [LONG, ...rots(14), SHORT] }),
   sc('cal_scrolled_back', { ops: [LONG, ...rots(14), SHORT, ...rots(10)] }),
   sc('cal_long_to_menu', { ops: [LONG, ...rots(14), SHORT, LONG] }),
 ];
@@ -1130,7 +1130,7 @@ function buildScript(scenarios) {
 function runJs(s) {
   const ui = createSimState();
   Object.assign(ui, s.ui);
-  const tel = { ...s.tel, cnr_db: Math.fround(s.tel.cnr_db), f_if_hz: Math.fround(s.tel.f_if_hz), ppm: Math.fround(s.tel.ppm ?? 0) };
+  const tel = { ...s.tel, cnr_db: Math.fround(s.tel.cnr_db), f_if_hz: Math.fround(s.tel.f_if_hz), ppm: Math.fround(s.tel.ppm ?? 0), si_ppm: Math.fround(s.tel.si_ppm ?? 0) };
   let acts = 0;
   for (const [op, arg] of s.ops) {
     if (op === 'rotate') acts |= uiRotate(ui, arg);

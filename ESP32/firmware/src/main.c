@@ -13,6 +13,7 @@
 #include "eczas/config.h"
 #include "eczas/demod.h"
 #include "eczas_app/app.h"
+#include "eczas_app/cal.h"
 
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
@@ -365,6 +366,8 @@ static void sync_wifi_time_snapshot(int force)
         ats_mini_update_time(upd.posix_us, upd.has_fix != 0,
                              upd.frm_recent != 0, upd.cnr_db, upd.f_if_hz);
         ats_mini_update_ppm((float)eczas_app_ppm(&g_app));
+        ats_mini_update_si_ppm((float)eczas_cal_si_ppm(
+            (double)g_app.f_if_hz, 988.70, eczas_app_ppm(&g_app), 224000.0));
         ats_mini_sync_system_state((ats_wifi_state_t)wui.state,
                                    wui.ip,
                                    wui.ssid,
