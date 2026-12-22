@@ -1,7 +1,0 @@
----
-description: Jednorazowe przekazanie zadania - zegar nawigacyjny ATS-Mini (usuń po przeczytaniu)
-alwaysApply: true
----
-
-Zanim zaczniesz dalszą pracę nad czasem, PPM, `t0`, 1PPS albo kalibracją, przeczytaj w całości
-`doc/cursor-handoff/NAV_CLOCK.md` i wykonaj punkt "Po przeczytaniu" z tego pliku.
