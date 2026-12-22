@@ -58,12 +58,25 @@ void eczas_app_config_init(eczas_app_config_t *cfg)
     snprintf(cfg->lon, sizeof cfg->lon, "%s", ECZAS_APP_LON);
 }
 
+static int64_t prop_ns_of(const eczas_app_t *app)
+{
+    if (app->cfg.prop_delay_ns > 0)
+        return app->cfg.prop_delay_ns;
+    return app->cfg.prop_delay_us * 1000LL;
+}
+
 static void recompute_d(eczas_app_t *app)
 {
-    app->d_total_us = app->cfg.digital_delay_us
+    int64_t ns = (app->cfg.digital_delay_us
         + app->cfg.analog_delay_us
-        + app->cfg.prop_delay_us
-        - app->cfg.t0_offset_us;
+        - app->cfg.t0_offset_us) * 1000LL
+        + prop_ns_of(app);
+
+    app->d_total_ns = ns;
+    if (ns >= 0)
+        app->d_total_us = (ns + 500LL) / 1000LL;
+    else
+        app->d_total_us = -((-ns + 500LL) / 1000LL);
 }
 
 int eczas_app_init(eczas_app_t *app, const eczas_app_config_t *cfg, const eczas_hal_t *hal)
@@ -80,6 +93,7 @@ int eczas_app_init(eczas_app_t *app, const eczas_app_config_t *cfg, const eczas_
     app->cfg.digital_delay_us = cfg_i64(hal, "digital_delay_us", app->cfg.digital_delay_us);
     app->cfg.analog_delay_us = cfg_i64(hal, "analog_delay_us", app->cfg.analog_delay_us);
     app->cfg.prop_delay_us = cfg_i64(hal, "prop_delay_us", app->cfg.prop_delay_us);
+    app->cfg.prop_delay_ns = cfg_i64(hal, "prop_delay_ns", app->cfg.prop_delay_ns);
     app->cfg.t0_offset_us = cfg_i64(hal, "t0_offset_us", app->cfg.t0_offset_us);
     recompute_d(app);
 
@@ -123,6 +137,57 @@ double eczas_app_ppm(const eczas_app_t *app)
     return app ? eczas_tk_ppm(&app->tk) : 0.0;
 }
 
+double eczas_app_ppm_unc(const eczas_app_t *app)
+{
+    return app ? eczas_tk_ppm_unc(&app->tk) : 0.0;
+}
+
+int64_t eczas_app_phase_ns(const eczas_app_t *app)
+{
+    int64_t local_ns;
+
+    if (!app || !eczas_tk_have(&app->tk) || app->polled_us < 0)
+        return 0;
+    local_ns = app->polled_us * 1000LL;
+    return eczas_tk_applied_posix_ns(&app->tk, local_ns)
+        - eczas_tk_model_posix_ns(&app->tk, local_ns);
+}
+
+int64_t eczas_app_sync_age_s(const eczas_app_t *app)
+{
+    int64_t posix;
+    int64_t age;
+
+    if (!app || !app->have_last || app->polled_us < 0)
+        return -1;
+    posix = eczas_app_posix_us(app, app->polled_us);
+    if (posix <= 0)
+        return -1;
+    age = (posix - app->last_posix_us) / 1000000LL;
+    return age < 0 ? 0 : age;
+}
+
+const char *eczas_app_time_source(const eczas_app_t *app)
+{
+    if (!app || !app->have_last)
+        return "unset";
+    if (app->fix)
+        return "PCSK-225";
+    return "holdover";
+}
+
+int eczas_app_set_prop_ns(eczas_app_t *app, int64_t prop_delay_ns)
+{
+    if (!app)
+        return -1;
+    if (prop_delay_ns < 0 || prop_delay_ns > ECZAS_CAL_DELAY_MAX_US * 1000LL)
+        return -1;
+    app->cfg.prop_delay_ns = prop_delay_ns;
+    app->cfg.prop_delay_us = (prop_delay_ns + 500LL) / 1000LL;
+    recompute_d(app);
+    return 0;
+}
+
 int eczas_app_set_site(eczas_app_t *app, double lat_deg, double lon_deg,
                        int64_t analog_delay_us, int64_t prop_delay_us)
 {
@@ -151,6 +216,7 @@ int eczas_app_set_site(eczas_app_t *app, double lat_deg, double lon_deg,
     app->cfg.lon_hem = lon_hem;
     app->cfg.analog_delay_us = analog_delay_us;
     app->cfg.prop_delay_us = prop_delay_us;
+    app->cfg.prop_delay_ns = prop_delay_us * 1000LL;
     recompute_d(app);
     return 0;
 }
@@ -566,7 +632,7 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
     raw = app->hal.sample_to_local_us(app->hal.ctx, frame->t0_q16);
     corrected = raw - app->d_total_us;
     raw_ns = sample_local_ns(app, frame->t0_q16);
-    corrected_ns = raw_ns - app->d_total_us * 1000LL;
+    corrected_ns = raw_ns - app->d_total_ns;
     now = app->hal.now_us(app->hal.ctx);
     coherent = (frame->detector != ECZAS_DET_DIFFERENTIAL);
     foreign = frame->foreign || frame->bytes[2] == 0x1F;
@@ -614,7 +680,7 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
         app->pending.fit_local_us = fit_local_of(app, app->pending.raw_local_us - app->d_total_us,
                                                  app->pending.unix_sec);
         app->pending.fit_local_ns = fit_local_ns_of(app,
-            app->pending.raw_local_ns - app->d_total_us * 1000LL,
+            app->pending.raw_local_ns - app->d_total_ns,
             app->pending.unix_sec);
         cur.fit_local_us = fit_local_of(app, corrected, unix_sec);
         cur.fit_local_ns = fit_local_ns_of(app, corrected_ns, unix_sec);
@@ -754,7 +820,7 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
             app->reject.fit_local_us = fit_local_of(app,
                 app->reject.raw_local_us - app->d_total_us, app->reject.unix_sec);
             app->reject.fit_local_ns = fit_local_ns_of(app,
-                app->reject.raw_local_ns - app->d_total_us * 1000LL,
+                app->reject.raw_local_ns - app->d_total_ns,
                 app->reject.unix_sec);
             cur.fit_local_us = fit_local_of(app, corrected, unix_sec);
             cur.fit_local_ns = fit_local_ns_of(app, corrected_ns, unix_sec);

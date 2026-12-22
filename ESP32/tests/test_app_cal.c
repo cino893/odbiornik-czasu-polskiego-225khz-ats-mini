@@ -78,6 +78,19 @@ int main(void)
     CHECK(delay > 500 && delay < 900);
     CHECK(eczas_cal_prop_delay_us(ECZAS_CAL_TX_LAT_DEG, ECZAS_CAL_TX_LON_DEG) == 0);
     CHECK(eczas_cal_distance_m(52.0, 21.0, 52.0, 21.0) < 1.0);
+    {
+        double sphere = eczas_cal_distance_m(52.24183, 21.00084,
+                                             ECZAS_CAL_TX_LAT_DEG, ECZAS_CAL_TX_LON_DEG);
+        double ell = eczas_cal_distance_wgs84_m(52.24183, 21.00084,
+                                                ECZAS_CAL_TX_LAT_DEG, ECZAS_CAL_TX_LON_DEG);
+        int64_t ns = eczas_cal_prop_delay_ns(52.24183, 21.00084, ECZAS_CAL_REFRACT, 0);
+        int64_t ns_g = eczas_cal_prop_delay_ns(52.24183, 21.00084, ECZAS_CAL_REFRACT, 2500);
+        /* Ellipsoid and sphere differ by hundreds of metres on this path. */
+        CHECK(fabs(ell - sphere) > 100.0);
+        CHECK(ns > 500000 && ns < 900000);
+        CHECK(ns_g == ns + 2500);
+        CHECK(eczas_cal_prop_delay_ns(52.24183, 21.00084, 0.5, 0) == 0);
+    }
 
     eczas_cal_edit_begin(&ed, ECZAS_CAL_EDIT_LOCATOR, "JO92AA");
     CHECK(ed.cursor == 0);
@@ -144,6 +157,10 @@ int main(void)
         CHECK(app.cfg.analog_delay_us == 100);
         CHECK(app.cfg.prop_delay_us == 700);
         CHECK(app.d_total_us == 100 + 700 - app.cfg.t0_offset_us);
+        CHECK(eczas_app_set_prop_ns(&app, 700400) == 0);
+        CHECK(app.cfg.prop_delay_ns == 700400);
+        CHECK(app.d_total_ns == (100 - app.cfg.t0_offset_us) * 1000LL + 700400);
+        CHECK(eczas_app_set_prop_ns(&app, -1) != 0);
         CHECK(eczas_app_set_site(&app, 91.0, 21.0, 0, 0) != 0);
         CHECK(eczas_app_set_site(&app, 52.0, 21.0, -1, 0) != 0);
         CHECK(eczas_app_set_site(NULL, 52.0, 21.0, 0, 0) != 0);

@@ -145,19 +145,104 @@ double eczas_cal_si_ppm(double f_if_meas_hz, double f_if_nom_hz,
     return -(f_corr - f_if_nom_hz) / lo_hz * 1.0e6;
 }
 
-int64_t eczas_cal_prop_delay_us(double lat_deg, double lon_deg)
+double eczas_cal_distance_wgs84_m(double lat1_deg, double lon1_deg,
+                                  double lat2_deg, double lon2_deg)
+{
+    const double a = ECZAS_CAL_WGS84_A_M;
+    const double f = ECZAS_CAL_WGS84_F;
+    const double b = a * (1.0 - f);
+    double u1, u2, L, lambda, lambda_prev;
+    double sin_sigma, cos_sigma, sigma, sin_alpha, cos2_alpha, cos_2sigma_m;
+    double C;
+    int iter;
+
+    if (lat1_deg < -90.0 || lat1_deg > 90.0 || lat2_deg < -90.0 || lat2_deg > 90.0)
+        return 0.0;
+    if (lon1_deg < -180.0 || lon1_deg > 180.0 || lon2_deg < -180.0 || lon2_deg > 180.0)
+        return 0.0;
+    if (lat1_deg == lat2_deg && lon1_deg == lon2_deg)
+        return 0.0;
+
+    u1 = atan((1.0 - f) * tan(deg2rad(lat1_deg)));
+    u2 = atan((1.0 - f) * tan(deg2rad(lat2_deg)));
+    L = deg2rad(lon2_deg - lon1_deg);
+    lambda = L;
+    sin_sigma = 0.0;
+    cos_sigma = 0.0;
+    sigma = 0.0;
+    cos2_alpha = 0.0;
+    cos_2sigma_m = 0.0;
+
+    for (iter = 0; iter < 50; iter++) {
+        double sin_lambda = sin(lambda);
+        double cos_lambda = cos(lambda);
+        double sin_u1 = sin(u1), cos_u1 = cos(u1);
+        double sin_u2 = sin(u2), cos_u2 = cos(u2);
+        double t1 = cos_u2 * sin_lambda;
+        double t2 = cos_u1 * sin_u2 - sin_u1 * cos_u2 * cos_lambda;
+
+        sin_sigma = sqrt(t1 * t1 + t2 * t2);
+        if (sin_sigma == 0.0)
+            return 0.0;
+        cos_sigma = sin_u1 * sin_u2 + cos_u1 * cos_u2 * cos_lambda;
+        sigma = atan2(sin_sigma, cos_sigma);
+        sin_alpha = cos_u1 * cos_u2 * sin_lambda / sin_sigma;
+        cos2_alpha = 1.0 - sin_alpha * sin_alpha;
+        if (cos2_alpha == 0.0)
+            cos_2sigma_m = 0.0;
+        else
+            cos_2sigma_m = cos_sigma - 2.0 * sin_u1 * sin_u2 / cos2_alpha;
+        C = f / 16.0 * cos2_alpha * (4.0 + f * (4.0 - 3.0 * cos2_alpha));
+        lambda_prev = lambda;
+        lambda = L + (1.0 - C) * f * sin_alpha
+            * (sigma + C * sin_sigma
+               * (cos_2sigma_m + C * cos_sigma
+                  * (-1.0 + 2.0 * cos_2sigma_m * cos_2sigma_m)));
+        if (fabs(lambda - lambda_prev) < 1.0e-12)
+            break;
+    }
+
+    {
+        double u2s = cos2_alpha * (a * a - b * b) / (b * b);
+        double A = 1.0 + u2s / 16384.0
+            * (4096.0 + u2s * (-768.0 + u2s * (320.0 - 175.0 * u2s)));
+        double B = u2s / 1024.0
+            * (256.0 + u2s * (-128.0 + u2s * (74.0 - 47.0 * u2s)));
+        double d_sigma = B * sin_sigma
+            * (cos_2sigma_m + B / 4.0
+               * (cos_sigma * (-1.0 + 2.0 * cos_2sigma_m * cos_2sigma_m)
+                  - B / 6.0 * cos_2sigma_m
+                  * (-3.0 + 4.0 * sin_sigma * sin_sigma)
+                  * (-3.0 + 4.0 * cos_2sigma_m * cos_2sigma_m)));
+        return b * A * (sigma - d_sigma);
+    }
+}
+
+int64_t eczas_cal_prop_delay_ns(double lat_deg, double lon_deg,
+                                double refract, int64_t ground_ns)
 {
     double dist;
-    double us;
+    double ns;
 
     if (lat_deg < -90.0 || lat_deg > 90.0 || lon_deg < -180.0 || lon_deg > 180.0)
         return 0;
-    dist = eczas_cal_distance_m(lat_deg, lon_deg,
-                                ECZAS_CAL_TX_LAT_DEG, ECZAS_CAL_TX_LON_DEG);
-    us = dist / ECZAS_CAL_C_M_PER_S * 1.0e6;
-    if (us < 0.0)
-        us = 0.0;
-    return (int64_t)llround(us);
+    if (!isfinite(refract) || refract < 1.0 || refract > 1.1)
+        return 0;
+    dist = eczas_cal_distance_wgs84_m(lat_deg, lon_deg,
+                                      ECZAS_CAL_TX_LAT_DEG, ECZAS_CAL_TX_LON_DEG);
+    ns = dist / ECZAS_CAL_C_M_PER_S * refract * 1.0e9 + (double)ground_ns;
+    if (ns < 0.0)
+        ns = 0.0;
+    return (int64_t)llround(ns);
+}
+
+int64_t eczas_cal_prop_delay_us(double lat_deg, double lon_deg)
+{
+    int64_t ns = eczas_cal_prop_delay_ns(lat_deg, lon_deg, ECZAS_CAL_REFRACT, 0);
+
+    if (ns <= 0)
+        return 0;
+    return (ns + 500) / 1000;
 }
 
 static int format_nmea(double deg, int width, char *dst, size_t cap, char *hem,

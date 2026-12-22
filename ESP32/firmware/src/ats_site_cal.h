@@ -14,7 +14,9 @@ extern "C" {
  * pack/unpack, CLI argument parsers, and apply-auto helpers. */
 
 #define ATS_SITE_MAGIC       0x53495445u /* "SITE" */
-#define ATS_SITE_VERSION     1u
+#define ATS_SITE_VERSION     2u
+#define ATS_SITE_VERSION_V1  1u
+#define ATS_SITE_BLOB_V1_SIZE 40u
 #define ATS_SITE_NVS_NS      "ats_site"
 #define ATS_SITE_NVS_KEY     "cal"
 #define ATS_SITE_DEFAULT_LAT 52.24183
@@ -25,6 +27,9 @@ typedef struct {
     double lon_deg;
     int32_t analog_delay_us;
     int32_t prop_delay_us;
+    int64_t prop_delay_ns;
+    int32_t ground_ns;
+    int32_t ground_unc_ns; /* <0 means the ground delay was not measured */
     bool prop_auto;
 } ats_site_cal_t;
 
@@ -38,6 +43,8 @@ typedef struct {
     int32_t prop_delay_us;
     uint8_t prop_auto;
     uint8_t reserved2[3];
+    int32_t ground_ns;
+    int32_t ground_unc_ns;
     uint32_t crc32;
 } ats_site_blob_t;
 

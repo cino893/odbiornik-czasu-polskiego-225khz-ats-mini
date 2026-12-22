@@ -47,6 +47,7 @@ typedef struct eczas_tk {
     int settled; /* 0 during the fast start, 1 once the slow loop is in charge */
     int updates;
     double slope_unc; /* 1-sigma slope uncertainty from the fit residuals */
+    double ppm_unc; /* 1-sigma slope uncertainty in ppm from the fit residuals */
 } eczas_tk_t;
 
 void eczas_tk_init(eczas_tk_t *tk);
@@ -67,6 +68,12 @@ int eczas_tk_have(const eczas_tk_t *tk);
  * 0 if the fit is not ready. Clamped with the model slope (±200 ppm).
  */
 double eczas_tk_ppm(const eczas_tk_t *tk);
+
+/* 1-sigma uncertainty of eczas_tk_ppm, from the fit residuals.
+ * 0 if the fit is not ready or the span is too short. This is a
+ * statistical estimate of the frame fit, not a hardware measurement.
+ */
+double eczas_tk_ppm_unc(const eczas_tk_t *tk);
 
 /* POSIX microseconds advanced per local microsecond (model slope, or 1). */
 double eczas_tk_slope(const eczas_tk_t *tk);

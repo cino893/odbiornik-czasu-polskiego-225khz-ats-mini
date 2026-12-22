@@ -21,6 +21,7 @@ typedef struct eczas_app_config {
     int64_t digital_delay_us; /* extra, on top of the demodulator's t0 */
     int64_t analog_delay_us;
     int64_t prop_delay_us;
+    int64_t prop_delay_ns;    /* exact auto delay; 0 means use prop_delay_us */
     int64_t t0_offset_us;     /* subtracted as part of D_total (plan §4.5) */
     char lat[16];
     char lat_hem;
@@ -42,6 +43,7 @@ typedef struct eczas_app {
     eczas_hal_t hal;
     eczas_app_config_t cfg;
     int64_t d_total_us;
+    int64_t d_total_ns;
     eczas_tk_t tk;
 
     int64_t polled_us;
@@ -123,6 +125,25 @@ int64_t eczas_app_emit_unix(const eczas_app_t *app);
 
 /* Autocalibrated local-clock error in ppm (positive = fast). 0 if unset. */
 double eczas_app_ppm(const eczas_app_t *app);
+
+/* 1-sigma fit uncertainty of eczas_app_ppm. 0 if the fit is not ready.
+ * Not a hardware measurement. */
+double eczas_app_ppm_unc(const eczas_app_t *app);
+
+/* Applied clock minus the regression model, in nanoseconds, at the last poll.
+ * 0 if either line is missing. */
+int64_t eczas_app_phase_ns(const eczas_app_t *app);
+
+/* Seconds since the last accepted frame. -1 if no frame has been accepted. */
+int64_t eczas_app_sync_age_s(const eczas_app_t *app);
+
+/* "PCSK-225" while locked, "holdover" after a lock is lost, else "unset". */
+const char *eczas_app_time_source(const eczas_app_t *app);
+
+/* Replace the propagation delay with an exact nanosecond value.
+ * Also updates the rounded microsecond field used by the display.
+ */
+int eczas_app_set_prop_ns(eczas_app_t *app, int64_t prop_delay_ns);
 
 /* Reported phase uncertainty in nanoseconds. Grows in holdover and at night.
  * Not a hardware measurement. */

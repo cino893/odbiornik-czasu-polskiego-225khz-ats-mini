@@ -7,6 +7,7 @@
 #include "usb_device.h"
 
 #include "driver/gpio.h"
+#include "driver/temperature_sensor.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_attr.h"
 #include "esp_log.h"
@@ -17,6 +18,7 @@
 #include "nvs_flash.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -86,6 +88,13 @@ static ats_site_cal_t s_site;
 static bool s_site_apply_pending;
 static float s_ppm;
 static float s_si_ppm;
+static float s_ppm_unc;
+static int64_t s_phase_ns;
+static int64_t s_sync_age_s;
+static char s_time_src[12];
+static bool s_log_csv;
+static temperature_sensor_handle_t s_temp;
+static bool s_temp_ready;
 static bool s_site_dirty;
 
 typedef enum {
@@ -130,11 +139,16 @@ static void prefs_mark_dirty_locked(void)
 
 static void site_from_ui_locked(void)
 {
+    int32_t ground_ns = s_site.ground_ns;
+    int32_t ground_unc_ns = s_site.ground_unc_ns;
+
     s_site.lat_deg = s_ui.cal_lat_deg;
     s_site.lon_deg = s_ui.cal_lon_deg;
     s_site.analog_delay_us = s_ui.cal_analog_us;
     s_site.prop_delay_us = s_ui.cal_prop_us;
     s_site.prop_auto = s_ui.cal_prop_auto;
+    s_site.ground_ns = ground_ns;
+    s_site.ground_unc_ns = ground_unc_ns;
     ats_site_apply_auto(&s_site);
     ats_ui_cal_from_site(&s_ui, s_site.lat_deg, s_site.lon_deg,
                          s_site.analog_delay_us, s_site.prop_delay_us, s_site.prop_auto);
@@ -158,7 +172,7 @@ static bool site_load_from_nvs(void)
         return false;
     }
     ok = (nvs_get_blob(h, SITE_NVS_KEY, NULL, &len) == ESP_OK) &&
-         (len == sizeof(blob)) &&
+         (len == sizeof(blob) || len == ATS_SITE_BLOB_V1_SIZE) &&
          (nvs_get_blob(h, SITE_NVS_KEY, &blob, &len) == ESP_OK) &&
          ats_site_unpack(&blob, len, &s_site);
     nvs_close(h);
@@ -543,6 +557,12 @@ bool ats_mini_poll_ctrl_req(ats_board_ctrl_req_t *out)
 
 void ats_mini_update_ppm(float ppm)
 {
+    ats_mini_update_clock(ppm, 0.0f, 0, -1, "unset");
+}
+
+void ats_mini_update_clock(float ppm, float ppm_unc, int64_t phase_ns,
+                           int64_t sync_age_s, const char *time_src)
+{
     if (!s_lock) {
         return;
     }
@@ -550,7 +570,12 @@ void ats_mini_update_ppm(float ppm)
         return;
     }
     s_ppm = ppm;
+    s_ppm_unc = ppm_unc;
+    s_phase_ns = phase_ns;
+    s_sync_age_s = sync_age_s;
     s_tel.ppm = ppm;
+    snprintf(s_time_src, sizeof s_time_src, "%s",
+             (time_src && time_src[0]) ? time_src : "unset");
     xSemaphoreGive(s_lock);
 }
 
@@ -595,11 +620,13 @@ void ats_mini_update_si_from_if(float f_if_hz, float esp_ppm)
 }
 
 bool ats_mini_poll_site_apply(double *lat_deg, double *lon_deg,
-                              int32_t *analog_delay_us, int32_t *prop_delay_us)
+                              int32_t *analog_delay_us, int32_t *prop_delay_us,
+                              int64_t *prop_delay_ns)
 {
     bool pending;
 
-    if (!lat_deg || !lon_deg || !analog_delay_us || !prop_delay_us || !s_lock) {
+    if (!lat_deg || !lon_deg || !analog_delay_us || !prop_delay_us ||
+        !prop_delay_ns || !s_lock) {
         return false;
     }
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) != pdTRUE) {
@@ -611,6 +638,7 @@ bool ats_mini_poll_site_apply(double *lat_deg, double *lon_deg,
         *lon_deg = s_site.lon_deg;
         *analog_delay_us = s_site.analog_delay_us;
         *prop_delay_us = s_site.prop_delay_us;
+        *prop_delay_ns = s_site.prop_delay_ns;
         s_site_apply_pending = false;
     }
     xSemaphoreGive(s_lock);
@@ -755,6 +783,16 @@ void ats_mini_emit_telemetry(void)
         line[n] = '\n';
         line[n + 1u] = '\0';
         (void)eczas_hal_diag_write_line(line);
+    }
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        bool log_csv = s_log_csv;
+        xSemaphoreGive(s_lock);
+        if (log_csv) {
+            if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+                emit_csv_locked();
+                xSemaphoreGive(s_lock);
+            }
+        }
     }
 }
 
@@ -1070,14 +1108,15 @@ static void handle_lon_cmd_locked(const char *arg)
 
 static void handle_delay_cmd_locked(const char *arg)
 {
-    char msg[80];
+    char msg[112];
     int32_t analog = 0, prop = 0;
     int have_prop = 0;
 
     arg = skip_ws(arg);
     if (*arg == '\0' || *arg == '\r' || *arg == '\n') {
-        snprintf(msg, sizeof(msg), "DELAY analog=%ld prop=%ld auto=%d\n",
-                 (long)s_ui.cal_analog_us, (long)s_ui.cal_prop_us, s_ui.cal_prop_auto ? 1 : 0);
+        snprintf(msg, sizeof(msg), "DELAY analog=%ld prop=%ld prop_ns=%lld auto=%d\n",
+                 (long)s_ui.cal_analog_us, (long)s_ui.cal_prop_us,
+                 (long long)s_site.prop_delay_ns, s_ui.cal_prop_auto ? 1 : 0);
         (void)eczas_hal_diag_write_line(msg);
         return;
     }
@@ -1098,11 +1137,120 @@ static void handle_delay_cmd_locked(const char *arg)
     (void)eczas_hal_diag_write_line(msg);
 }
 
+static float chip_temp_c(void)
+{
+    float temp_c = 0.0f;
+
+    if (!s_temp_ready) {
+        temperature_sensor_config_t cfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
+        if (temperature_sensor_install(&cfg, &s_temp) != ESP_OK) {
+            return NAN;
+        }
+        if (temperature_sensor_enable(s_temp) != ESP_OK) {
+            return NAN;
+        }
+        s_temp_ready = true;
+    }
+    if (temperature_sensor_get_celsius(s_temp, &temp_c) != ESP_OK) {
+        return NAN;
+    }
+    return temp_c;
+}
+
 static void handle_ppm_cmd_locked(void)
 {
-    char msg[48];
+    char msg[160];
 
-    snprintf(msg, sizeof(msg), "PPM ppm=%+.3f si=%+.3f\n", (double)s_ppm, (double)s_si_ppm);
+    snprintf(msg, sizeof(msg),
+             "PPM ppm=%+.3f +/-%.3f si=%+.3f si_unc=unmeasured phase_ns=%lld src=%s age_s=%lld\n",
+             (double)s_ppm, (double)s_ppm_unc, (double)s_si_ppm,
+             (long long)s_phase_ns,
+             s_time_src[0] ? s_time_src : "unset",
+             (long long)s_sync_age_s);
+    (void)eczas_hal_diag_write_line(msg);
+}
+
+static void emit_csv_locked(void)
+{
+    char msg[160];
+    float temp_c = chip_temp_c();
+    const char *loop = s_tel.fix_ok ? "fix" : (s_tel.frame_sync ? "sync" : "search");
+
+    if (temp_c == temp_c) {
+        snprintf(msg, sizeof(msg),
+                 "CSV,phase_ns=%lld,ppm=%+.3f,si=%+.3f,temp_c=%.1f,cnr_db=%+.1f,loop=%s\n",
+                 (long long)s_phase_ns, (double)s_ppm, (double)s_si_ppm,
+                 (double)temp_c, (double)s_tel.cnr_db, loop);
+    } else {
+        snprintf(msg, sizeof(msg),
+                 "CSV,phase_ns=%lld,ppm=%+.3f,si=%+.3f,temp_c=nan,cnr_db=%+.1f,loop=%s\n",
+                 (long long)s_phase_ns, (double)s_ppm, (double)s_si_ppm,
+                 (double)s_tel.cnr_db, loop);
+    }
+    (void)eczas_hal_diag_write_line(msg);
+}
+
+static void handle_log_cmd_locked(const char *arg)
+{
+    arg = skip_ws(arg);
+    if (*arg == '\0' || *arg == '\r' || *arg == '\n') {
+        emit_csv_locked();
+        return;
+    }
+    if (ci_prefix(arg, "ON")) {
+        s_log_csv = true;
+        (void)eczas_hal_diag_write_line("LOG ok on\n");
+        return;
+    }
+    if (ci_prefix(arg, "OFF")) {
+        s_log_csv = false;
+        (void)eczas_hal_diag_write_line("LOG ok off\n");
+        return;
+    }
+    (void)eczas_hal_diag_write_line("ERR LOG [ON|OFF]\n");
+}
+
+static void handle_ground_cmd_locked(const char *arg)
+{
+    char msg[96];
+    char *end = NULL;
+    long ns;
+    long unc = -1;
+
+    arg = skip_ws(arg);
+    if (*arg == '\0' || *arg == '\r' || *arg == '\n') {
+        if (s_site.ground_unc_ns < 0) {
+            snprintf(msg, sizeof(msg), "GROUND ns=%ld unc=unmeasured\n",
+                     (long)s_site.ground_ns);
+        } else {
+            snprintf(msg, sizeof(msg), "GROUND ns=%ld unc_ns=%ld\n",
+                     (long)s_site.ground_ns, (long)s_site.ground_unc_ns);
+        }
+        (void)eczas_hal_diag_write_line(msg);
+        return;
+    }
+    ns = strtol(arg, &end, 10);
+    if (end == arg || ns < 0 || ns > (long)ECZAS_CAL_DELAY_MAX_US * 1000L) {
+        (void)eczas_hal_diag_write_line("ERR GROUND <ns> [unc_ns]\n");
+        return;
+    }
+    arg = skip_ws(end);
+    if (*arg != '\0' && *arg != '\r' && *arg != '\n') {
+        unc = strtol(arg, &end, 10);
+        if (end == arg || unc < 0) {
+            (void)eczas_hal_diag_write_line("ERR GROUND <ns> [unc_ns]\n");
+            return;
+        }
+        arg = skip_ws(end);
+        if (*arg != '\0' && *arg != '\r' && *arg != '\n') {
+            (void)eczas_hal_diag_write_line("ERR GROUND <ns> [unc_ns]\n");
+            return;
+        }
+    }
+    s_site.ground_ns = (int32_t)ns;
+    s_site.ground_unc_ns = (int32_t)unc;
+    site_commit_locked();
+    snprintf(msg, sizeof(msg), "GROUND ok ns=%ld\n", (long)s_site.ground_ns);
     (void)eczas_hal_diag_write_line(msg);
 }
 
@@ -1216,6 +1364,14 @@ int ats_mini_handle_cmd(const char *raw_line)
     } else if (ci_prefix(raw_line, "PPM") &&
                (raw_line[3] == '\0' || isspace((unsigned char)raw_line[3]))) {
         handle_ppm_cmd_locked();
+        handled = 1;
+    } else if (ci_prefix(raw_line, "LOG") &&
+               (raw_line[3] == '\0' || isspace((unsigned char)raw_line[3]))) {
+        handle_log_cmd_locked(raw_line + 3);
+        handled = 1;
+    } else if (ci_prefix(raw_line, "GROUND") &&
+               (raw_line[6] == '\0' || isspace((unsigned char)raw_line[6]))) {
+        handle_ground_cmd_locked(raw_line + 6);
         handled = 1;
     } else if (ci_prefix(raw_line, "ANT") &&
                (raw_line[3] == '\0' || isspace((unsigned char)raw_line[3]))) {

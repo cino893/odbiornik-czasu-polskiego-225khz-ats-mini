@@ -27,6 +27,8 @@ int main(void)
     CHECK(s.lon_deg > 21.00 && s.lon_deg < 21.01);
     CHECK(s.analog_delay_us == 0 && s.prop_auto);
     CHECK(s.prop_delay_us == (int32_t)eczas_cal_prop_delay_us(s.lat_deg, s.lon_deg));
+    CHECK(s.prop_delay_ns == eczas_cal_prop_delay_ns(s.lat_deg, s.lon_deg, ECZAS_CAL_REFRACT, 0));
+    CHECK(s.ground_ns == 0 && s.ground_unc_ns < 0);
     CHECK(s.prop_delay_us > 0);
 
     CHECK(ats_site_pack(&s, &blob));
@@ -50,6 +52,16 @@ int main(void)
     CHECK(ats_site_pack(&s, &blob));
     CHECK(ats_site_unpack(&blob, sizeof blob, &s));
     CHECK(s.prop_auto && s.analog_delay_us == 120);
+
+    s.ground_ns = 2500;
+    s.ground_unc_ns = 800;
+    ats_site_apply_auto(&s);
+    CHECK(s.prop_delay_ns == eczas_cal_prop_delay_ns(s.lat_deg, s.lon_deg,
+                                                     ECZAS_CAL_REFRACT, 2500));
+    CHECK(ats_site_pack(&s, &blob));
+    CHECK(blob.version == ATS_SITE_VERSION);
+    CHECK(ats_site_unpack(&blob, sizeof blob, &s));
+    CHECK(s.ground_ns == 2500 && s.ground_unc_ns == 800);
 
     CHECK(ats_site_parse_lat_arg("52,2418", &lat) == 0);
     CHECK(lat > 52.2417 && lat < 52.2419);

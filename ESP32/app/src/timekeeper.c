@@ -202,9 +202,11 @@ static int fit(eczas_tk_t *tk)
         slope = hi;
 
     tk->slope_unc = 1.0;
+    tk->ppm_unc = 0.0;
     if (sw >= 3.0 && sxx >= 1.0e12) {
         double sse = 0.0;
         double sigma;
+        double slope_se;
         for (i = 0; i < tk->n; i++) {
             double dx, dy, resid;
             if (tk->pt[i].local_ns < oldest_ok)
@@ -215,7 +217,10 @@ static int fit(eczas_tk_t *tk)
             sse += resid * resid;
         }
         sigma = sqrt(sse / (sw - 2.0));
-        tk->slope_unc = sigma / sqrt(sxx);
+        slope_se = sigma / sqrt(sxx);
+        tk->slope_unc = slope_se;
+        if (slope > 0.0)
+            tk->ppm_unc = slope_se * 1.0e6 / (slope * slope);
     }
 
     tk->model_have = 1;
@@ -386,6 +391,13 @@ double eczas_tk_ppm(const eczas_tk_t *tk)
     slope = eczas_tk_slope(tk);
     /* Local clock fast => POSIX advances slower per local ns => slope < 1. */
     return (1.0 / slope - 1.0) * 1.0e6;
+}
+
+double eczas_tk_ppm_unc(const eczas_tk_t *tk)
+{
+    if (!tk || !tk->model_have || !(tk->ppm_unc > 0.0) || !isfinite(tk->ppm_unc))
+        return 0.0;
+    return tk->ppm_unc;
 }
 
 int64_t eczas_tk_window_oldest_posix_us(const eczas_tk_t *tk)

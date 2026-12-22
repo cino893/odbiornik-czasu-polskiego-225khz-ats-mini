@@ -364,7 +364,11 @@ static void sync_wifi_time_snapshot(int force)
         wifi_server_get_ui_info(&wui);
         ats_mini_update_time(upd.posix_us, upd.has_fix != 0,
                              upd.frm_recent != 0, upd.cnr_db, upd.f_if_hz);
-        ats_mini_update_ppm((float)eczas_app_ppm(&g_app));
+        ats_mini_update_clock((float)eczas_app_ppm(&g_app),
+                              (float)eczas_app_ppm_unc(&g_app),
+                              eczas_app_phase_ns(&g_app),
+                              eczas_app_sync_age_s(&g_app),
+                              eczas_app_time_source(&g_app));
         ats_mini_update_si_from_if(g_app.f_if_hz, (float)eczas_app_ppm(&g_app));
         ats_mini_sync_system_state((ats_wifi_state_t)wui.state,
                                    wui.ip,
@@ -511,11 +515,14 @@ static void poll_ats_site_apply(void)
 {
     double lat = 0.0, lon = 0.0;
     int32_t analog = 0, prop = 0;
+    int64_t prop_ns = 0;
 
-    if (!ats_mini_poll_site_apply(&lat, &lon, &analog, &prop))
+    if (!ats_mini_poll_site_apply(&lat, &lon, &analog, &prop, &prop_ns))
         return;
     if (eczas_app_set_site(&g_app, lat, lon, analog, prop) != 0)
         ESP_LOGW(TAG, "site calibration rejected");
+    else if (eczas_app_set_prop_ns(&g_app, prop_ns) != 0)
+        ESP_LOGW(TAG, "site propagation delay rejected");
 }
 #endif
 

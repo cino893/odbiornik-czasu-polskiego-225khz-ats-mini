@@ -16,6 +16,10 @@
 #define ECZAS_CAL_TX_LON_DEG  18.261389
 #define ECZAS_CAL_C_M_PER_S   299792458.0
 #define ECZAS_CAL_EARTH_M     6371000.0
+#define ECZAS_CAL_WGS84_A_M   6378137.0
+#define ECZAS_CAL_WGS84_F     (1.0 / 298.257223563)
+/* Default radio refractive index. Uncertainty is about 0.0001, not a measurement. */
+#define ECZAS_CAL_REFRACT     1.000315
 #define ECZAS_CAL_DELAY_MAX_US 200000
 
 typedef enum eczas_cal_edit_kind {
@@ -42,12 +46,25 @@ int eczas_cal_parse_locator(const char *text, double *lat_deg, double *lon_deg);
  */
 int eczas_cal_parse_deg(const char *text, int is_lat, double *deg_out);
 
-/* Great-circle distance in metres (haversine, mean Earth radius). */
+/* Great-circle distance in metres (haversine, mean Earth radius).
+ * Kept for callers that still want the spherical value.
+ */
 double eczas_cal_distance_m(double lat1_deg, double lon1_deg,
                             double lat2_deg, double lon2_deg);
 
-/* One-way propagation delay from the Solec Kujawski transmitter, µs.
- * Rounded to the nearest microsecond. 0 if the position is invalid.
+/* WGS-84 geodesic distance in metres. 0 if a coordinate is invalid. */
+double eczas_cal_distance_wgs84_m(double lat1_deg, double lon1_deg,
+                                  double lat2_deg, double lon2_deg);
+
+/* Propagation delay in nanoseconds: WGS-84 path, refractive index, plus a
+ * separate ground-wave delay. ground_ns is not folded into the distance.
+ * Returns 0 if the position is invalid.
+ */
+int64_t eczas_cal_prop_delay_ns(double lat_deg, double lon_deg,
+                                double refract, int64_t ground_ns);
+
+/* Same delay, rounded to the nearest microsecond. Uses the default
+ * refractive index and zero ground delay.
  */
 int64_t eczas_cal_prop_delay_us(double lat_deg, double lon_deg);
 
