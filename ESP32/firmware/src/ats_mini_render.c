@@ -1163,7 +1163,7 @@ static void cal_row_value(const ats_ui_state_t *ui, ats_cal_item_t item, char *d
 static void render_cal_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
 {
     char loc[8];
-    char summary[48];
+    char summary[384];
     char val[16];
     int i;
 

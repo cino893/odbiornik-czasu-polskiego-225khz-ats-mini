@@ -2846,8 +2846,8 @@ function renderCalScreen(ctx, ui, tel) {
   drawRectFrame(ctx, 4, 26, 312, 18, COL.BORDER);
   const loc = calFormatLocator(ui.cal_lat_deg, ui.cal_lon_deg) || '------';
   const summary = tel.f_if_hz > 100
-    ? snprintf(48, 'LOC %s  A %d  P %d%s  SI %+.1f', loc, ui.cal_analog_us, ui.cal_prop_us, ui.cal_prop_auto ? ' AUTO' : '', f32(tel.si_ppm))
-    : snprintf(48, 'LOC %s  A %d  P %d%s', loc, ui.cal_analog_us, ui.cal_prop_us, ui.cal_prop_auto ? ' AUTO' : '');
+    ? snprintf(384, 'LOC %s  A %d  P %d%s  SI %+.1f', loc, ui.cal_analog_us, ui.cal_prop_us, ui.cal_prop_auto ? ' AUTO' : '', f32(tel.si_ppm))
+    : snprintf(384, 'LOC %s  A %d  P %d%s', loc, ui.cal_analog_us, ui.cal_prop_us, ui.cal_prop_auto ? ' AUTO' : '');
   drawText(ctx, 10, 30, summary, 1, COL.TEXT);
 
   if (ui.cal_editing) {

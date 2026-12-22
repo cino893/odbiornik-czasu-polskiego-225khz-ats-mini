@@ -1508,8 +1508,10 @@ static void test_usb_mode_menu_and_overlay(void)
           314 - ats_font_measure_px("Długi:Menu", 1));
     CHECK(8 + ats_font_measure_px("Głośn: 63 | BFO: -200 Hz", 1) + 6 <=
           314 - ats_font_measure_px("Klik:Ekran | Długi:Menu", 1));
-    /* CAL summary with SI ppm must stay inside the 312 px card and the 48-byte line. */
+    /* CAL summary with SI ppm must stay inside the 312 px card. The line
+     * buffer is larger than this worst in-range string so GCC can prove it. */
     CHECK(10 + ats_font_measure_px("LOC JO92AA  A 200000  P 200000 AUTO  SI -200.0", 1) <= 312);
+    CHECK(strlen("LOC JO92AA  A 200000  P 200000 AUTO  SI -200.0") < 384);
 
     /* MENU: Tryb USB edit shows the amber value pill */
     ui.view = ATS_VIEW_MENU;
