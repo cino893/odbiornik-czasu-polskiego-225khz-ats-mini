@@ -49,6 +49,10 @@ int ats_mini_handle_cmd(const char *raw_line);
 void ats_mini_emit_telemetry(void);
 void ats_mini_update_ppm(float ppm);
 void ats_mini_update_si_ppm(float si_ppm);
+/* SI4732 LO error from the measured IF, the live BFO, and the tune frequency.
+ * Reports 0 when the SSB patch is not running, because the USB beat formula
+ * does not apply to the AM fallback. */
+void ats_mini_update_si_from_if(float f_if_hz, float esp_ppm);
 /* Copy a pending site-calibration apply (boot, CLI or encoder). True if pending. */
 bool ats_mini_poll_site_apply(double *lat_deg, double *lon_deg,
                               int32_t *analog_delay_us, int32_t *prop_delay_us);

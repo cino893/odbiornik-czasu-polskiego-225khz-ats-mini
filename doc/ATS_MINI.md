@@ -296,7 +296,7 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 | `LOC [JO92AA]` | Odczyt albo ustawienie lokalizatora Maidenhead; przelicza szerokość i długość |
 | `LAT [52,2418\|52.2418]` / `LON [21,0456\|21.0456]` | Odczyt albo ustawienie współrzędnych odbioru (przecinek albo kropka) |
 | `DELAY <analog_us> [prop_us\|AUTO]` | Opóźnienie analogowe i propagacyjne w µs; `AUTO` liczy propagację z lokalizacji |
-| `PPM` | `PPM ppm=<ESP32> si=<SI4732>`: `ppm` to dryf zegara próbkowania ESP32 względem PCSK-225, `si` to błąd oscylatora `SI4732` wyliczony z częstotliwości IF po zdjęciu skali zegara ESP32. Dodatnie `si` = za szybki oscylator SI, wyższe LO, niższe IF w USB |
+| `PPM` | `PPM ppm=<ESP32> si=<SI4732>`: `ppm` to dryf zegara próbkowania ESP32 względem PCSK-225, `si` to błąd oscylatora `SI4732` wyliczony z częstotliwości IF po zdjęciu skali zegara ESP32. Nominalne IF to `225000 - tune_hz + bfo_hz` (przy strojeniu `224 kHz` USB: `1000 + BFO`). Dodatnie `si` = za szybki oscylator SI, wyższe LO, niższe IF w USB. Znak BFO nie był sprawdzany na żywym radiu |
 | `PATCH STATUS` / `PATCH CLEAR` | Sprawdzenie stanu lub usunięcie patcha SSB z NVS |
 | `USB MODE MONITOR\|NTP\|CUSTOM` (aliasy `TIME`, `WLASNY`, `0\|1\|2`) | Zmiana trybu USB Plug & Play (zapis w NVS + restart USB z nowym PID) |
 | `USB CUSTOM <NTP\|AUDIO\|NMEA …>` / `USB CUSTOM MASK 1\|3\|4\|5\|6` | Funkcje trybu `Własny` (np. `USB CUSTOM NTP AUDIO`, `USB CUSTOM NMEA+RADIO`) + przełączenie w `Własny`; `NTP AUDIO NMEA` i samo `AUDIO` → `ERR USB CUSTOM …` |

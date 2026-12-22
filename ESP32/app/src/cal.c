@@ -115,6 +115,20 @@ double eczas_cal_distance_m(double lat1_deg, double lon1_deg,
     return ECZAS_CAL_EARTH_M * c;
 }
 
+double eczas_cal_usb_if_nom_hz(double carrier_hz, double tune_hz, double bfo_hz)
+{
+    double nom;
+
+    if (!isfinite(carrier_hz) || !isfinite(tune_hz) || !isfinite(bfo_hz))
+        return 0.0;
+    if (!(carrier_hz > 1000.0) || !(tune_hz > 1000.0))
+        return 0.0;
+    nom = carrier_hz - tune_hz + bfo_hz;
+    if (!(nom > 100.0))
+        return 0.0;
+    return nom;
+}
+
 double eczas_cal_si_ppm(double f_if_meas_hz, double f_if_nom_hz,
                         double esp_ppm, double lo_hz)
 {

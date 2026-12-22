@@ -567,6 +567,33 @@ void ats_mini_update_si_ppm(float si_ppm)
     xSemaphoreGive(s_lock);
 }
 
+void ats_mini_update_si_from_if(float f_if_hz, float esp_ppm)
+{
+    float si_ppm = 0.0f;
+    int16_t bfo_hz;
+    uint32_t tune_hz;
+    bool ssb;
+    double nom_hz;
+
+    if (!s_lock) {
+        return;
+    }
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) != pdTRUE) {
+        return;
+    }
+    bfo_hz = s_ui.bfo_hz;
+    ssb = ats_si4732_is_ssb_active();
+    tune_hz = (uint32_t)ats_ui_tuned_freq_khz(&s_ui, ssb) * 1000u;
+    xSemaphoreGive(s_lock);
+
+    if (ssb) {
+        nom_hz = eczas_cal_usb_if_nom_hz(225000.0, (double)tune_hz, (double)bfo_hz);
+        si_ppm = (float)eczas_cal_si_ppm((double)f_if_hz, nom_hz, (double)esp_ppm,
+                                        (double)tune_hz);
+    }
+    ats_mini_update_si_ppm(si_ppm);
+}
+
 bool ats_mini_poll_site_apply(double *lat_deg, double *lon_deg,
                               int32_t *analog_delay_us, int32_t *prop_delay_us)
 {

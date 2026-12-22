@@ -24,6 +24,26 @@ int main(void)
     CHECK_NEAR(eczas_cal_si_ppm(0.0, 988.70, 0.0, 224000.0), 0.0, 1e-12);
     CHECK_NEAR(eczas_cal_si_ppm(988.70, 988.70, 0.0, 0.0), 0.0, 1e-12);
 
+    /* BFO -21 and a measured IF of 989 Hz. Nominal beat is 979 Hz, so the
+     * SI reference is about -44.6 ppm. A fixed 988.70 Hz nominal would
+     * report about -1.3 ppm and this check would fail. */
+    CHECK_NEAR(eczas_cal_usb_if_nom_hz(225000.0, 224000.0, -21.0), 979.0, 1e-9);
+    CHECK_NEAR(eczas_cal_usb_if_nom_hz(225000.0, 224000.0, -11.0), 989.0, 1e-9);
+    CHECK_NEAR(eczas_cal_si_ppm(989.0,
+                                eczas_cal_usb_if_nom_hz(225000.0, 224000.0, -21.0),
+                                0.0, 224000.0),
+               -10.0 / 224000.0 * 1.0e6, 1e-6);
+    /* Same crystal, two BFO settings: the measured IF follows the BFO, so
+     * the SI estimate stays put. */
+    CHECK_NEAR(eczas_cal_si_ppm(999.0,
+                                eczas_cal_usb_if_nom_hz(225000.0, 224000.0, -11.0),
+                                0.0, 224000.0),
+               eczas_cal_si_ppm(989.0,
+                                eczas_cal_usb_if_nom_hz(225000.0, 224000.0, -21.0),
+                                0.0, 224000.0),
+               1e-9);
+    CHECK_NEAR(eczas_cal_usb_if_nom_hz(225000.0, 0.0, -11.0), 0.0, 1e-12);
+
     CHECK(eczas_cal_parse_locator("JO92", &lat, &lon) == 0);
     CHECK_NEAR(lat, 52.5, 1e-9);
     CHECK_NEAR(lon, 19.0, 1e-9);

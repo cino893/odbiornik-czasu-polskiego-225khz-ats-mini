@@ -51,6 +51,15 @@ double eczas_cal_distance_m(double lat1_deg, double lon1_deg,
  */
 int64_t eczas_cal_prop_delay_us(double lat_deg, double lon_deg);
 
+/* Expected USB beat for the PCSK-225 carrier after the SI4732 LO and BFO.
+ * tune_hz is the SI4732 tune frequency (ATS-Mini PCSK-225 USB: 224000).
+ * bfo_hz is the BFO offset applied to the chip. The handoff formula is
+ * carrier - tune + bfo, which is 1000 + bfo when the LO sits 1 kHz below
+ * the 225 kHz carrier. The BFO sign has not been checked on a live radio.
+ * Returns 0 if the tune or the result is not usable.
+ */
+double eczas_cal_usb_if_nom_hz(double carrier_hz, double tune_hz, double bfo_hz);
+
 /* SI4732 LO error in ppm from the measured IF.
  * f_if_meas_hz is in ESP32 sample-clock hertz. esp_ppm is the local
  * sample-clock error (positive = fast), which scales that reading.
