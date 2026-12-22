@@ -1,8 +1,28 @@
 #include "ats_site_cal.h"
 #include "eczas_app/cal.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+
+static uint32_t test_crc32(const uint8_t *data, size_t len)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    size_t i;
+    int b;
+
+    for (i = 0u; i < len; ++i) {
+        crc ^= (uint32_t)data[i];
+        for (b = 0; b < 8; ++b) {
+            if ((crc & 1u) != 0u) {
+                crc = (crc >> 1) ^ 0xEDB88320u;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    return ~crc;
+}
 
 #define CHECK(cond)                                                               \
     do {                                                                          \
@@ -62,6 +82,48 @@ int main(void)
     CHECK(blob.version == ATS_SITE_VERSION);
     CHECK(ats_site_unpack(&blob, sizeof blob, &s));
     CHECK(s.ground_ns == 2500 && s.ground_unc_ns == 800);
+
+    /* A version-1 blob is 40 bytes and has no ground-delay fields.
+     * Auto sites recompute the WGS-84 delay. Manual sites keep the stored
+     * microsecond delay and report it in nanoseconds.
+     */
+    {
+        uint8_t v1[ATS_SITE_BLOB_V1_SIZE];
+        uint32_t crc;
+        int32_t analog_v1 = 40;
+        int32_t prop_v1 = 700;
+        uint8_t auto_v1 = 1;
+        double lat_v1 = ATS_SITE_DEFAULT_LAT;
+        double lon_v1 = ATS_SITE_DEFAULT_LON;
+
+        memset(v1, 0, sizeof v1);
+        memcpy(v1 + 0, &(uint32_t){ATS_SITE_MAGIC}, 4);
+        memcpy(v1 + 4, &(uint16_t){ATS_SITE_VERSION_V1}, 2);
+        memcpy(v1 + 8, &lat_v1, sizeof lat_v1);
+        memcpy(v1 + 16, &lon_v1, sizeof lon_v1);
+        memcpy(v1 + 24, &analog_v1, sizeof analog_v1);
+        memcpy(v1 + 28, &prop_v1, sizeof prop_v1);
+        v1[32] = auto_v1;
+        crc = test_crc32(v1, 36u);
+        memcpy(v1 + 36, &crc, sizeof crc);
+        memset(&s, 0, sizeof s);
+        CHECK(ats_site_unpack(v1, sizeof v1, &s));
+        CHECK(s.prop_auto && s.analog_delay_us == 40);
+        CHECK(s.ground_ns == 0 && s.ground_unc_ns < 0);
+        CHECK(s.prop_delay_ns == eczas_cal_prop_delay_ns(lat_v1, lon_v1,
+                                                         ECZAS_CAL_REFRACT, 0));
+
+        auto_v1 = 0;
+        v1[32] = auto_v1;
+        crc = test_crc32(v1, 36u);
+        memcpy(v1 + 36, &crc, sizeof crc);
+        memset(&s, 0, sizeof s);
+        CHECK(ats_site_unpack(v1, sizeof v1, &s));
+        CHECK(!s.prop_auto && s.prop_delay_us == 700);
+        CHECK(s.prop_delay_ns == 700000);
+        v1[36] ^= 1u;
+        CHECK(!ats_site_unpack(v1, sizeof v1, &s));
+    }
 
     CHECK(ats_site_parse_lat_arg("52,2418", &lat) == 0);
     CHECK(lat > 52.2417 && lat < 52.2419);
