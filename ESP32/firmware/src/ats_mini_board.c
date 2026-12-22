@@ -89,7 +89,9 @@ static bool s_site_apply_pending;
 static float s_ppm;
 static float s_si_ppm;
 static float s_ppm_unc;
-static int64_t s_phase_ns;
+static int64_t s_loop_phase_ns;
+static int64_t s_local_ns = -1;
+static uint32_t s_csv_sample;
 static int64_t s_sync_age_s;
 static char s_time_src[12];
 static bool s_log_csv;
@@ -558,11 +560,11 @@ bool ats_mini_poll_ctrl_req(ats_board_ctrl_req_t *out)
 
 void ats_mini_update_ppm(float ppm)
 {
-    ats_mini_update_clock(ppm, 0.0f, 0, -1, "unset");
+    ats_mini_update_clock(ppm, 0.0f, 0, -1, -1, "unset");
 }
 
-void ats_mini_update_clock(float ppm, float ppm_unc, int64_t phase_ns,
-                           int64_t sync_age_s, const char *time_src)
+void ats_mini_update_clock(float ppm, float ppm_unc, int64_t loop_phase_ns,
+                           int64_t local_ns, int64_t sync_age_s, const char *time_src)
 {
     if (!s_lock) {
         return;
@@ -572,7 +574,8 @@ void ats_mini_update_clock(float ppm, float ppm_unc, int64_t phase_ns,
     }
     s_ppm = ppm;
     s_ppm_unc = ppm_unc;
-    s_phase_ns = phase_ns;
+    s_loop_phase_ns = loop_phase_ns;
+    s_local_ns = local_ns;
     s_sync_age_s = sync_age_s;
     s_tel.ppm = ppm;
     snprintf(s_time_src, sizeof s_time_src, "%s",
@@ -1160,12 +1163,12 @@ static float chip_temp_c(void)
 
 static void handle_ppm_cmd_locked(void)
 {
-    char msg[160];
+    char msg[192];
 
     snprintf(msg, sizeof(msg),
-             "PPM ppm=%+.3f +/-%.3f si=%+.3f si_unc=unmeasured phase_ns=%lld src=%s age_s=%lld\n",
+             "PPM ppm=%+.3f +/-%.3f si=%+.3f si_unc=unmeasured loop_phase_ns=%lld src=%s age_s=%lld\n",
              (double)s_ppm, (double)s_ppm_unc, (double)s_si_ppm,
-             (long long)s_phase_ns,
+             (long long)s_loop_phase_ns,
              s_time_src[0] ? s_time_src : "unset",
              (long long)s_sync_age_s);
     (void)eczas_hal_diag_write_line(msg);
@@ -1173,19 +1176,22 @@ static void handle_ppm_cmd_locked(void)
 
 static void emit_csv_locked(void)
 {
-    char msg[160];
+    char msg[220];
     float temp_c = chip_temp_c();
     const char *loop = s_tel.fix_ok ? "fix" : (s_tel.frame_sync ? "sync" : "search");
 
+    s_csv_sample++;
     if (temp_c == temp_c) {
         snprintf(msg, sizeof(msg),
-                 "CSV,phase_ns=%lld,ppm=%+.3f,si=%+.3f,temp_c=%.1f,cnr_db=%+.1f,loop=%s\n",
-                 (long long)s_phase_ns, (double)s_ppm, (double)s_si_ppm,
+                 "CSV,sample=%lu,local_ns=%lld,loop_phase_ns=%lld,ppm=%+.3f,si=%+.3f,temp_c=%.1f,cnr_db=%+.1f,loop=%s\n",
+                 (unsigned long)s_csv_sample, (long long)s_local_ns,
+                 (long long)s_loop_phase_ns, (double)s_ppm, (double)s_si_ppm,
                  (double)temp_c, (double)s_tel.cnr_db, loop);
     } else {
         snprintf(msg, sizeof(msg),
-                 "CSV,phase_ns=%lld,ppm=%+.3f,si=%+.3f,temp_c=nan,cnr_db=%+.1f,loop=%s\n",
-                 (long long)s_phase_ns, (double)s_ppm, (double)s_si_ppm,
+                 "CSV,sample=%lu,local_ns=%lld,loop_phase_ns=%lld,ppm=%+.3f,si=%+.3f,temp_c=nan,cnr_db=%+.1f,loop=%s\n",
+                 (unsigned long)s_csv_sample, (long long)s_local_ns,
+                 (long long)s_loop_phase_ns, (double)s_ppm, (double)s_si_ppm,
                  (double)s_tel.cnr_db, loop);
     }
     (void)eczas_hal_diag_write_line(msg);

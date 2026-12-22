@@ -142,7 +142,7 @@ double eczas_app_ppm_unc(const eczas_app_t *app)
     return app ? eczas_tk_ppm_unc(&app->tk) : 0.0;
 }
 
-int64_t eczas_app_phase_ns(const eczas_app_t *app)
+int64_t eczas_app_loop_phase_ns(const eczas_app_t *app)
 {
     int64_t local_ns;
 
@@ -151,6 +151,13 @@ int64_t eczas_app_phase_ns(const eczas_app_t *app)
     local_ns = app->polled_us * 1000LL;
     return eczas_tk_applied_posix_ns(&app->tk, local_ns)
         - eczas_tk_model_posix_ns(&app->tk, local_ns);
+}
+
+int64_t eczas_app_local_ns(const eczas_app_t *app)
+{
+    if (!app || app->polled_us < 0)
+        return -1;
+    return app->polled_us * 1000LL;
 }
 
 int64_t eczas_app_sync_age_s(const eczas_app_t *app)

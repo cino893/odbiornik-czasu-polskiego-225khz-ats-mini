@@ -70,6 +70,8 @@ int eczas_tk_have(const eczas_tk_t *tk);
 double eczas_tk_ppm(const eczas_tk_t *tk);
 
 /* 1-sigma uncertainty of eczas_tk_ppm, from the fit residuals.
+ * Positive lag-1 correlation inflates the estimate, because the
+ * demodulator reports t0 from a line through recent frames.
  * 0 if the fit is not ready or the span is too short. This is a
  * statistical estimate of the frame fit, not a hardware measurement.
  */

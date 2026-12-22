@@ -218,6 +218,37 @@ static int fit(eczas_tk_t *tk)
         }
         sigma = sqrt(sse / (sw - 2.0));
         slope_se = sigma / sqrt(sxx);
+        /* The demodulator reports t0 from a line through recent frames, so
+         * neighbouring residuals are correlated. Lag-1 autocorrelation
+         * inflates the slope uncertainty. Negative correlation does not
+         * shrink it. This is still a fit estimate, not a hardware measurement. */
+        {
+            double cross = 0.0;
+            double var = 0.0;
+            double prev = 0.0;
+            int have_prev = 0;
+            double rho;
+            for (i = 0; i < tk->n; i++) {
+                double dx, dy, resid;
+                if (tk->pt[i].local_ns < oldest_ok)
+                    continue;
+                dx = (double)(tk->pt[i].local_ns - ref_local) - mx;
+                dy = (double)(tk->pt[i].posix_ns - ref_posix) - my;
+                resid = dy - slope * dx;
+                var += resid * resid;
+                if (have_prev)
+                    cross += prev * resid;
+                prev = resid;
+                have_prev = 1;
+            }
+            if (var > 0.0) {
+                rho = cross / var;
+                if (rho > 0.95)
+                    rho = 0.95;
+                if (rho > 0.0)
+                    slope_se *= sqrt((1.0 + rho) / (1.0 - rho));
+            }
+        }
         tk->slope_unc = slope_se;
         if (slope > 0.0)
             tk->ppm_unc = slope_se * 1.0e6 / (slope * slope);

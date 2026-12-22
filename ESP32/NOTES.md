@@ -198,6 +198,13 @@ T06:
   `EVT,LO ledc_get_freq <got> expected 225988 div 0x........ frac <f> hw <hz> tick <0|1>`
   and keeps the programmed divider. `assert()` is not used: a default
   IDF build leaves assertions enabled and would reboot.
+- `loop_phase_ns` is the applied clock minus the regression model. It is
+  not UTC error and not crystal error. `tools/adev.py` warns about that,
+  uses the CSV `local_ns` time base and the sample number, and skips
+  lines that are not CSV. The PPM uncertainty inflates for positive
+  lag-1 residual correlation, because the demodulator reports `t0` from
+  a line through recent frames. None of these figures is a hardware
+  measurement.
 - The sample clock is a regression from hardware sample index to the
   1 MHz GPTimer, not a runtime rewrite of `fs_in`. The ADC callback
   (IRAM) only stores 32-bit anchor words. int64 multiply/divide there

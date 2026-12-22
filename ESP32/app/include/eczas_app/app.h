@@ -131,8 +131,12 @@ double eczas_app_ppm(const eczas_app_t *app);
 double eczas_app_ppm_unc(const eczas_app_t *app);
 
 /* Applied clock minus the regression model, in nanoseconds, at the last poll.
+ * This is the loop phase, not UTC error and not crystal error.
  * 0 if either line is missing. */
-int64_t eczas_app_phase_ns(const eczas_app_t *app);
+int64_t eczas_app_loop_phase_ns(const eczas_app_t *app);
+
+/* Local time of the last poll, in nanoseconds. -1 if the clock has not been polled. */
+int64_t eczas_app_local_ns(const eczas_app_t *app);
 
 /* Seconds since the last accepted frame. -1 if no frame has been accepted. */
 int64_t eczas_app_sync_age_s(const eczas_app_t *app);

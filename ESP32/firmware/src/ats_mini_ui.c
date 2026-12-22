@@ -612,6 +612,10 @@ static void cal_refresh_auto(ats_ui_state_t *ui)
 {
     ats_site_cal_t s;
 
+    /* The UI does not carry the ground-wave fields. Leaving them
+     * uninitialized made the auto delay clamp to the 200000 us limit. */
+    memset(&s, 0, sizeof s);
+    s.ground_unc_ns = -1;
     s.lat_deg = ui->cal_lat_deg;
     s.lon_deg = ui->cal_lon_deg;
     s.analog_delay_us = ui->cal_analog_us;

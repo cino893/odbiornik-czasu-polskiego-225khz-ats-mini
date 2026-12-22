@@ -1064,7 +1064,9 @@ export const editDraftLabelPl = (ui) => editDraftLabel({ ...ui, lang: LANG.PL })
 const CAL_TX_LAT = 53.018611;
 const CAL_TX_LON = 18.261389;
 const CAL_C = 299792458.0;
-const CAL_EARTH_M = 6371000.0;
+const CAL_WGS84_A_M = 6378137.0;
+const CAL_WGS84_F = 1.0 / 298.257223563;
+const CAL_REFRACT = 1.000315;
 const CAL_DELAY_MAX = 200000;
 const CAL_EDIT = Object.freeze({ LOCATOR: 0, LAT: 1, LON: 2, DELAY: 3 });
 
@@ -1073,14 +1075,59 @@ function calDeg2Rad(d) {
 }
 
 function calDistanceM(lat1, lon1, lat2, lon2) {
-  const p1 = calDeg2Rad(lat1);
-  const p2 = calDeg2Rad(lat2);
-  const dp = calDeg2Rad(lat2 - lat1);
-  const dl = calDeg2Rad(lon2 - lon1);
-  const a = Math.sin(dp / 2.0) * Math.sin(dp / 2.0)
-    + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2.0) * Math.sin(dl / 2.0);
-  const c = 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
-  return CAL_EARTH_M * c;
+  const a = CAL_WGS84_A_M;
+  const f = CAL_WGS84_F;
+  const b = a * (1.0 - f);
+  if (lat1 < -90.0 || lat1 > 90.0 || lat2 < -90.0 || lat2 > 90.0) return 0.0;
+  if (lon1 < -180.0 || lon1 > 180.0 || lon2 < -180.0 || lon2 > 180.0) return 0.0;
+  if (lat1 === lat2 && lon1 === lon2) return 0.0;
+
+  const u1 = Math.atan((1.0 - f) * Math.tan(calDeg2Rad(lat1)));
+  const u2 = Math.atan((1.0 - f) * Math.tan(calDeg2Rad(lat2)));
+  const L = calDeg2Rad(lon2 - lon1);
+  let lambda = L;
+  let sinSigma = 0.0;
+  let cosSigma = 0.0;
+  let sigma = 0.0;
+  let cos2Alpha = 0.0;
+  let cos2SigmaM = 0.0;
+
+  for (let iter = 0; iter < 50; iter++) {
+    const sinLambda = Math.sin(lambda);
+    const cosLambda = Math.cos(lambda);
+    const sinU1 = Math.sin(u1);
+    const cosU1 = Math.cos(u1);
+    const sinU2 = Math.sin(u2);
+    const cosU2 = Math.cos(u2);
+    const t1 = cosU2 * sinLambda;
+    const t2 = cosU1 * sinU2 - sinU1 * cosU2 * cosLambda;
+    sinSigma = Math.sqrt(t1 * t1 + t2 * t2);
+    if (sinSigma === 0.0) return 0.0;
+    cosSigma = sinU1 * sinU2 + cosU1 * cosU2 * cosLambda;
+    sigma = Math.atan2(sinSigma, cosSigma);
+    const sinAlpha = cosU1 * cosU2 * sinLambda / sinSigma;
+    cos2Alpha = 1.0 - sinAlpha * sinAlpha;
+    cos2SigmaM = cos2Alpha === 0.0 ? 0.0 : cosSigma - 2.0 * sinU1 * sinU2 / cos2Alpha;
+    const C = f / 16.0 * cos2Alpha * (4.0 + f * (4.0 - 3.0 * cos2Alpha));
+    const lambdaPrev = lambda;
+    lambda = L + (1.0 - C) * f * sinAlpha
+      * (sigma + C * sinSigma
+        * (cos2SigmaM + C * cosSigma * (-1.0 + 2.0 * cos2SigmaM * cos2SigmaM)));
+    if (Math.abs(lambda - lambdaPrev) < 1.0e-12) break;
+  }
+
+  const u2s = cos2Alpha * (a * a - b * b) / (b * b);
+  const A = 1.0 + u2s / 16384.0
+    * (4096.0 + u2s * (-768.0 + u2s * (320.0 - 175.0 * u2s)));
+  const B = u2s / 1024.0
+    * (256.0 + u2s * (-128.0 + u2s * (74.0 - 47.0 * u2s)));
+  const dSigma = B * sinSigma
+    * (cos2SigmaM + B / 4.0
+      * (cosSigma * (-1.0 + 2.0 * cos2SigmaM * cos2SigmaM)
+        - B / 6.0 * cos2SigmaM
+        * (-3.0 + 4.0 * sinSigma * sinSigma)
+        * (-3.0 + 4.0 * cos2SigmaM * cos2SigmaM)));
+  return b * A * (sigma - dSigma);
 }
 
 function calLlround(x) {
@@ -1089,9 +1136,12 @@ function calLlround(x) {
 
 function calPropDelayUs(lat, lon) {
   if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return 0;
-  let us = calDistanceM(lat, lon, CAL_TX_LAT, CAL_TX_LON) / CAL_C * 1.0e6;
-  if (us < 0.0) us = 0.0;
-  return calLlround(us);
+  const dist = calDistanceM(lat, lon, CAL_TX_LAT, CAL_TX_LON);
+  let ns = dist / CAL_C * CAL_REFRACT * 1.0e9;
+  if (ns < 0.0) ns = 0.0;
+  const rounded = calLlround(ns);
+  if (rounded <= 0) return 0;
+  return Math.floor((rounded + 500) / 1000);
 }
 
 function calFormatLocator(lat, lon) {

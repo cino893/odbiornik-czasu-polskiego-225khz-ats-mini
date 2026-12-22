@@ -3,11 +3,14 @@
 
 Expected columns, with a header:
   t_s,phase_s
-or
-  CSV,phase_ns,...
+or radio lines:
+  CSV,sample=<n>,local_ns=<ns>,loop_phase_ns=<ns>,...
 
-This script does not claim a hardware measurement. It only reduces a log
-that the radio already wrote.
+loop_phase_ns is the output clock minus the radio's own model. An ADEV
+computed from it describes that loop. It is not the stability of the
+clock against UTC, and it is not a hardware measurement.
+
+Non-CSV lines are skipped, including a log that starts with another line.
 """
 
 import csv
@@ -15,30 +18,40 @@ import math
 import sys
 
 
+def csv_field(parts, name):
+    prefix = name + "="
+    for part in parts:
+        if part.startswith(prefix):
+            return part.split("=", 1)[1]
+    return None
+
+
 def load_phase(path):
     times = []
     phases = []
+    samples = []
     with open(path, newline="") as fh:
         sample = fh.read()
     lines = [ln.strip() for ln in sample.splitlines() if ln.strip()]
-    if not lines:
-        return times, phases
-    if lines[0].startswith("CSV,"):
-        for i, ln in enumerate(lines):
+    csv_lines = [ln for ln in lines if ln.startswith("CSV,")]
+    if csv_lines:
+        for ln in csv_lines:
             parts = ln.split(",")
-            if len(parts) < 2 or parts[0] != "CSV":
+            phase = csv_field(parts, "loop_phase_ns")
+            local = csv_field(parts, "local_ns")
+            number = csv_field(parts, "sample")
+            if phase is None or local is None:
                 continue
-            field = parts[1]
-            if field.startswith("phase_ns="):
-                field = field.split("=", 1)[1]
-            phases.append(float(field) * 1e-9)
-            times.append(float(i))
-        return times, phases
+            phases.append(float(phase) * 1e-9)
+            times.append(float(local) * 1e-9)
+            samples.append(int(number) if number is not None else len(samples) + 1)
+        return times, phases, samples
     rows = list(csv.DictReader(lines))
-    for row in rows:
+    for i, row in enumerate(rows):
         times.append(float(row["t_s"]))
         phases.append(float(row["phase_s"]))
-    return times, phases
+        samples.append(i + 1)
+    return times, phases, samples
 
 
 def allan(phases, dt, m):
@@ -61,7 +74,9 @@ def main():
     if len(sys.argv) != 2:
         print("usage: adev.py log.csv", file=sys.stderr)
         return 2
-    times, phases = load_phase(sys.argv[1])
+    print("warning: loop_phase_ns is the output minus the radio model; "
+          "this ADEV describes the loop, not clock stability against UTC")
+    times, phases, samples = load_phase(sys.argv[1])
     if len(phases) < 3:
         print("need at least 3 samples", file=sys.stderr)
         return 1
@@ -70,6 +85,8 @@ def main():
         dt = (times[-1] - times[0]) / (len(times) - 1)
     jitter = max(phases) - min(phases)
     print(f"samples {len(phases)}")
+    print(f"sample_first {samples[0]} sample_last {samples[-1]}")
+    print(f"dt_s {dt:.12e}")
     print(f"jitter_pp_s {jitter:.12e}")
     m = 1
     while m * 2 < len(phases):

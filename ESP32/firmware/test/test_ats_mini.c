@@ -1,5 +1,6 @@
 #include "ats_mini_font.h"
 #include "ats_mini_ui.h"
+#include "eczas_app/cal.h"
 #include "usb_mode_proto.h"
 #include "si4732_proto.h"
 
@@ -2049,6 +2050,9 @@ static void test_cal_digit_editor(void)
 
     ats_ui_init(&ui);
     (void)ats_ui_take_actions(&ui);
+    CHECK(ui.cal_prop_auto);
+    CHECK(ui.cal_prop_us == (int32_t)eczas_cal_prop_delay_us(ui.cal_lat_deg, ui.cal_lon_deg));
+    CHECK(ui.cal_prop_us == 683);
     ui.view = ATS_VIEW_CAL;
     ui.cal_cursor = ATS_CAL_LAT;
     CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE);

@@ -48,8 +48,8 @@ void ats_mini_sync_system_state(ats_wifi_state_t wifi_state,
 int ats_mini_handle_cmd(const char *raw_line);
 void ats_mini_emit_telemetry(void);
 void ats_mini_update_ppm(float ppm);
-void ats_mini_update_clock(float ppm, float ppm_unc, int64_t phase_ns,
-                           int64_t sync_age_s, const char *time_src);
+void ats_mini_update_clock(float ppm, float ppm_unc, int64_t loop_phase_ns,
+                           int64_t local_ns, int64_t sync_age_s, const char *time_src);
 void ats_mini_update_si_ppm(float si_ppm);
 /* SI4732 LO error from the measured IF, the live BFO, and the tune frequency.
  * Reports 0 when the SSB patch is not running, because the USB beat formula

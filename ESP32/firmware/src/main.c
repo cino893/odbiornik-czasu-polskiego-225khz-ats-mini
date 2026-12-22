@@ -366,7 +366,8 @@ static void sync_wifi_time_snapshot(int force)
                              upd.frm_recent != 0, upd.cnr_db, upd.f_if_hz);
         ats_mini_update_clock((float)eczas_app_ppm(&g_app),
                               (float)eczas_app_ppm_unc(&g_app),
-                              eczas_app_phase_ns(&g_app),
+                              eczas_app_loop_phase_ns(&g_app),
+                              eczas_app_local_ns(&g_app),
                               eczas_app_sync_age_s(&g_app),
                               eczas_app_time_source(&g_app));
         ats_mini_update_si_from_if(g_app.f_if_hz, (float)eczas_app_ppm(&g_app));
