@@ -103,6 +103,16 @@ int eczas_app_fix(const eczas_app_t *app)
     return app && app->fix;
 }
 
+int eczas_app_precise(const eczas_app_t *app)
+{
+    return app && app->fix && app->precise;
+}
+
+int64_t eczas_app_unc_ns(const eczas_app_t *app)
+{
+    return app ? app->unc_ns : 0;
+}
+
 int64_t eczas_app_emit_unix(const eczas_app_t *app)
 {
     return app ? app->emit_unix : -1;
@@ -214,6 +224,8 @@ static void set_fix(eczas_app_t *app, int on)
     if (app->fix == on)
         return;
     app->fix = on;
+    if (!on)
+        app->precise = 0;
     if (on)
         app->ever_fix = 1;
     evt(app, on ? "FIX on" : "FIX off");
@@ -459,8 +471,10 @@ static void lock_points(eczas_app_t *app, const eczas_app_cand_t *a,
     push_fit(app, a->fit_local_ns, a->posix_us);
     push_fit(app, b->fit_local_ns, b->posix_us);
     stepped = eczas_tk_apply(&app->tk, now, 1, NULL);
-    if (stepped > 0)
+    if (stepped > 0) {
+        app->precise = 0;
         evt(app, "STEP");
+    }
     note_accept(app, b->posix_us);
     arm_led1_at_next_edge(app, now);
 }
@@ -630,14 +644,66 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
         cur.fit_local_ns = fit_ns;
         cur.unix_sec = unix_sec;
 
+        if (accept && app->resid_n >= 8 && !app->leap_insert && !app->leap_delete) {
+            int64_t sorted[16];
+            int64_t dev[16];
+            int n = app->resid_n;
+            int a, b;
+            int64_t med, mad, err_ns, gate;
+            int64_t pred_ns = eczas_tk_model_posix_ns(&app->tk, fit_ns);
+
+            err_ns = posix_us * 1000LL - pred_ns;
+            for (a = 0; a < n; a++)
+                sorted[a] = app->resid_ns[a];
+            for (a = 1; a < n; a++) {
+                int64_t v = sorted[a];
+                b = a;
+                while (b > 0 && sorted[b - 1] > v) {
+                    sorted[b] = sorted[b - 1];
+                    b--;
+                }
+                sorted[b] = v;
+            }
+            med = sorted[n / 2];
+            for (a = 0; a < n; a++) {
+                int64_t d = app->resid_ns[a] - med;
+                dev[a] = d < 0 ? -d : d;
+            }
+            for (a = 1; a < n; a++) {
+                int64_t v = dev[a];
+                b = a;
+                while (b > 0 && dev[b - 1] > v) {
+                    dev[b] = dev[b - 1];
+                    b--;
+                }
+                dev[b] = v;
+            }
+            mad = dev[n / 2];
+            gate = 5 * (mad > 200 ? mad : 200);
+            if (err_ns - med > gate || med - err_ns > gate)
+                accept = 0;
+        }
+
         if (accept) {
             int stepped;
+            int64_t pred_ns = eczas_tk_model_posix_ns(&app->tk, fit_ns);
+            int64_t err_ns = posix_us * 1000LL - pred_ns;
             emit_frm(app, raw, frame->bytes, status, rs_nerr, frame->D_deg,
                      coherent, 1, posix_us);
+            if (app->resid_n < 16)
+                app->resid_ns[app->resid_n++] = err_ns;
+            else {
+                memmove(&app->resid_ns[0], &app->resid_ns[1], 15 * sizeof app->resid_ns[0]);
+                app->resid_ns[15] = err_ns;
+            }
             push_fit(app, fit_ns, posix_us);
             stepped = eczas_tk_apply(&app->tk, now, 0, NULL);
-            if (stepped > 0)
+            if (stepped > 0) {
+                app->precise = 0;
                 evt(app, "STEP");
+            } else {
+                app->precise = 1;
+            }
             adopt_leap(app, &fields, unix_sec);
             retire_leap(app, &fields);
             note_accept(app, posix_us);
@@ -776,6 +842,29 @@ void eczas_app_poll(eczas_app_t *app)
 
     if (app->fix && app->have_fix_drop && now >= app->fix_drop_local)
         set_fix(app, 0);
+
+    {
+        int64_t unc = 20000; /* 20 us floor: frame scatter, not a hardware measurement */
+        int64_t age_s = 0;
+        int hour = 12;
+
+        if (app->have_last && eczas_tk_have(&app->tk)) {
+            int64_t posix = eczas_app_posix_us(app, now);
+            age_s = (posix - app->last_posix_us) / 1000000LL;
+            if (age_s < 0)
+                age_s = 0;
+            hour = (int)((posix / 1000000LL / 3600LL) % 24LL);
+            if (hour < 0)
+                hour += 24;
+        }
+        if (!app->fix)
+            unc += age_s * 1000; /* holdover: 1 us per second without a fresh frame */
+        else if (age_s > 3)
+            unc += (age_s - 3) * 200;
+        if (hour >= 20 || hour < 4)
+            unc *= 2; /* night scatter is larger; not measured on this radio */
+        app->unc_ns = unc;
+    }
 
     if (app->led1_pending && now >= app->led1_on_local) {
         if (!app->led1_lit) {

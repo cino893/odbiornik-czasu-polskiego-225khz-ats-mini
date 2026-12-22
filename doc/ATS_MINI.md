@@ -1,6 +1,8 @@
 # ATS-Mini V4 — Przewodnik główny (1 kabelek + zegar atomowy PCSK-225 + Jedynka AM)
 
 > **To jest główna, najprostsza i zalecana ścieżka uruchomienia projektu PCSK-225!**
+>
+> Zegar po pierwszym `FIX` nie skacze przy błędzie do 50 ms. Faza wyjścia zostaje ciągła, a dociąganie w stanie ustalonym jest ograniczone do 3 ns/s. Start ma osobny szybki krok (`EVT,STEP`), bo tak wolna pętla długo dochodziłaby do fazy. Radio zostaje przy jednym istniejącym kabelku audio. Tego zachowania nie mierzono ponownie na sprzęcie.
 > Nie musisz zamawiać własnych płytek PCB ani lutować 59 elementów SMD. Wystarczy gotowe kieszonkowe radio **ATS-Mini V4** (`ESP32-S3-WROOM-1` + `SI4732-A10` + ekran LCD `320×170` + enkoder obrotowy + akumulator), **1 kliknięcie w przeglądarce** oraz **1 prosty przewód** do wolnego pinu `IO11` (`Pin 19`).
 
 > [!IMPORTANT]

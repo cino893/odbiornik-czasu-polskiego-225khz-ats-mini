@@ -47,6 +47,10 @@ typedef struct eczas_app {
     int64_t polled_us;
     int ever_fix;
     int fix;
+    int precise; /* 0 after a step, until the slow loop is the only correction */
+    int64_t unc_ns;
+    int64_t resid_ns[16];
+    int resid_n;
     int have_last;
     int64_t last_posix_us;
     int64_t fix_drop_local;
@@ -117,6 +121,11 @@ int64_t eczas_app_emit_unix(const eczas_app_t *app);
 
 /* Autocalibrated local-clock error in ppm (positive = fast). 0 if unset. */
 double eczas_app_ppm(const eczas_app_t *app);
+
+/* Reported phase uncertainty in nanoseconds. Grows in holdover and at night.
+ * Not a hardware measurement. */
+int64_t eczas_app_unc_ns(const eczas_app_t *app);
+int eczas_app_precise(const eczas_app_t *app);
 
 /* Update NMEA position and analog/prop delays after init. Recomputes
  * d_total_us. Returns 0 on success, -1 if the position or a delay is invalid.

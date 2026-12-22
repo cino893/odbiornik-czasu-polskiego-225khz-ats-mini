@@ -9,9 +9,10 @@
  * calls convert at the boundary. The fit is an unweighted straight line
  * over the last two hours. Absolute POSIX time stays int64; the sums use
  * offsets from an integer reference. Slope is clamped to ±200 ppm.
- * Applying the fit steps the output clock when the error is above 50 ms
- * and slews it otherwise (10 ms/s). The regression itself is the sanity
- * reference; the slewed line is what 1PPS follows.
+ * Applying the fit steps the output clock only at the first lock and when
+ * the error is above 50 ms. Otherwise the output stays continuous and the
+ * phase is pulled in at no more than 3 ns per second. The regression is
+ * the sanity reference; the continuous line is what 1PPS follows.
  */
 
 #define ECZAS_TK_MAX_POINTS 2400
@@ -39,6 +40,9 @@ typedef struct eczas_tk {
     int64_t slew_from;
     int64_t slew_end;
     double slew_full;
+
+    int settled; /* 0 during the fast start, 1 once the slow loop is in charge */
+    int updates;
 } eczas_tk_t;
 
 void eczas_tk_init(eczas_tk_t *tk);

@@ -5,7 +5,6 @@
 
 #define TK_WINDOW_NS (2LL * 3600LL * 1000000000LL)
 #define TK_SANITY_NS 50000000.0
-#define TK_SNAP_NS 50000.0
 #define TK_SLEW_NS_PER_S 10000000.0
 #define TK_PPM 200e-6
 
@@ -232,6 +231,8 @@ int eczas_tk_apply_ns(eczas_tk_t *tk, int64_t now_local, int force_step, int64_t
 
     if (!tk->out_have || force_step) {
         copy_model_to_out(tk);
+        tk->settled = 0;
+        tk->updates = 0;
         if (err_ns)
             *err_ns = 0;
         return 1;
@@ -245,25 +246,49 @@ int eczas_tk_apply_ns(eczas_tk_t *tk, int64_t now_local, int force_step, int64_t
 
     if (err > TK_SANITY_NS || err < -TK_SANITY_NS) {
         copy_model_to_out(tk);
+        tk->settled = 0;
+        tk->updates = 0;
         return 1;
     }
-    if (err < TK_SNAP_NS && err > -TK_SNAP_NS) {
-        copy_model_to_out(tk);
+
+    tk->updates++;
+    /* Fast start: follow the fitted slope and pull phase at up to 10 ms/s,
+     * still without a step. The 3 ns/s limit applies only after that. */
+    if (!tk->settled) {
+        double rate = err / 3.0; /* close the phase error over about 3 s */
+        const double lim = 10000000.0; /* 10 ms/s */
+
+        if (rate > lim)
+            rate = lim;
+        if (rate < -lim)
+            rate = -lim;
+        tk->out_slope = tk->model_slope + rate * 1.0e-9;
+        tk->out_ref_local = now_local;
+        tk->out_posix_at_ref = out_now;
+        tk->slew = 0;
+        tk->slew_full = 0.0;
+        if (tk->updates >= 20 && err < 1000.0 && err > -1000.0)
+            tk->settled = 1;
         return 0;
     }
 
-    /* Same slope as the model, continuous at `now`, then eat `err`. */
-    tk->out_slope = tk->model_slope;
-    tk->out_ref_local = now_local;
-    tk->out_posix_at_ref = out_now;
-    tk->slew = 1;
-    tk->slew_from = now_local;
-    tk->slew_full = err;
+    /* Steady state: phase stays continuous and the correction stays within
+     * 3 ns per second, including any change of slope. */
     {
-        double dur = fabs(err) / TK_SLEW_NS_PER_S * 1.0e9;
-        tk->slew_end = now_local + (int64_t)llround(dur);
-        if (tk->slew_end <= now_local)
-            tk->slew_end = now_local + 1;
+        double old_slope = tk->out_slope;
+        double want = tk->model_slope + err * 1.0e-9;
+        double delta = want - old_slope;
+        const double lim = 3.0e-9;
+
+        if (delta > lim)
+            delta = lim;
+        if (delta < -lim)
+            delta = -lim;
+        tk->out_slope = old_slope + delta;
+        tk->out_ref_local = now_local;
+        tk->out_posix_at_ref = out_now;
+        tk->slew = 0;
+        tk->slew_full = 0.0;
     }
     return 0;
 }
