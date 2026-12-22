@@ -4,6 +4,7 @@ if(ESP_PLATFORM)
             "src/nmea.c"
             "src/diag.c"
             "src/timekeeper.c"
+            "src/cal.c"
             "src/app.c"
         INCLUDE_DIRS "include"
         REQUIRES core
@@ -13,6 +14,7 @@ else()
         src/nmea.c
         src/diag.c
         src/timekeeper.c
+        src/cal.c
         src/app.c
     )
     target_include_directories(eczas_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

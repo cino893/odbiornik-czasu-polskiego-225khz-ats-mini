@@ -1,0 +1,71 @@
+#ifndef ECZAS_APP_CAL_H
+#define ECZAS_APP_CAL_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* Time-calibration helpers: Maidenhead locator / decimal lat-lon,
+ * propagation delay to the Solec Kujawski 225 kHz transmitter, and a
+ * digit-by-digit editor (rotate a cell, click to confirm, comma or dot).
+ *
+ * Independent implementation from public Maidenhead and WGS-84 formulas.
+ * No third-party receiver source is used.
+ */
+
+#define ECZAS_CAL_TX_LAT_DEG  53.018611
+#define ECZAS_CAL_TX_LON_DEG  18.261389
+#define ECZAS_CAL_C_M_PER_S   299792458.0
+#define ECZAS_CAL_EARTH_M     6371000.0
+#define ECZAS_CAL_DELAY_MAX_US 200000
+
+typedef enum eczas_cal_edit_kind {
+    ECZAS_CAL_EDIT_LOCATOR = 0,
+    ECZAS_CAL_EDIT_LAT = 1,
+    ECZAS_CAL_EDIT_LON = 2,
+    ECZAS_CAL_EDIT_DELAY = 3
+} eczas_cal_edit_kind_t;
+
+typedef struct eczas_cal_edit {
+    eczas_cal_edit_kind_t kind;
+    char text[16];
+    uint8_t len;
+    uint8_t cursor;
+} eczas_cal_edit_t;
+
+/* Parse a 4- or 6-character Maidenhead locator. Centre of the square.
+ * Returns 0 on success, -1 if the text is not a locator.
+ */
+int eczas_cal_parse_locator(const char *text, double *lat_deg, double *lon_deg);
+
+/* Parse decimal degrees. Accepts '.' or ',' as the decimal separator.
+ * lat in [-90, 90], lon in [-180, 180]. Returns 0 on success.
+ */
+int eczas_cal_parse_deg(const char *text, int is_lat, double *deg_out);
+
+/* Great-circle distance in metres (haversine, mean Earth radius). */
+double eczas_cal_distance_m(double lat1_deg, double lon1_deg,
+                            double lat2_deg, double lon2_deg);
+
+/* One-way propagation delay from the Solec Kujawski transmitter, µs.
+ * Rounded to the nearest microsecond. 0 if the position is invalid.
+ */
+int64_t eczas_cal_prop_delay_us(double lat_deg, double lon_deg);
+
+/* Format NMEA DDMM.MMMM / DDDMM.MMMM (no hemisphere). */
+int eczas_cal_nmea_lat(double lat_deg, char *dst, size_t cap, char *hem);
+int eczas_cal_nmea_lon(double lon_deg, char *dst, size_t cap, char *hem);
+
+void eczas_cal_edit_begin(eczas_cal_edit_t *ed, eczas_cal_edit_kind_t kind,
+                          const char *initial);
+void eczas_cal_edit_rotate(eczas_cal_edit_t *ed, int dir);
+/* Confirm the current cell and move to the next. Returns 1 when the last
+ * cell was confirmed (caller should commit), 0 otherwise, -1 on error.
+ */
+int eczas_cal_edit_confirm(eczas_cal_edit_t *ed);
+int eczas_cal_edit_commit_locator(const eczas_cal_edit_t *ed,
+                                  double *lat_deg, double *lon_deg);
+int eczas_cal_edit_commit_deg(const eczas_cal_edit_t *ed, int is_lat,
+                              double *deg_out);
+int eczas_cal_edit_commit_delay(const eczas_cal_edit_t *ed, int64_t *delay_us);
+
+#endif
