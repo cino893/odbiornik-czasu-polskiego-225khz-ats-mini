@@ -1,5 +1,6 @@
 #include "ats_mini_ui.h"
 #include "ats_mini_font.h"
+#include "eczas_app/cal.h"
 #include "usb_mode_proto.h"
 
 #include <stdarg.h>
@@ -116,6 +117,12 @@ typedef enum {
     T_USB_TITLE,
     T_USB_RESTART_FMT,
     T_USB_DETECT,
+    T_CAL_TITLE,
+    T_CAL_PPM_FMT,
+    T_CAL_AUTO_ON,
+    T_CAL_AUTO_OFF,
+    T_CAL_FOOT,
+    T_CAL_EDIT_HINT,
     T_COUNT
 } txt_id_t;
 
@@ -223,6 +230,14 @@ static const char *const TXT[T_COUNT][ATS_LANG_COUNT] = {
     [T_USB_TITLE]          = { "ZMIANA TRYBU USB", "USB MODE CHANGE", "切换 USB 模式" },
     [T_USB_RESTART_FMT]    = { "Restart → %s", "Restart → %s", "重启 → %s" },
     [T_USB_DETECT]         = { "Komputer wykryje nowe urządzenie", "The PC will detect a new device", "电脑将识别到新设备" },
+    [T_CAL_TITLE]          = { "KALIBRACJA", "CALIBRATION", "时间 CAL" },
+    [T_CAL_PPM_FMT]        = { "PPM %+.2f", "PPM %+.2f", "PPM %+.2f" },
+    [T_CAL_AUTO_ON]        = { "AUTO", "AUTO", "AUTO" },
+    [T_CAL_AUTO_OFF]       = { "RĘCZNIE", "MANUAL", "MANUAL" },
+    [T_CAL_FOOT]           = { "Klik: edytuj | Długi: Menu", "Click: edit | Hold: Menu", "单击: 编辑 | 长按: 菜单" },
+    [T_CAL_EDIT_HINT]      = { "Obrót: znak | Klik: dalej | Długi: Anuluj",
+                               "Turn: digit | Click: next | Hold: cancel",
+                               "旋转: 更改 | 单击: 确认 | 长按: 取消" },
 };
 
 unsigned ats_ui_text_count(void)
@@ -550,6 +565,14 @@ static void render_header(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_
     if (ui->view == ATS_VIEW_ECZAS_TAB) {
         draw_text(ctx, 8, 2, "PCSK-225", 2, COL_CYAN);
         draw_sync_pill(ctx, 118, ui, tel);
+        draw_battery_widget(ctx, tel);
+        return;
+    }
+    if (ui->view == ATS_VIEW_CAL) {
+        char ppm_buf[20];
+        draw_text(ctx, 8, 2, TR(ctx, T_CAL_TITLE), 2, COL_CYAN);
+        fmt_line(ppm_buf, sizeof(ppm_buf), TR(ctx, T_CAL_PPM_FMT), (double)tel->ppm);
+        draw_text_right(ctx, 236, 7, ppm_buf, 1, COL_MUTED);
         draw_battery_widget(ctx, tel);
         return;
     }
@@ -1017,10 +1040,10 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
             draw_text_centered(ctx, 282, ry + 6, checked ? TR(ctx, T_ON) : TR(ctx, T_OFF), 1,
                                (editing || checked) ? COL_BG : COL_TEXT);
         } else {
-            uint16_t lbl_col = (item == ATS_MENU_ECZAS_TAB) ? COL_CYAN : (sel ? COL_TEXT : COL_MUTED);
+            uint16_t lbl_col = (item == ATS_MENU_ECZAS_TAB || item == ATS_MENU_CAL) ? COL_CYAN : (sel ? COL_TEXT : COL_MUTED);
             uint16_t idle_col = sel ? COL_AMBER : COL_TEXT;
             draw_text(ctx, 12, ry + 6, ats_menu_item_label(item, ctx->lang), 1, lbl_col);
-            if (item == ATS_MENU_ECZAS_TAB) {
+            if (item == ATS_MENU_ECZAS_TAB || item == ATS_MENU_CAL) {
                 draw_text_right(ctx, 304, ry + 6, TR(ctx, T_OPEN), 1, COL_CYAN);
             } else if (item == ATS_MENU_MODE) {
                 ats_radio_mode_t m = editing ? (ats_radio_mode_t)ui->edit_val : ui->mode;
@@ -1099,6 +1122,108 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
     }
 }
 
+static void cal_row_value(const ats_ui_state_t *ui, ats_cal_item_t item, char *dst, size_t cap)
+{
+    switch (item) {
+        case ATS_CAL_LOCATOR:
+            if (eczas_cal_format_locator(ui->cal_lat_deg, ui->cal_lon_deg, dst, cap) != 0) {
+                snprintf(dst, cap, "------");
+            }
+            break;
+        case ATS_CAL_LAT:
+            if (eczas_cal_format_lat_edit(ui->cal_lat_deg, dst, cap) != 0) {
+                snprintf(dst, cap, "+00.0000N");
+            }
+            break;
+        case ATS_CAL_LON:
+            if (eczas_cal_format_lon_edit(ui->cal_lon_deg, dst, cap) != 0) {
+                snprintf(dst, cap, "+000.0000E");
+            }
+            break;
+        case ATS_CAL_ANALOG:
+            (void)eczas_cal_format_delay_edit(ui->cal_analog_us, dst, cap);
+            break;
+        case ATS_CAL_PROP:
+            (void)eczas_cal_format_delay_edit(ui->cal_prop_us, dst, cap);
+            break;
+        default:
+            dst[0] = 0;
+            break;
+    }
+}
+
+static void render_cal_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
+{
+    char loc[8];
+    char summary[48];
+    char val[16];
+    int i;
+
+    (void)tel;
+    fill_rect(ctx, 4, 26, 312, 18, COL_CARD);
+    draw_rect_frame(ctx, 4, 26, 312, 18, COL_BORDER);
+    if (eczas_cal_format_locator(ui->cal_lat_deg, ui->cal_lon_deg, loc, sizeof loc) != 0) {
+        snprintf(loc, sizeof loc, "------");
+    }
+    snprintf(summary, sizeof summary, "LOC %s  A %ld  P %ld%s", loc,
+             (long)ui->cal_analog_us, (long)ui->cal_prop_us, ui->cal_prop_auto ? " AUTO" : "");
+    draw_text(ctx, 10, 30, summary, 1, COL_TEXT);
+
+    if (ui->cal_editing) {
+        int x = 16;
+        fill_rect(ctx, 4, 48, 312, 92, COL_CARD);
+        draw_rect_frame(ctx, 4, 48, 312, 92, COL_AMBER);
+        draw_text(ctx, 12, 54, ats_cal_item_label((ats_cal_item_t)ui->cal_cursor, ctx->lang), 1, COL_AMBER);
+        for (i = 0; i < (int)ui->cal_edit_len; ++i) {
+            char cell[2] = { ui->cal_edit_text[i], 0 };
+            bool cur = (i == (int)ui->cal_edit_cursor);
+            int cw = 18;
+            if (cur) {
+                fill_rect(ctx, x - 2, 78, cw, 22, COL_AMBER);
+                draw_text(ctx, x, 82, cell, 2, COL_BG);
+            } else {
+                draw_text(ctx, x, 82, cell, 2, COL_TEXT);
+            }
+            x += cw;
+        }
+    } else {
+        for (int slot = 0; slot < ATS_CAL_VISIBLE_ROWS; ++slot) {
+            int idx = (int)ui->cal_scroll + slot;
+            int ry;
+            bool sel;
+            ats_cal_item_t item;
+            if (idx >= ATS_CAL_COUNT) {
+                break;
+            }
+            ry = 48 + slot * 18;
+            sel = (idx == (int)ui->cal_cursor);
+            item = (ats_cal_item_t)idx;
+            fill_rect(ctx, 4, ry, 306, 16, sel ? COL_CARD_HI : COL_CARD);
+            if (sel) {
+                fill_rect(ctx, 4, ry, 3, 16, COL_CYAN);
+                draw_rect_frame(ctx, 4, ry, 306, 16, COL_CYAN);
+            }
+            draw_text(ctx, 12, ry + 3, ats_cal_item_label(item, ctx->lang), 1, sel ? COL_TEXT : COL_MUTED);
+            if (item == ATS_CAL_AUTO) {
+                draw_text_right(ctx, 304, ry + 3,
+                                ui->cal_prop_auto ? TR(ctx, T_CAL_AUTO_ON) : TR(ctx, T_CAL_AUTO_OFF),
+                                1, ui->cal_prop_auto ? COL_GREEN : COL_MUTED);
+            } else if (item == ATS_CAL_BACK) {
+                draw_text_right(ctx, 304, ry + 3, "←", 1, sel ? COL_CYAN : COL_MUTED);
+            } else {
+                cal_row_value(ui, item, val, sizeof val);
+                draw_text_right(ctx, 304, ry + 3, val, 1, sel ? COL_AMBER : COL_TEXT);
+            }
+        }
+        draw_scrollbar(ctx, 48, 88, ui->cal_scroll, ATS_CAL_VISIBLE_ROWS, ATS_CAL_COUNT);
+    }
+
+    fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
+    fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
+    draw_text(ctx, 8, 152, TR(ctx, ui->cal_editing ? T_CAL_EDIT_HINT : T_CAL_FOOT), 1,
+              ui->cal_editing ? COL_AMBER : COL_TEXT);
+}
+
 static void render_usb_reboot_overlay(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
 {
     char line[64];
@@ -1150,6 +1275,7 @@ void ats_ui_render_strip(const ats_ui_state_t *ui,
         case ATS_VIEW_ANTENNA:   render_antenna_screen(&ctx, ui, tel); break;
         case ATS_VIEW_MENU:      render_menu_screen(&ctx, ui, tel); break;
         case ATS_VIEW_ECZAS_TAB: render_eczas_tab_screen(&ctx, ui, tel); break;
+        case ATS_VIEW_CAL:       render_cal_screen(&ctx, ui, tel); break;
         case ATS_VIEW_CLOCK:
         default:                 render_clock_screen(&ctx, ui, tel); break;
     }

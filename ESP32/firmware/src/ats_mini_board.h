@@ -47,6 +47,10 @@ void ats_mini_sync_system_state(ats_wifi_state_t wifi_state,
                                 bool usb_audio_on);
 int ats_mini_handle_cmd(const char *raw_line);
 void ats_mini_emit_telemetry(void);
+void ats_mini_update_ppm(float ppm);
+/* Copy a pending site-calibration apply (boot, CLI or encoder). True if pending. */
+bool ats_mini_poll_site_apply(double *lat_deg, double *lon_deg,
+                              int32_t *analog_delay_us, int32_t *prop_delay_us);
 
 #ifdef __cplusplus
 }

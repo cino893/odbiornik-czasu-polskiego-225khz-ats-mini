@@ -100,7 +100,11 @@ add_executable(ats_mini
 target_link_libraries(ats_mini PRIVATE m)
 target_include_directories(ats_mini PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/firmware/src)
+    ${CMAKE_SOURCE_DIR}/firmware/src
+    ${CMAKE_SOURCE_DIR}/app/include)
+target_sources(ats_mini PRIVATE
+    ${CMAKE_SOURCE_DIR}/firmware/src/ats_site_cal.c
+    ${CMAKE_SOURCE_DIR}/app/src/cal.c)
 target_compile_definitions(ats_mini PRIVATE ATS_RENDER_TEXT_AUDIT=1)
 target_compile_features(ats_mini PRIVATE c_std_11)
 add_test(NAME ats_mini COMMAND ats_mini)
@@ -116,6 +120,22 @@ add_executable(ats_sim_dump
     ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_render.c)
 target_link_libraries(ats_sim_dump PRIVATE m)
 target_include_directories(ats_sim_dump PRIVATE
-    ${CMAKE_SOURCE_DIR}/firmware/src)
+    ${CMAKE_SOURCE_DIR}/firmware/src
+    ${CMAKE_SOURCE_DIR}/app/include)
+target_sources(ats_sim_dump PRIVATE
+    ${CMAKE_SOURCE_DIR}/firmware/src/ats_site_cal.c
+    ${CMAKE_SOURCE_DIR}/app/src/cal.c)
 target_compile_features(ats_sim_dump PRIVATE c_std_11)
 add_test(NAME ats_sim_dump_selfcheck COMMAND ats_sim_dump --selfcheck)
+
+# Host-buildable site calibration blob + CLI parsers (LOC/LAT/LON/DELAY).
+add_executable(site_cal
+    ${CMAKE_SOURCE_DIR}/firmware/test/test_site_cal.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/ats_site_cal.c
+    ${CMAKE_SOURCE_DIR}/app/src/cal.c)
+target_link_libraries(site_cal PRIVATE m)
+target_include_directories(site_cal PRIVATE
+    ${CMAKE_SOURCE_DIR}/firmware/src
+    ${CMAKE_SOURCE_DIR}/app/include)
+target_compile_features(site_cal PRIVATE c_std_11)
+add_test(NAME site_cal COMMAND site_cal)

@@ -165,6 +165,100 @@ int eczas_cal_nmea_lon(double lon_deg, char *dst, size_t cap, char *hem)
     return format_nmea(lon_deg, 3, dst, cap, hem, 'E', 'W');
 }
 
+int eczas_cal_format_locator(double lat_deg, double lon_deg, char *dst, size_t cap)
+{
+    double lon;
+    double lat;
+    int f_lon, f_lat, s_lon, s_lat, ss_lon, ss_lat;
+
+    if (!dst || cap < 7)
+        return -1;
+    if (lat_deg < -90.0 || lat_deg > 90.0 || lon_deg < -180.0 || lon_deg > 180.0)
+        return -1;
+    lon = lon_deg + 180.0;
+    lat = lat_deg + 90.0;
+    if (lon >= 360.0)
+        lon = 359.999999;
+    if (lat >= 180.0)
+        lat = 179.999999;
+    if (lon < 0.0)
+        lon = 0.0;
+    if (lat < 0.0)
+        lat = 0.0;
+    f_lon = (int)(lon / 20.0);
+    f_lat = (int)(lat / 10.0);
+    lon -= (double)f_lon * 20.0;
+    lat -= (double)f_lat * 10.0;
+    s_lon = (int)(lon / 2.0);
+    s_lat = (int)lat;
+    lon -= (double)s_lon * 2.0;
+    lat -= (double)s_lat;
+    ss_lon = (int)(lon / (2.0 / 24.0));
+    ss_lat = (int)(lat / (1.0 / 24.0));
+    if (f_lon > 17)
+        f_lon = 17;
+    if (f_lat > 17)
+        f_lat = 17;
+    if (s_lon > 9)
+        s_lon = 9;
+    if (s_lat > 9)
+        s_lat = 9;
+    if (ss_lon > 23)
+        ss_lon = 23;
+    if (ss_lat > 23)
+        ss_lat = 23;
+    dst[0] = (char)('A' + f_lon);
+    dst[1] = (char)('A' + f_lat);
+    dst[2] = (char)('0' + s_lon);
+    dst[3] = (char)('0' + s_lat);
+    dst[4] = (char)('A' + ss_lon);
+    dst[5] = (char)('A' + ss_lat);
+    dst[6] = 0;
+    return 0;
+}
+
+int eczas_cal_format_lat_edit(double lat_deg, char *dst, size_t cap)
+{
+    char hem;
+    int n;
+
+    if (!dst || cap < 10)
+        return -1;
+    if (lat_deg < -90.0 || lat_deg > 90.0)
+        return -1;
+    hem = (lat_deg < 0.0) ? 'S' : 'N';
+    n = snprintf(dst, cap, "+%07.4f%c", fabs(lat_deg), hem);
+    return (n == 9) ? 0 : -1;
+}
+
+int eczas_cal_format_lon_edit(double lon_deg, char *dst, size_t cap)
+{
+    char hem;
+    int n;
+
+    if (!dst || cap < 11)
+        return -1;
+    if (lon_deg < -180.0 || lon_deg > 180.0)
+        return -1;
+    hem = (lon_deg < 0.0) ? 'W' : 'E';
+    n = snprintf(dst, cap, "+%08.4f%c", fabs(lon_deg), hem);
+    return (n == 10) ? 0 : -1;
+}
+
+int eczas_cal_format_delay_edit(int64_t delay_us, char *dst, size_t cap)
+{
+    int n;
+
+    if (!dst || cap < 7)
+        return -1;
+    if (delay_us < 0)
+        delay_us = 0;
+    if (delay_us > ECZAS_CAL_DELAY_MAX_US)
+        delay_us = ECZAS_CAL_DELAY_MAX_US;
+    n = snprintf(dst, cap, "%06ld", (long)delay_us);
+    return (n == 6) ? 0 : -1;
+}
+
 static const char *charset_for(eczas_cal_edit_kind_t kind, uint8_t cursor,
                                uint8_t len)
 {

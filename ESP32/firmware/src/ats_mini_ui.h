@@ -20,6 +20,7 @@ extern "C" {
 #define ATS_BFO_UI_STEP_HZ       5
 #define ATS_MENU_VISIBLE_ROWS    5
 #define ATS_ECZAS_VISIBLE_ROWS   4
+#define ATS_CAL_VISIBLE_ROWS     5
 
 typedef enum {
     ATS_MODE_ECZAS_SSB = 0,  /* 224 kHz USB + BFO -> PCSK-225 atomic time */
@@ -42,8 +43,9 @@ typedef enum {
     ATS_VIEW_ANTENNA = 2,    /* Ekran 3: Strojenie Anteny + diagnostyka IO11 */
     ATS_VIEW_MENU = 3,       /* Ekran 4: Menu Projektu */
     ATS_VIEW_ECZAS_TAB = 4,  /* Zakładka PCSK-225: podgląd + checkboxy HTTP/DNR/Głośnik + Tryb USB */
+    ATS_VIEW_CAL = 5,        /* Kalibracja czasu: locator / lat / lon / delays */
     ATS_VIEW_LIVE_COUNT = 3,
-    ATS_VIEW_COUNT = 5
+    ATS_VIEW_COUNT = 6
 } ats_screen_view_t;
 
 /* Settings (Tryb pracy .. Język, except Auto-strojenie ant.) are edited with
@@ -66,17 +68,29 @@ typedef enum {
     ATS_MENU_ROTATION = 11,  /* Obrót ekranu (0° / 180°) */
     ATS_MENU_ENCODER = 12,   /* Enkoder (Pełny / Półkrok) */
     ATS_MENU_LANG = 13,      /* Język / Language / 语言 (Polski / English / 中文) */
-    ATS_MENU_BOOTLOADER = 14,/* Tryb wgrywania (BOOT): ROM USB download mode */
-    ATS_MENU_BACK = 15,      /* Powrót */
-    ATS_MENU_USB_NTP = 16,   /* Własny only: [✓] USB: NTP + WWW (USB-NCM 192.168.7.1) */
-    ATS_MENU_USB_AUDIO = 17, /* Własny only: [✓] USB: Radio (Audio UAC1 16 kHz) */
-    ATS_MENU_USB_NMEA = 18,  /* Własny only: [ ] USB: Czas (NMEA COM) */
-    ATS_MENU_COUNT = 19
+    ATS_MENU_CAL = 14,       /* Kalibracja czasu -> dedicated digit-editor view */
+    ATS_MENU_BOOTLOADER = 15,/* Tryb wgrywania (BOOT): ROM USB download mode */
+    ATS_MENU_BACK = 16,      /* Powrót */
+    ATS_MENU_USB_NTP = 17,   /* Własny only: [✓] USB: NTP + WWW (USB-NCM 192.168.7.1) */
+    ATS_MENU_USB_AUDIO = 18, /* Własny only: [✓] USB: Radio (Audio UAC1 16 kHz) */
+    ATS_MENU_USB_NMEA = 19,  /* Własny only: [ ] USB: Czas (NMEA COM) */
+    ATS_MENU_COUNT = 20
 } ats_menu_item_t;
 
 /* Rows of MENU PROJEKTU without / with the Własny checkboxes. */
-#define ATS_MENU_ROWS_BASE       16u
-#define ATS_MENU_ROWS_CUSTOM     19u
+#define ATS_MENU_ROWS_BASE       17u
+#define ATS_MENU_ROWS_CUSTOM     20u
+
+typedef enum {
+    ATS_CAL_LOCATOR = 0,     /* Maidenhead locator JO92AA */
+    ATS_CAL_LAT = 1,         /* +52.2418N */
+    ATS_CAL_LON = 2,         /* +021.0456E */
+    ATS_CAL_ANALOG = 3,      /* analog delay, 6 digits µs */
+    ATS_CAL_PROP = 4,        /* propagation delay, 6 digits µs */
+    ATS_CAL_AUTO = 5,        /* prop delay AUTO from lat/lon */
+    ATS_CAL_BACK = 6,        /* back to MENU PROJEKTU */
+    ATS_CAL_COUNT = 7
+} ats_cal_item_t;
 
 typedef enum {
     ATS_ECZAS_HTTP_WIFI = 0,     /* [ ] Serwer HTTP + Wi-Fi (edycja: klik, obrót, klik) */
@@ -116,11 +130,12 @@ typedef enum {
     ATS_ACT_ENCODER_APPLY    = (1u << 8),
     ATS_ACT_BOOTLOADER       = (1u << 9),
     ATS_ACT_ANT_TUNE         = (1u << 10), /* start (or cancel a running) ANTCAP scan */
-    ATS_ACT_LANG_APPLY       = (1u << 11)  /* LCD language changed: redraw + save NVS prefs */
+    ATS_ACT_LANG_APPLY       = (1u << 11), /* LCD language changed: redraw + save NVS prefs */
+    ATS_ACT_CAL_APPLY        = (1u << 12)  /* site calibration committed: NVS + apply delays */
 } ats_ui_action_t;
 
 /* Every ats_ui_action_t bit fits the 16-bit ats_ui_state_t.pending_actions. */
-#define ATS_ACT_ALL_MASK         0x0FFFu
+#define ATS_ACT_ALL_MASK         0x1FFFu
 
 /* Full-screen reboot notice while the board persists a new USB mode or enters
  * the ROM USB download bootloader. */
@@ -175,6 +190,20 @@ typedef struct {
     bool dirty_rotation;     /* caller should update LCD MADCTL rotation */
     uint8_t lang;            /* ats_lang_t LCD language (NVS prefs v4), default ATS_LANG_PL */
     uint16_t pending_actions;/* accumulated ats_ui_action_t bitmask (ATS_ACT_ALL_MASK) */
+    /* Site time calibration (NVS namespace ats_site, not the 24-byte radio prefs). */
+    double cal_lat_deg;
+    double cal_lon_deg;
+    int32_t cal_analog_us;
+    int32_t cal_prop_us;
+    bool cal_prop_auto;
+    uint8_t cal_cursor;
+    uint8_t cal_scroll;
+    bool cal_editing;
+    uint8_t cal_edit_kind;
+    char cal_edit_text[16];
+    uint8_t cal_edit_len;
+    uint8_t cal_edit_cursor;
+    bool dirty_cal;
 } ats_ui_state_t;
 
 /* NVS persisted user radio/display preferences (opt-in Wi-Fi/DNR/USB are NEVER persisted!) */
@@ -256,6 +285,7 @@ typedef struct {
     uint8_t ant_res_snr;
     uint8_t ant_auto_rssi;   /* averaged RSSI/SNR measured with ANTCAP = AUTO */
     uint8_t ant_auto_snr;
+    float ppm;               /* eczas_app_ppm(): autocalibrated local-clock error */
 } ats_ui_telemetry_t;
 
 typedef enum {
@@ -419,6 +449,9 @@ const char *ats_menu_item_label(ats_menu_item_t item, ats_lang_t lang);
 const char *ats_menu_item_label_pl(ats_menu_item_t item);
 const char *ats_eczas_tab_label(ats_eczas_tab_item_t item, ats_lang_t lang);
 const char *ats_eczas_tab_label_pl(ats_eczas_tab_item_t item);
+const char *ats_cal_item_label(ats_cal_item_t item, ats_lang_t lang);
+void ats_ui_cal_from_site(ats_ui_state_t *ui, double lat_deg, double lon_deg,
+                          int32_t analog_us, int32_t prop_us, bool prop_auto);
 /* LCD label of a USB mode (PL = usb_mode_label_pl()). */
 const char *ats_usb_mode_label(int usb_mode, ats_lang_t lang);
 

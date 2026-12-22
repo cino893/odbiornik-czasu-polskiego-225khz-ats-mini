@@ -1,4 +1,6 @@
 #include "ats_mini_ui.h"
+#include "ats_site_cal.h"
+#include "eczas_app/cal.h"
 #include "si4732_proto.h"
 #include "usb_mode_proto.h"
 
@@ -60,6 +62,7 @@ static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
     "Obrót ekranu",
     "Enkoder",
     "Język",
+    "Kalibracja czasu",
     "Tryb wgrywania (BOOT)",
     "Powrót",
     "USB: NTP + WWW",
@@ -82,6 +85,7 @@ static const char *const EN_MENU_LABELS[ATS_MENU_COUNT] = {
     "Screen rotation",
     "Encoder",
     "Language",
+    "Time calibration",
     "Flash mode (BOOT)",
     "Back",
     "USB: NTP + WWW",
@@ -104,6 +108,7 @@ static const char *const ZH_MENU_LABELS[ATS_MENU_COUNT] = {
     "屏幕旋转",
     "编码器",
     "语言",
+    "时间 CAL",
     "烧录模式 (BOOT)",
     "返回",
     "USB: NTP + WWW",
@@ -139,6 +144,36 @@ static const char *const ZH_ECZAS_TAB_LABELS[ATS_ECZAS_TAB_COUNT] = {
     "内置扬声器",
     "原子钟视图",
     "天线调谐 225 kHz",
+    "返回菜单"
+};
+
+static const char *const PL_CAL_LABELS[ATS_CAL_COUNT] = {
+    "Lokator",
+    "Szerokość",
+    "Długość",
+    "Opóźnienie analog.",
+    "Opóźnienie propag.",
+    "Propagacja AUTO",
+    "Powrót do Menu"
+};
+
+static const char *const EN_CAL_LABELS[ATS_CAL_COUNT] = {
+    "Locator",
+    "Latitude",
+    "Longitude",
+    "Analog delay",
+    "Prop. delay",
+    "Prop. AUTO",
+    "Back to menu"
+};
+
+static const char *const ZH_CAL_LABELS[ATS_CAL_COUNT] = {
+    "LOC",
+    "LAT",
+    "LON",
+    "ANALOG",
+    "PROP",
+    "AUTO",
     "返回菜单"
 };
 
@@ -270,6 +305,11 @@ void ats_ui_init(ats_ui_state_t *ui)
     ui->dirty_rotation = true;
     ui->lang = (uint8_t)ATS_LANG_PL;
     ui->pending_actions = (uint16_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_BACKLIGHT_APPLY | ATS_ACT_ROTATION_APPLY);
+    ui->cal_lat_deg = ATS_SITE_DEFAULT_LAT;
+    ui->cal_lon_deg = ATS_SITE_DEFAULT_LON;
+    ui->cal_analog_us = 0;
+    ui->cal_prop_us = 0;
+    ui->cal_prop_auto = false;
 }
 
 static int clamp_int(int v, int lo, int hi)
@@ -560,6 +600,179 @@ static uint32_t edit_click(ats_ui_state_t *ui, ats_menu_item_t item, bool *editi
     return edit_commit(ui, item);
 }
 
+static void cal_clamp_scroll(ats_ui_state_t *ui)
+{
+    clamp_scroll(ui->cal_cursor, &ui->cal_scroll, ATS_CAL_VISIBLE_ROWS, ATS_CAL_COUNT);
+}
+
+static void cal_refresh_auto(ats_ui_state_t *ui)
+{
+    ats_site_cal_t s;
+
+    s.lat_deg = ui->cal_lat_deg;
+    s.lon_deg = ui->cal_lon_deg;
+    s.analog_delay_us = ui->cal_analog_us;
+    s.prop_delay_us = ui->cal_prop_us;
+    s.prop_auto = ui->cal_prop_auto;
+    ats_site_apply_auto(&s);
+    ui->cal_lat_deg = s.lat_deg;
+    ui->cal_lon_deg = s.lon_deg;
+    ui->cal_analog_us = s.analog_delay_us;
+    ui->cal_prop_us = s.prop_delay_us;
+    ui->cal_prop_auto = s.prop_auto;
+}
+
+static void cal_mark_dirty(ats_ui_state_t *ui)
+{
+    ui->dirty_cal = true;
+}
+
+static void cal_edit_sync(ats_ui_state_t *ui, const eczas_cal_edit_t *ed)
+{
+    memcpy(ui->cal_edit_text, ed->text, sizeof ui->cal_edit_text);
+    ui->cal_edit_len = ed->len;
+    ui->cal_edit_cursor = ed->cursor;
+    ui->cal_edit_kind = (uint8_t)ed->kind;
+}
+
+static void cal_edit_load(const ats_ui_state_t *ui, eczas_cal_edit_t *ed)
+{
+    memset(ed, 0, sizeof(*ed));
+    ed->kind = (eczas_cal_edit_kind_t)ui->cal_edit_kind;
+    memcpy(ed->text, ui->cal_edit_text, sizeof ed->text);
+    ed->len = ui->cal_edit_len;
+    ed->cursor = ui->cal_edit_cursor;
+}
+
+static uint32_t cal_begin_edit(ats_ui_state_t *ui)
+{
+    eczas_cal_edit_t ed;
+    char initial[16];
+    eczas_cal_edit_kind_t kind;
+
+    initial[0] = 0;
+    switch ((ats_cal_item_t)ui->cal_cursor) {
+        case ATS_CAL_LOCATOR:
+            kind = ECZAS_CAL_EDIT_LOCATOR;
+            (void)eczas_cal_format_locator(ui->cal_lat_deg, ui->cal_lon_deg, initial, sizeof initial);
+            break;
+        case ATS_CAL_LAT:
+            kind = ECZAS_CAL_EDIT_LAT;
+            (void)eczas_cal_format_lat_edit(ui->cal_lat_deg, initial, sizeof initial);
+            break;
+        case ATS_CAL_LON:
+            kind = ECZAS_CAL_EDIT_LON;
+            (void)eczas_cal_format_lon_edit(ui->cal_lon_deg, initial, sizeof initial);
+            break;
+        case ATS_CAL_ANALOG:
+            kind = ECZAS_CAL_EDIT_DELAY;
+            (void)eczas_cal_format_delay_edit(ui->cal_analog_us, initial, sizeof initial);
+            break;
+        case ATS_CAL_PROP:
+            kind = ECZAS_CAL_EDIT_DELAY;
+            (void)eczas_cal_format_delay_edit(ui->cal_prop_us, initial, sizeof initial);
+            break;
+        default:
+            return (uint32_t)ATS_ACT_NONE;
+    }
+    eczas_cal_edit_begin(&ed, kind, initial);
+    cal_edit_sync(ui, &ed);
+    ui->cal_editing = true;
+    return (uint32_t)ATS_ACT_NONE;
+}
+
+static uint32_t cal_commit_edit(ats_ui_state_t *ui)
+{
+    eczas_cal_edit_t ed;
+    double lat = ui->cal_lat_deg;
+    double lon = ui->cal_lon_deg;
+    int64_t delay = 0;
+
+    cal_edit_load(ui, &ed);
+    ui->cal_editing = false;
+    switch ((ats_cal_item_t)ui->cal_cursor) {
+        case ATS_CAL_LOCATOR:
+            if (eczas_cal_edit_commit_locator(&ed, &lat, &lon) != 0) {
+                return (uint32_t)ATS_ACT_NONE;
+            }
+            ui->cal_lat_deg = lat;
+            ui->cal_lon_deg = lon;
+            break;
+        case ATS_CAL_LAT:
+            if (eczas_cal_edit_commit_deg(&ed, 1, &lat) != 0) {
+                return (uint32_t)ATS_ACT_NONE;
+            }
+            ui->cal_lat_deg = lat;
+            break;
+        case ATS_CAL_LON:
+            if (eczas_cal_edit_commit_deg(&ed, 0, &lon) != 0) {
+                return (uint32_t)ATS_ACT_NONE;
+            }
+            ui->cal_lon_deg = lon;
+            break;
+        case ATS_CAL_ANALOG:
+            if (eczas_cal_edit_commit_delay(&ed, &delay) != 0) {
+                return (uint32_t)ATS_ACT_NONE;
+            }
+            ui->cal_analog_us = (int32_t)delay;
+            break;
+        case ATS_CAL_PROP:
+            if (eczas_cal_edit_commit_delay(&ed, &delay) != 0) {
+                return (uint32_t)ATS_ACT_NONE;
+            }
+            ui->cal_prop_us = (int32_t)delay;
+            ui->cal_prop_auto = false;
+            break;
+        default:
+            return (uint32_t)ATS_ACT_NONE;
+    }
+    cal_refresh_auto(ui);
+    cal_mark_dirty(ui);
+    return (uint32_t)ATS_ACT_CAL_APPLY;
+}
+
+static uint32_t handle_cal_click(ats_ui_state_t *ui)
+{
+    if (ui->cal_editing) {
+        eczas_cal_edit_t ed;
+        int done;
+
+        cal_edit_load(ui, &ed);
+        done = eczas_cal_edit_confirm(&ed);
+        cal_edit_sync(ui, &ed);
+        if (done == 1) {
+            return cal_commit_edit(ui);
+        }
+        return (uint32_t)ATS_ACT_NONE;
+    }
+    switch ((ats_cal_item_t)ui->cal_cursor) {
+        case ATS_CAL_AUTO:
+            ui->cal_prop_auto = !ui->cal_prop_auto;
+            cal_refresh_auto(ui);
+            cal_mark_dirty(ui);
+            return (uint32_t)ATS_ACT_CAL_APPLY;
+        case ATS_CAL_BACK:
+            ui->view = ATS_VIEW_MENU;
+            return (uint32_t)ATS_ACT_NONE;
+        default:
+            return cal_begin_edit(ui);
+    }
+}
+
+void ats_ui_cal_from_site(ats_ui_state_t *ui, double lat_deg, double lon_deg,
+                          int32_t analog_us, int32_t prop_us, bool prop_auto)
+{
+    if (ui == NULL) {
+        return;
+    }
+    ui->cal_lat_deg = lat_deg;
+    ui->cal_lon_deg = lon_deg;
+    ui->cal_analog_us = analog_us;
+    ui->cal_prop_us = prop_us;
+    ui->cal_prop_auto = prop_auto;
+    cal_refresh_auto(ui);
+}
+
 uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta)
 {
     uint32_t act = (uint32_t)ATS_ACT_NONE;
@@ -567,7 +780,18 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta)
         return act;
     }
 
-    if (ui->view == ATS_VIEW_ECZAS_TAB && ui->eczas_editing) {
+    if (ui->view == ATS_VIEW_CAL && ui->cal_editing) {
+        eczas_cal_edit_t ed;
+        cal_edit_load(ui, &ed);
+        eczas_cal_edit_rotate(&ed, (delta > 0) ? 1 : -1);
+        cal_edit_sync(ui, &ed);
+    } else if (ui->view == ATS_VIEW_CAL) {
+        int next = (int)ui->cal_cursor + (delta > 0 ? 1 : -1);
+        if (next < 0) next = 0;
+        if (next >= ATS_CAL_COUNT) next = ATS_CAL_COUNT - 1;
+        ui->cal_cursor = (uint8_t)next;
+        cal_clamp_scroll(ui);
+    } else if (ui->view == ATS_VIEW_ECZAS_TAB && ui->eczas_editing) {
         ats_menu_item_t item = eczas_edit_item((ats_eczas_tab_item_t)ui->eczas_cursor);
         ui->edit_val = edit_step_value(item, ui->edit_val, delta);
     } else if (ui->view == ATS_VIEW_ECZAS_TAB) {
@@ -635,6 +859,11 @@ static uint32_t handle_menu_click(ats_ui_state_t *ui)
             ui->eczas_editing = false;
             clamp_scroll(ui->eczas_cursor, &ui->eczas_scroll, ATS_ECZAS_VISIBLE_ROWS, ATS_ECZAS_TAB_COUNT);
             return (uint32_t)ATS_ACT_NONE;
+        case ATS_MENU_CAL:
+            ui->view = ATS_VIEW_CAL;
+            ui->cal_editing = false;
+            cal_clamp_scroll(ui);
+            return (uint32_t)ATS_ACT_NONE;
         case ATS_MENU_ANT_TUNE:
             /* Click: AUTO -> start scan; running scan -> cancel; manual ANTCAP -> back to AUTO */
             if (!ui->ant_tune_busy && ui->antcap != 0u) {
@@ -656,6 +885,20 @@ uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev)
 {
     uint32_t act = (uint32_t)ATS_ACT_NONE;
     if (ui == NULL || ev == ATS_BTN_NONE) {
+        return act;
+    }
+
+    if (ui->view == ATS_VIEW_CAL) {
+        if (ev == ATS_BTN_LONG) {
+            if (ui->cal_editing) {
+                ui->cal_editing = false;
+            } else {
+                ui->view = ATS_VIEW_MENU;
+            }
+            return act;
+        }
+        act = handle_cal_click(ui);
+        ui->pending_actions = (uint16_t)(ui->pending_actions | (act & ATS_ACT_ALL_MASK));
         return act;
     }
 
@@ -697,6 +940,7 @@ uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev)
         ui->view = ATS_VIEW_MENU;
         ui->menu_editing = false;
         ui->eczas_editing = false;
+        ui->cal_editing = false;
         menu_clamp_scroll(ui);
     }
     return act;
@@ -720,6 +964,7 @@ _Static_assert(offsetof(ats_mini_prefs_v2_t, crc32) == 16u, "ats_mini_prefs_v2_t
 _Static_assert(sizeof(ats_mini_prefs_v2_t) == 20u, "ats_mini_prefs_v2_t size");
 _Static_assert(offsetof(ats_mini_prefs_t, lang) == 18u, "v4 lang uses the v3 reserved low byte");
 _Static_assert(((unsigned)ATS_ACT_LANG_APPLY & ~ATS_ACT_ALL_MASK) == 0u, "actions fit pending_actions");
+_Static_assert(((unsigned)ATS_ACT_CAL_APPLY & ~ATS_ACT_ALL_MASK) == 0u, "cal action fits pending_actions");
 
 static uint16_t clamp_lw_freq(uint16_t f)
 {
@@ -1115,6 +1360,7 @@ const char *ats_view_name(ats_screen_view_t view)
         case ATS_VIEW_ANTENNA:   return "antenna";
         case ATS_VIEW_MENU:      return "menu";
         case ATS_VIEW_ECZAS_TAB: return "eczas";
+        case ATS_VIEW_CAL:       return "cal";
         default:                 return "clock";
     }
 }
@@ -1145,6 +1391,15 @@ const char *ats_eczas_tab_label(ats_eczas_tab_item_t item, ats_lang_t lang)
 const char *ats_eczas_tab_label_pl(ats_eczas_tab_item_t item)
 {
     return ats_eczas_tab_label(item, ATS_LANG_PL);
+}
+
+const char *ats_cal_item_label(ats_cal_item_t item, ats_lang_t lang)
+{
+    if ((int)item < 0 || item >= ATS_CAL_COUNT) {
+        return "";
+    }
+    return (lang == ATS_LANG_EN) ? EN_CAL_LABELS[item] :
+           (lang == ATS_LANG_ZH) ? ZH_CAL_LABELS[item] : PL_CAL_LABELS[item];
 }
 
 uint8_t ats_weekday_from_ymd(uint16_t year, uint8_t month, uint8_t day)

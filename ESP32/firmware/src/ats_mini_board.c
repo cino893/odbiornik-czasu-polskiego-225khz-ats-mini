@@ -1,6 +1,8 @@
 #include "ats_mini_board.h"
 #include "ats_mini_lcd.h"
 #include "ats_mini_si4732.h"
+#include "ats_site_cal.h"
+#include "eczas_app/cal.h"
 #include "hal_esp32.h"
 #include "usb_device.h"
 
@@ -26,6 +28,8 @@ static const char *TAG = "ats_board";
 #define PREFS_NVS_NS       "ats_cfg"
 #define PREFS_NVS_KEY      "prefs"
 #define PREFS_DEBOUNCE_MS  3000u
+#define SITE_NVS_NS        ATS_SITE_NVS_NS
+#define SITE_NVS_KEY       ATS_SITE_NVS_KEY
 /* LCD "ZMIANA TRYBU USB" / "TRYB BOOTLOADER..." notice + reply flush before restart. */
 #define USB_REBOOT_DELAY_MS 400u
 /* ANTCAP scan timing: ATS_ANT_{AM,SSB}_SETTLE_MS after AM_TUNE_FREQ + STC, then
@@ -74,6 +78,10 @@ static bool s_ui_redraw_req = true;
 static bool s_prefs_dirty;
 static uint32_t s_prefs_dirty_since_ms;
 static ats_board_ctrl_req_t s_ctrl_req;
+static ats_site_cal_t s_site;
+static bool s_site_apply_pending;
+static float s_ppm;
+static bool s_site_dirty;
 
 typedef enum {
     ANT_REQ_NONE = 0,
@@ -113,6 +121,76 @@ static void prefs_mark_dirty_locked(void)
 {
     s_prefs_dirty = true;
     s_prefs_dirty_since_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+}
+
+static void site_from_ui_locked(void)
+{
+    s_site.lat_deg = s_ui.cal_lat_deg;
+    s_site.lon_deg = s_ui.cal_lon_deg;
+    s_site.analog_delay_us = s_ui.cal_analog_us;
+    s_site.prop_delay_us = s_ui.cal_prop_us;
+    s_site.prop_auto = s_ui.cal_prop_auto;
+    ats_site_apply_auto(&s_site);
+    ats_ui_cal_from_site(&s_ui, s_site.lat_deg, s_site.lon_deg,
+                         s_site.analog_delay_us, s_site.prop_delay_us, s_site.prop_auto);
+}
+
+static void site_to_ui_locked(void)
+{
+    ats_ui_cal_from_site(&s_ui, s_site.lat_deg, s_site.lon_deg,
+                         s_site.analog_delay_us, s_site.prop_delay_us, s_site.prop_auto);
+}
+
+static bool site_load_from_nvs(void)
+{
+    nvs_handle_t h;
+    ats_site_blob_t blob;
+    size_t len = 0u;
+    bool ok;
+
+    ats_site_defaults(&s_site);
+    if (nvs_open(SITE_NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return false;
+    }
+    ok = (nvs_get_blob(h, SITE_NVS_KEY, NULL, &len) == ESP_OK) &&
+         (len == sizeof(blob)) &&
+         (nvs_get_blob(h, SITE_NVS_KEY, &blob, &len) == ESP_OK) &&
+         ats_site_unpack(&blob, len, &s_site);
+    nvs_close(h);
+    if (ok) {
+        ESP_LOGI(TAG, "Loaded NVS site cal lat=%.4f lon=%.4f analog=%ld prop=%ld auto=%d",
+                 s_site.lat_deg, s_site.lon_deg, (long)s_site.analog_delay_us,
+                 (long)s_site.prop_delay_us, s_site.prop_auto ? 1 : 0);
+    } else {
+        ats_site_defaults(&s_site);
+    }
+    return ok;
+}
+
+static bool site_save_to_nvs(void)
+{
+    ats_site_blob_t blob;
+    nvs_handle_t h;
+    bool ok;
+
+    if (!ats_site_pack(&s_site, &blob)) {
+        return false;
+    }
+    if (nvs_open(SITE_NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    ok = (nvs_set_blob(h, SITE_NVS_KEY, &blob, sizeof(blob)) == ESP_OK) &&
+         (nvs_commit(h) == ESP_OK);
+    nvs_close(h);
+    return ok;
+}
+
+static void site_commit_locked(void)
+{
+    site_from_ui_locked();
+    s_site_apply_pending = true;
+    s_site_dirty = true;
+    s_ui_redraw_req = true;
 }
 
 static bool prefs_load_from_nvs(void)
@@ -426,6 +504,42 @@ bool ats_mini_poll_ctrl_req(ats_board_ctrl_req_t *out)
     }
     xSemaphoreGive(s_lock);
     return any;
+}
+
+void ats_mini_update_ppm(float ppm)
+{
+    if (!s_lock) {
+        return;
+    }
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) != pdTRUE) {
+        return;
+    }
+    s_ppm = ppm;
+    s_tel.ppm = ppm;
+    xSemaphoreGive(s_lock);
+}
+
+bool ats_mini_poll_site_apply(double *lat_deg, double *lon_deg,
+                              int32_t *analog_delay_us, int32_t *prop_delay_us)
+{
+    bool pending;
+
+    if (!lat_deg || !lon_deg || !analog_delay_us || !prop_delay_us || !s_lock) {
+        return false;
+    }
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) != pdTRUE) {
+        return false;
+    }
+    pending = s_site_apply_pending;
+    if (pending) {
+        *lat_deg = s_site.lat_deg;
+        *lon_deg = s_site.lon_deg;
+        *analog_delay_us = s_site.analog_delay_us;
+        *prop_delay_us = s_site.prop_delay_us;
+        s_site_apply_pending = false;
+    }
+    xSemaphoreGive(s_lock);
+    return pending;
 }
 
 void ats_mini_sync_system_state(ats_wifi_state_t wifi_state,
@@ -767,6 +881,127 @@ static void handle_antcap_cmd_locked(const char *arg)
     (void)eczas_hal_diag_write_line(msg);
 }
 
+static void handle_loc_cmd_locked(const char *arg)
+{
+    char msg[96];
+    char loc[8];
+    double lat = 0.0, lon = 0.0;
+
+    arg = skip_ws(arg);
+    if (*arg == '\0' || *arg == '\r' || *arg == '\n') {
+        if (eczas_cal_format_locator(s_ui.cal_lat_deg, s_ui.cal_lon_deg, loc, sizeof loc) != 0) {
+            snprintf(loc, sizeof loc, "------");
+        }
+        snprintf(msg, sizeof(msg), "LOC loc=%s lat=%.4f lon=%.4f\n",
+                 loc, s_ui.cal_lat_deg, s_ui.cal_lon_deg);
+        (void)eczas_hal_diag_write_line(msg);
+        return;
+    }
+    {
+        char tok[8];
+        size_t n = 0u;
+        while (arg[n] != '\0' && arg[n] != '\r' && arg[n] != '\n' &&
+               arg[n] != ' ' && arg[n] != '\t' && n + 1u < sizeof tok) {
+            tok[n] = arg[n];
+            n++;
+        }
+        tok[n] = 0;
+        if (eczas_cal_parse_locator(tok, &lat, &lon) != 0) {
+            (void)eczas_hal_diag_write_line("ERR LOC JO92AA\n");
+            return;
+        }
+    }
+    s_ui.cal_lat_deg = lat;
+    s_ui.cal_lon_deg = lon;
+    site_commit_locked();
+    if (eczas_cal_format_locator(s_ui.cal_lat_deg, s_ui.cal_lon_deg, loc, sizeof loc) != 0) {
+        snprintf(loc, sizeof loc, "------");
+    }
+    snprintf(msg, sizeof(msg), "LOC ok loc=%s lat=%.4f lon=%.4f\n",
+             loc, s_ui.cal_lat_deg, s_ui.cal_lon_deg);
+    (void)eczas_hal_diag_write_line(msg);
+}
+
+static void handle_lat_cmd_locked(const char *arg)
+{
+    char msg[64];
+    double lat = 0.0;
+
+    arg = skip_ws(arg);
+    if (*arg == '\0' || *arg == '\r' || *arg == '\n') {
+        snprintf(msg, sizeof(msg), "LAT lat=%.4f\n", s_ui.cal_lat_deg);
+        (void)eczas_hal_diag_write_line(msg);
+        return;
+    }
+    if (ats_site_parse_lat_arg(arg, &lat) != 0) {
+        (void)eczas_hal_diag_write_line("ERR LAT 52,2418|52.2418\n");
+        return;
+    }
+    s_ui.cal_lat_deg = lat;
+    site_commit_locked();
+    snprintf(msg, sizeof(msg), "LAT ok lat=%.4f\n", s_ui.cal_lat_deg);
+    (void)eczas_hal_diag_write_line(msg);
+}
+
+static void handle_lon_cmd_locked(const char *arg)
+{
+    char msg[64];
+    double lon = 0.0;
+
+    arg = skip_ws(arg);
+    if (*arg == '\0' || *arg == '\r' || *arg == '\n') {
+        snprintf(msg, sizeof(msg), "LON lon=%.4f\n", s_ui.cal_lon_deg);
+        (void)eczas_hal_diag_write_line(msg);
+        return;
+    }
+    if (ats_site_parse_lon_arg(arg, &lon) != 0) {
+        (void)eczas_hal_diag_write_line("ERR LON 21,0456|21.0456\n");
+        return;
+    }
+    s_ui.cal_lon_deg = lon;
+    site_commit_locked();
+    snprintf(msg, sizeof(msg), "LON ok lon=%.4f\n", s_ui.cal_lon_deg);
+    (void)eczas_hal_diag_write_line(msg);
+}
+
+static void handle_delay_cmd_locked(const char *arg)
+{
+    char msg[80];
+    int32_t analog = 0, prop = 0;
+    int have_prop = 0;
+
+    arg = skip_ws(arg);
+    if (*arg == '\0' || *arg == '\r' || *arg == '\n') {
+        snprintf(msg, sizeof(msg), "DELAY analog=%ld prop=%ld auto=%d\n",
+                 (long)s_ui.cal_analog_us, (long)s_ui.cal_prop_us, s_ui.cal_prop_auto ? 1 : 0);
+        (void)eczas_hal_diag_write_line(msg);
+        return;
+    }
+    if (ats_site_parse_delay_arg(arg, &analog, &prop, &have_prop) != 0) {
+        (void)eczas_hal_diag_write_line("ERR DELAY <analog_us> [prop_us|AUTO]\n");
+        return;
+    }
+    s_ui.cal_analog_us = analog;
+    if (have_prop == 2) {
+        s_ui.cal_prop_auto = true;
+    } else if (have_prop == 1) {
+        s_ui.cal_prop_us = prop;
+        s_ui.cal_prop_auto = false;
+    }
+    site_commit_locked();
+    snprintf(msg, sizeof(msg), "DELAY ok analog=%ld prop=%ld auto=%d\n",
+             (long)s_ui.cal_analog_us, (long)s_ui.cal_prop_us, s_ui.cal_prop_auto ? 1 : 0);
+    (void)eczas_hal_diag_write_line(msg);
+}
+
+static void handle_ppm_cmd_locked(void)
+{
+    char msg[48];
+
+    snprintf(msg, sizeof(msg), "PPM ppm=%+.3f\n", (double)s_ppm);
+    (void)eczas_hal_diag_write_line(msg);
+}
+
 /* LANG PL|EN|ZH: LCD language (saved in NVS prefs v4); bare LANG reports it. */
 static void handle_lang_cmd_locked(const char *arg)
 {
@@ -787,6 +1022,7 @@ static void handle_lang_cmd_locked(const char *arg)
         /* A draft shown in the old language is dropped with it */
         s_ui.menu_editing = false;
         s_ui.eczas_editing = false;
+        s_ui.cal_editing = false;
         s_ui_redraw_req = true;
         prefs_mark_dirty_locked();
     }
@@ -856,6 +1092,26 @@ int ats_mini_handle_cmd(const char *raw_line)
     } else if (ci_prefix(raw_line, "LANG") &&
                (raw_line[4] == '\0' || isspace((unsigned char)raw_line[4]))) {
         handle_lang_cmd_locked(raw_line + 4);
+        handled = 1;
+    } else if (ci_prefix(raw_line, "LOC") &&
+               (raw_line[3] == '\0' || isspace((unsigned char)raw_line[3]))) {
+        handle_loc_cmd_locked(raw_line + 3);
+        handled = 1;
+    } else if (ci_prefix(raw_line, "LAT") &&
+               (raw_line[3] == '\0' || isspace((unsigned char)raw_line[3]))) {
+        handle_lat_cmd_locked(raw_line + 3);
+        handled = 1;
+    } else if (ci_prefix(raw_line, "LON") &&
+               (raw_line[3] == '\0' || isspace((unsigned char)raw_line[3]))) {
+        handle_lon_cmd_locked(raw_line + 3);
+        handled = 1;
+    } else if (ci_prefix(raw_line, "DELAY") &&
+               (raw_line[5] == '\0' || isspace((unsigned char)raw_line[5]))) {
+        handle_delay_cmd_locked(raw_line + 5);
+        handled = 1;
+    } else if (ci_prefix(raw_line, "PPM") &&
+               (raw_line[3] == '\0' || isspace((unsigned char)raw_line[3]))) {
+        handle_ppm_cmd_locked();
         handled = 1;
     } else if (ci_prefix(raw_line, "ANT") &&
                (raw_line[3] == '\0' || isspace((unsigned char)raw_line[3]))) {
@@ -946,6 +1202,7 @@ int ats_mini_handle_cmd(const char *raw_line)
         /* Leaving the current screen discards any unconfirmed draft value */
         s_ui.menu_editing = false;
         s_ui.eczas_editing = false;
+        s_ui.cal_editing = false;
         if (ci_prefix(v, "RADIO")) {
             s_ui.view = ATS_VIEW_RADIO;
             s_ui.prev_view = ATS_VIEW_RADIO;
@@ -956,6 +1213,8 @@ int ats_mini_handle_cmd(const char *raw_line)
             s_ui.view = ATS_VIEW_ECZAS_TAB;
         } else if (ci_prefix(v, "MENU")) {
             s_ui.view = ATS_VIEW_MENU;
+        } else if (ci_prefix(v, "CAL")) {
+            s_ui.view = ATS_VIEW_CAL;
         } else {
             s_ui.view = ATS_VIEW_CLOCK;
             s_ui.prev_view = ATS_VIEW_CLOCK;
@@ -1161,6 +1420,7 @@ static void ats_ui_task(void *arg)
         bool do_rot = false;
         bool do_draw = false;
         bool do_save_prefs = false;
+        bool do_save_site = false;
         bool do_patch_clear = false;
         bool do_bootloader = false;
         uint8_t ant_req = (uint8_t)ANT_REQ_NONE;
@@ -1238,6 +1498,10 @@ static void ats_ui_task(void *arg)
                 s_prefs_dirty = true;
                 s_prefs_dirty_since_ms = now_ms;
             }
+            if ((acts & (uint32_t)ATS_ACT_CAL_APPLY) != 0u || s_ui.dirty_cal) {
+                site_commit_locked();
+                s_ui.dirty_cal = false;
+            }
             /* M2: Pick up deferred NVS patch commit / clear work to execute outside s_lock */
             if (s_patch_clear_req) {
                 do_patch_clear = true;
@@ -1259,6 +1523,10 @@ static void ats_ui_task(void *arg)
             if (s_prefs_dirty && (uint32_t)(now_ms - s_prefs_dirty_since_ms) >= PREFS_DEBOUNCE_MS) {
                 do_save_prefs = true;
                 s_prefs_dirty = false;
+            }
+            if (s_site_dirty) {
+                do_save_site = true;
+                s_site_dirty = false;
             }
             if (s_ui_redraw_req || do_rot || (uint32_t)(now_ms - last_lcd_ms) >= 200u) {
                 do_draw = true;
@@ -1383,6 +1651,9 @@ static void ats_ui_task(void *arg)
         if (do_save_prefs) {
             (void)prefs_save_to_nvs(&ui_snap);
         }
+        if (do_save_site) {
+            (void)site_save_to_nvs();
+        }
         if ((uint32_t)(now_ms - last_rsq_ms) >= 500u) {
             si4732_rsq_t rsq;
             last_rsq_ms = now_ms;
@@ -1463,6 +1734,9 @@ int ats_mini_board_start(void)
         s_tel.patch_loaded = true;
     }
     (void)prefs_load_from_nvs();
+    (void)site_load_from_nvs();
+    site_to_ui_locked();
+    s_site_apply_pending = true;
     /* Opt-in Wi-Fi, DNR, USB Audio are ALWAYS strictly OFF at boot */
     s_ui.wifi_on = false;
     s_ui.dnr_on = false;

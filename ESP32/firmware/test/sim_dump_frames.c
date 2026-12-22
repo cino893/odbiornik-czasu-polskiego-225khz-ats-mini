@@ -106,6 +106,19 @@ static int set_ui(ats_ui_state_t *ui, const char *key, const char *val)
     SET_BOOL(*ui, dirty_rotation)
     SET_NUM(*ui, lang)
     SET_NUM(*ui, pending_actions)
+    if (strcmp(key, "cal_lat_deg") == 0) { ui->cal_lat_deg = strtod(val, NULL); return 0; }
+    if (strcmp(key, "cal_lon_deg") == 0) { ui->cal_lon_deg = strtod(val, NULL); return 0; }
+    SET_NUM(*ui, cal_analog_us)
+    SET_NUM(*ui, cal_prop_us)
+    SET_BOOL(*ui, cal_prop_auto)
+    SET_NUM(*ui, cal_cursor)
+    SET_NUM(*ui, cal_scroll)
+    SET_BOOL(*ui, cal_editing)
+    SET_NUM(*ui, cal_edit_kind)
+    if (strcmp(key, "cal_edit_text") == 0) { copy_str(ui->cal_edit_text, sizeof(ui->cal_edit_text), val); return 0; }
+    SET_NUM(*ui, cal_edit_len)
+    SET_NUM(*ui, cal_edit_cursor)
+    SET_BOOL(*ui, dirty_cal)
     return -1;
 }
 
@@ -151,6 +164,7 @@ static int set_tel(ats_ui_telemetry_t *tel, const char *key, const char *val)
     SET_NUM(*tel, ant_res_snr)
     SET_NUM(*tel, ant_auto_rssi)
     SET_NUM(*tel, ant_auto_snr)
+    if (strcmp(key, "ppm") == 0) { tel->ppm = strtof(val, NULL); return 0; }
     return -1;
 }
 
@@ -161,7 +175,10 @@ static void print_state(const char *name, const ats_ui_state_t *ui, uint32_t act
            "lw_freq_khz=%u bfo_hz=%d volume=%u speaker_on=%d "
            "backlight_pct=%u rotate_180=%d enc_half_step=%d wifi_on=%d dnr_on=%d usb_audio_on=%d "
            "antcap=%u ant_tune_busy=%d "
-           "dirty_radio=%d dirty_backlight=%d dirty_rotation=%d lang=%u pending_actions=%u acts=%u\n",
+           "dirty_radio=%d dirty_backlight=%d dirty_rotation=%d lang=%u pending_actions=%u "
+           "cal_lat_deg=%.6f cal_lon_deg=%.6f cal_analog_us=%ld cal_prop_us=%ld cal_prop_auto=%d "
+           "cal_cursor=%u cal_scroll=%u cal_editing=%d cal_edit_kind=%u cal_edit_text=%s "
+           "cal_edit_len=%u cal_edit_cursor=%u dirty_cal=%d acts=%u\n",
            name, (int)ui->mode, (int)ui->view, (int)ui->prev_view,
            (unsigned)ui->menu_cursor, (unsigned)ui->menu_scroll,
            (unsigned)ui->eczas_cursor, (unsigned)ui->eczas_scroll, ui->menu_editing ? 1 : 0,
@@ -171,7 +188,13 @@ static void print_state(const char *name, const ats_ui_state_t *ui, uint32_t act
            ui->wifi_on ? 1 : 0, ui->dnr_on ? 1 : 0, ui->usb_audio_on ? 1 : 0,
            (unsigned)ui->antcap, ui->ant_tune_busy ? 1 : 0,
            ui->dirty_radio ? 1 : 0, ui->dirty_backlight ? 1 : 0, ui->dirty_rotation ? 1 : 0,
-           (unsigned)ui->lang, (unsigned)ui->pending_actions, (unsigned)acts);
+           (unsigned)ui->lang, (unsigned)ui->pending_actions,
+           ui->cal_lat_deg, ui->cal_lon_deg, (long)ui->cal_analog_us, (long)ui->cal_prop_us,
+           ui->cal_prop_auto ? 1 : 0, (unsigned)ui->cal_cursor, (unsigned)ui->cal_scroll,
+           ui->cal_editing ? 1 : 0, (unsigned)ui->cal_edit_kind,
+           ui->cal_edit_text[0] ? ui->cal_edit_text : "-",
+           (unsigned)ui->cal_edit_len, (unsigned)ui->cal_edit_cursor, ui->dirty_cal ? 1 : 0,
+           (unsigned)acts);
 }
 
 static int selfcheck(void)

@@ -55,6 +55,14 @@ int64_t eczas_cal_prop_delay_us(double lat_deg, double lon_deg);
 int eczas_cal_nmea_lat(double lat_deg, char *dst, size_t cap, char *hem);
 int eczas_cal_nmea_lon(double lon_deg, char *dst, size_t cap, char *hem);
 
+/* 6-character Maidenhead locator of a WGS-84 position. dst needs 7 bytes. */
+int eczas_cal_format_locator(double lat_deg, double lon_deg, char *dst, size_t cap);
+
+/* Digit-editor templates: "+52.2418N" (9) and "+021.0456E" (10). */
+int eczas_cal_format_lat_edit(double lat_deg, char *dst, size_t cap);
+int eczas_cal_format_lon_edit(double lon_deg, char *dst, size_t cap);
+int eczas_cal_format_delay_edit(int64_t delay_us, char *dst, size_t cap);
+
 void eczas_cal_edit_begin(eczas_cal_edit_t *ed, eczas_cal_edit_kind_t kind,
                           const char *initial);
 void eczas_cal_edit_rotate(eczas_cal_edit_t *ed, int dir);

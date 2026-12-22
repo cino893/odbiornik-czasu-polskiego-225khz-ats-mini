@@ -27,6 +27,7 @@ if(CMAKE_BINARY_DIR MATCHES "ats_mini" OR "$ENV{PIOENV}" STREQUAL "ats_mini_esp3
         "ats_mini_si4732.c"
         "ats_mini_lcd.c"
         "ats_mini_board.c"
+        "ats_site_cal.c"
     )
     list(APPEND ECZAS_REQUIRES esp_lcd)
 endif()

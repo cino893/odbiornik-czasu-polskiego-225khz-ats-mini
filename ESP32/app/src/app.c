@@ -1,5 +1,6 @@
 #include "eczas_app/app.h"
 
+#include "eczas_app/cal.h"
 #include "eczas_app/diag.h"
 #include "eczas_app/nmea.h"
 
@@ -110,6 +111,38 @@ int64_t eczas_app_emit_unix(const eczas_app_t *app)
 double eczas_app_ppm(const eczas_app_t *app)
 {
     return app ? eczas_tk_ppm(&app->tk) : 0.0;
+}
+
+int eczas_app_set_site(eczas_app_t *app, double lat_deg, double lon_deg,
+                       int64_t analog_delay_us, int64_t prop_delay_us)
+{
+    char lat[16];
+    char lon[16];
+    char lat_hem = 'N';
+    char lon_hem = 'E';
+
+    if (!app)
+        return -1;
+    if (analog_delay_us < 0 || analog_delay_us > ECZAS_CAL_DELAY_MAX_US)
+        return -1;
+    if (prop_delay_us < 0 || prop_delay_us > ECZAS_CAL_DELAY_MAX_US)
+        return -1;
+    if (eczas_cal_nmea_lat(lat_deg, lat, sizeof lat, &lat_hem) != 0)
+        return -1;
+    if (eczas_cal_nmea_lon(lon_deg, lon, sizeof lon, &lon_hem) != 0)
+        return -1;
+    snprintf(app->lat, sizeof app->lat, "%s", lat);
+    snprintf(app->lon, sizeof app->lon, "%s", lon);
+    app->lat_hem = lat_hem;
+    app->lon_hem = lon_hem;
+    snprintf(app->cfg.lat, sizeof app->cfg.lat, "%s", lat);
+    snprintf(app->cfg.lon, sizeof app->cfg.lon, "%s", lon);
+    app->cfg.lat_hem = lat_hem;
+    app->cfg.lon_hem = lon_hem;
+    app->cfg.analog_delay_us = analog_delay_us;
+    app->cfg.prop_delay_us = prop_delay_us;
+    recompute_d(app);
+    return 0;
 }
 
 static int64_t leap_M(const eczas_app_t *app)

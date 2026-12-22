@@ -1,6 +1,8 @@
 #include "check.h"
 
+#include "eczas_app/app.h"
 #include "eczas_app/cal.h"
+#include "hal_host.h"
 
 #include <math.h>
 #include <string.h>
@@ -82,6 +84,43 @@ int main(void)
     CHECK_EQ_INT(delay, 1250);
     memcpy(ed.text, "200001", 6);
     CHECK(eczas_cal_edit_commit_delay(&ed, &delay) != 0);
+
+    {
+        char loc[8];
+        char edit[16];
+        CHECK(eczas_cal_format_locator(52.0 + 0.5 / 24.0, 18.0 + 1.0 / 24.0, loc, sizeof loc) == 0);
+        CHECK(strcmp(loc, "JO92AA") == 0);
+        CHECK(eczas_cal_format_lat_edit(52.2418, edit, sizeof edit) == 0);
+        CHECK(strcmp(edit, "+52.2418N") == 0);
+        CHECK(eczas_cal_format_lon_edit(21.0456, edit, sizeof edit) == 0);
+        CHECK(strcmp(edit, "+021.0456E") == 0);
+        CHECK(eczas_cal_format_lon_edit(-21.0456, edit, sizeof edit) == 0);
+        CHECK(strcmp(edit, "+021.0456W") == 0);
+        CHECK(eczas_cal_format_delay_edit(1250, edit, sizeof edit) == 0);
+        CHECK(strcmp(edit, "001250") == 0);
+    }
+
+    {
+        eczas_hal_host_t host;
+        eczas_hal_t hal;
+        eczas_app_config_t cfg;
+        eczas_app_t app;
+
+        eczas_hal_host_init(&host, 8000.0);
+        eczas_hal_host_bind(&host, &hal);
+        eczas_app_config_init(&cfg);
+        CHECK(eczas_app_init(&app, &cfg, &hal) == 0);
+        CHECK(strcmp(app.lat, ECZAS_APP_LAT) == 0);
+        CHECK(eczas_app_set_site(&app, 52.2418, 21.0456, 100, 700) == 0);
+        CHECK(app.lat_hem == 'N' && app.lon_hem == 'E');
+        CHECK(app.cfg.analog_delay_us == 100);
+        CHECK(app.cfg.prop_delay_us == 700);
+        CHECK(app.d_total_us == 100 + 700 - app.cfg.t0_offset_us);
+        CHECK(eczas_app_set_site(&app, 91.0, 21.0, 0, 0) != 0);
+        CHECK(eczas_app_set_site(&app, 52.0, 21.0, -1, 0) != 0);
+        CHECK(eczas_app_set_site(NULL, 52.0, 21.0, 0, 0) != 0);
+        eczas_hal_host_free(&host);
+    }
 
     return check_summary("app_cal");
 }

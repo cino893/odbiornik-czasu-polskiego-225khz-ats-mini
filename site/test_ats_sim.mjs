@@ -81,6 +81,7 @@ test('constants, enums, palette and Polish labels match the C sources', () => {
   assert.equal(sim.ATS_BFO_UI_STEP_HZ, def('ATS_BFO_UI_STEP_HZ'));
   assert.equal(sim.ATS_MENU_VISIBLE_ROWS, def('ATS_MENU_VISIBLE_ROWS'));
   assert.equal(sim.ATS_ECZAS_VISIBLE_ROWS, def('ATS_ECZAS_VISIBLE_ROWS'));
+  assert.equal(sim.ATS_CAL_VISIBLE_ROWS, def('ATS_CAL_VISIBLE_ROWS'));
   assert.equal(ATS_LCD_W, def('ATS_LCD_W'));
   assert.equal(ATS_LCD_H, def('ATS_LCD_H'));
 
@@ -91,6 +92,7 @@ test('constants, enums, palette and Polish labels match the C sources', () => {
   for (const [k, v] of Object.entries(MODE)) assert.equal(v, enumVal(`ATS_MODE_${k}`), k);
   for (const [k, v] of Object.entries(VIEW)) assert.equal(v, enumVal(`ATS_VIEW_${k}`), k);
   for (const [k, v] of Object.entries(MENU)) assert.equal(v, enumVal(`ATS_MENU_${k}`), k);
+  for (const [k, v] of Object.entries(sim.CAL)) assert.equal(v, enumVal(`ATS_CAL_${k}`), k);
   for (const [k, v] of Object.entries(WIFI)) assert.equal(v, enumVal(`ATS_WIFI_${k}`), k);
   for (const [k, v] of Object.entries(BTN)) assert.equal(v, enumVal(`ATS_BTN_${k}`), k);
   for (const [k, v] of Object.entries(ACT)) assert.equal(v, enumVal(`ATS_ACT_${k}`), k);
@@ -145,6 +147,7 @@ test('constants, enums, palette and Polish labels match the C sources', () => {
   const strList = (marker) => [...ui.split(marker)[1].split('};')[0].matchAll(/"([^"]*)"/g)].map((m) => m[1]);
   assert.deepEqual([...sim.PL_MENU_LABELS], strList('PL_MENU_LABELS[ATS_MENU_COUNT] = {'));
   assert.deepEqual([...sim.PL_ECZAS_TAB_LABELS], strList('PL_ECZAS_TAB_LABELS[ATS_ECZAS_TAB_COUNT] = {'));
+  assert.deepEqual([...sim.PL_CAL_LABELS], strList('PL_CAL_LABELS[ATS_CAL_COUNT] = {'));
   assert.deepEqual(strList('PL_WEEKDAYS[7] = {'),
     ['Niedziela', 'Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota']);
 });
@@ -172,6 +175,7 @@ test('PL / EN / 中文: CJK glyphs, LCD texts and labels match the C sources 1:1
   for (const p of ['PL', 'EN', 'ZH']) {
     assert.deepEqual([...sim[`${p}_MENU_LABELS`]], strList(`${p}_MENU_LABELS[ATS_MENU_COUNT] = {`), `${p} menu`);
     assert.deepEqual([...sim[`${p}_ECZAS_TAB_LABELS`]], strList(`${p}_ECZAS_TAB_LABELS[ATS_ECZAS_TAB_COUNT] = {`), `${p} tab`);
+    assert.deepEqual([...sim[`${p}_CAL_LABELS`]], strList(`${p}_CAL_LABELS[ATS_CAL_COUNT] = {`), `${p} cal`);
     assert.deepEqual([...sim[`${p}_WEEKDAYS`]], strList(`${p}_WEEKDAYS[7] = {`), `${p} weekdays`);
     assert.deepEqual([...sim[`${p}_MODE_LABELS`]], strList(`${p}_MODE_LABELS[ATS_MODE_COUNT] = {`), `${p} modes`);
   }
@@ -181,7 +185,8 @@ test('PL / EN / 中文: CJK glyphs, LCD texts and labels match the C sources 1:1
   assert.deepEqual([...sim.LANG_TOKENS], strList('LANG_TOKENS[ATS_LANG_COUNT] = {'));
 
   const all = [...Object.values(sim.TXT).flat(), ...sim.EN_MENU_LABELS, ...sim.ZH_MENU_LABELS, ...sim.EN_ECZAS_TAB_LABELS,
-    ...sim.ZH_ECZAS_TAB_LABELS, ...sim.EN_WEEKDAYS, ...sim.ZH_WEEKDAYS, ...sim.LANG_NAMES, ...sim.ZH_USB_MODE_LABELS];
+    ...sim.ZH_ECZAS_TAB_LABELS, ...sim.EN_CAL_LABELS, ...sim.ZH_CAL_LABELS, ...sim.PL_CAL_LABELS,
+    ...sim.EN_WEEKDAYS, ...sim.ZH_WEEKDAYS, ...sim.LANG_NAMES, ...sim.ZH_USB_MODE_LABELS];
   for (const s of all) {
     for (const ch of s) assert.ok(sim.fontHasGlyph(ch.codePointAt(0)), `glyph for "${ch}" in "${s}"`);
   }
@@ -208,6 +213,41 @@ test('PL / EN / 中文: CJK glyphs, LCD texts and labels match the C sources 1:1
   assert.equal(uiButton(u, BTN.SHORT), ACT.LANG_APPLY);
   assert.equal(u.lang, sim.LANG.EN);
   assert.match(sim.formatTelemetryLine(u, createDefaultTelemetry()), / lang=en$/);
+});
+
+test('time calibration digit editor: rotate cell, click confirm, comma/dot, long-press cancel', () => {
+  const ui = createSimState();
+  uiStep(ui, 0, BTN.LONG);
+  for (let i = 0; i < MENU.CAL; i++) uiRotate(ui, 1);
+  assert.equal(ui.menu_cursor, MENU.CAL);
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.NONE);
+  assert.equal(ui.view, VIEW.CAL);
+  ui.cal_cursor = sim.CAL.LAT;
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.NONE);
+  assert.equal(ui.cal_editing, true);
+  assert.equal(ui.cal_edit_len, 9);
+  ui.cal_edit_cursor = 3;
+  uiRotate(ui, 1);
+  assert.ok(ui.cal_edit_text[3] === ',' || ui.cal_edit_text[3] === '.');
+  ui.cal_edit_cursor = 0;
+  for (let i = 0; i < 8; i++) {
+    assert.equal(uiButton(ui, BTN.SHORT), ACT.NONE);
+    assert.equal(ui.cal_editing, true);
+  }
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.CAL_APPLY);
+  assert.equal(ui.cal_editing, false);
+  ui.cal_cursor = sim.CAL.AUTO;
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.CAL_APPLY);
+  assert.equal(ui.cal_prop_auto, true);
+  assert.ok(ui.cal_prop_us > 0);
+  ui.cal_cursor = sim.CAL.PROP;
+  uiButton(ui, BTN.SHORT);
+  assert.equal(ui.cal_editing, true);
+  uiButton(ui, BTN.LONG);
+  assert.equal(ui.cal_editing, false);
+  assert.equal(ui.cal_prop_auto, true);
+  uiButton(ui, BTN.LONG);
+  assert.equal(ui.view, VIEW.MENU);
 });
 
 test('helpers: weekday, battery curve, tuned frequency, Polish local time (CET/CEST)', () => {
@@ -369,7 +409,7 @@ test('menu scroll, numeric edit bounds and checkbox toggles', () => {
   };
 
   assert.ok(sim.menuItemEditable(MENU.MODE) && sim.menuItemEditable(MENU.ENCODER) && sim.menuItemEditable(MENU.USB_MODE));
-  for (const m of [MENU.ECZAS_TAB, MENU.ANT_TUNE, MENU.BOOTLOADER, MENU.BACK]) assert.ok(!sim.menuItemEditable(m));
+  for (const m of [MENU.ECZAS_TAB, MENU.ANT_TUNE, MENU.CAL, MENU.BOOTLOADER, MENU.BACK]) assert.ok(!sim.menuItemEditable(m));
 
   const vol0 = ui.volume;
   ui.dirty_radio = false;
@@ -483,13 +523,13 @@ test('Własny USB mode: mask rules (never empty, max 4 IN endpoints) and conditi
   const ui = createSimState();
   uiStep(ui, 0, BTN.LONG);
   const items = (u) => Array.from({ length: sim.menuRowCount(u) }, (_, r) => sim.menuRowItem(u, r));
-  assert.deepEqual(items(ui), Array.from({ length: 16 }, (_, i) => i), 'Monitor: menu exactly as before');
+  assert.deepEqual(items(ui), Array.from({ length: 17 }, (_, i) => i), 'Monitor: menu exactly as before');
   ui.usb_mode = sim.USB_MODE.NTP;
-  assert.equal(sim.menuRowCount(ui), 16, 'Zegar NTP: no USB checkboxes');
+  assert.equal(sim.menuRowCount(ui), 17, 'Zegar NTP: no USB checkboxes');
   assert.equal(sim.menuItemRow(ui, MENU.USB_NMEA), MENU.USB_MODE, 'hidden checkbox maps to Tryb USB');
   ui.usb_mode = sim.USB_MODE.CUSTOM;
-  assert.deepEqual(items(ui), [0, 1, 2, 3, 4, MENU.USB_NTP, MENU.USB_AUDIO, MENU.USB_NMEA, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-  for (let r = 0; r < 19; r++) assert.equal(sim.menuItemRow(ui, sim.menuRowItem(ui, r)), r, `row ${r} round trip`);
+  assert.deepEqual(items(ui), [0, 1, 2, 3, 4, MENU.USB_NTP, MENU.USB_AUDIO, MENU.USB_NMEA, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  for (let r = 0; r < 20; r++) assert.equal(sim.menuItemRow(ui, sim.menuRowItem(ui, r)), r, `row ${r} round trip`);
   assert.deepEqual(['USB: NTP + WWW', 'USB: Radio (Audio)', 'USB: Czas (NMEA)'],
     [MENU.USB_NTP, MENU.USB_AUDIO, MENU.USB_NMEA].map(sim.menuItemLabelPl));
 
@@ -514,7 +554,7 @@ test('Własny USB mode: mask rules (never empty, max 4 IN endpoints) and conditi
   uiRotate(ui, 1);
   assert.equal(ui.menu_cursor, MENU.SPEAKER, 'after the checkboxes comes Głośnik wewnętrzny');
   for (let i = 0; i < 30; i++) uiRotate(ui, 1);
-  assert.deepEqual([ui.menu_cursor, ui.menu_scroll], [MENU.BACK, 19 - sim.ATS_MENU_VISIBLE_ROWS]);
+  assert.deepEqual([ui.menu_cursor, ui.menu_scroll], [MENU.BACK, 20 - sim.ATS_MENU_VISIBLE_ROWS]);
   const f = renderFrameRgb565(ui, syncTelemetry());
   assert.equal(f.length, ATS_LCD_W * ATS_LCD_H);
   const w = (t) => sim.fontMeasurePx(t, 1);
@@ -630,7 +670,7 @@ function syncTelemetry() {
   };
 }
 
-test('all 5 screens render crisp non-empty frames; 17-row swapped strips == full frame', () => {
+test('all 6 screens render crisp non-empty frames; 17-row swapped strips == full frame', () => {
   const tel = syncTelemetry();
   const seen = new Set();
   for (let v = 0; v < VIEW.COUNT; v++) {
@@ -995,8 +1035,8 @@ const PL_SCENARIOS = [
   sc('menu_usb_mode_editing_ntp', { ops: [LONG, ...rots(4), SHORT, rot(1)] }),
   sc('menu_usb_mode_editing_back_monitor', { ops: [LONG, ...rots(4), SHORT, rot(1), rot(1)] }),
   sc('menu_usb_mode_applied_ntp', { ops: [LONG, ...rots(4), SHORT, rot(1), SHORT] }),
-  sc('menu_bootloader_row', { ops: [LONG, ...rots(14)] }),
-  sc('menu_bootloader_clicked', { ops: [LONG, ...rots(14), SHORT] }),
+  sc('menu_bootloader_row', { ops: [LONG, ...rots(15)] }),
+  sc('menu_bootloader_clicked', { ops: [LONG, ...rots(15), SHORT] }),
   sc('eczas_tab_usb_mode_row', { ui: { usb_mode: 1 }, ops: [LONG, SHORT, ...rots(2)] }),
   sc('eczas_tab_usb_mode_editing', { ops: [LONG, SHORT, ...rots(2), SHORT, rot(-1)] }),
   sc('eczas_tab_usb_ntp_net_line', { ui: { usb_mode: 1 }, ops: [LONG, SHORT] }),
@@ -1010,7 +1050,7 @@ const PL_SCENARIOS = [
   sc('radio_usb_corrupt_mode', { ui: { view: VIEW.RADIO, usb_mode: 3 } }),
   sc('overlay_usb_mode_switch', { ui: { usb_mode: 1 }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
   sc('overlay_usb_mode_time_patch', { ui: { mode: MODE.ECZAS_SSB, usb_mode: 1, view: VIEW.ANTENNA }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
-  sc('overlay_bootloader', { ops: [LONG, ...rots(14)], tel: { usb_reboot: sim.USB_REBOOT.BOOTLOADER } }),
+  sc('overlay_bootloader', { ops: [LONG, ...rots(15)], tel: { usb_reboot: sim.USB_REBOOT.BOOTLOADER } }),
   // Własny (3rd USB mode): checkbox rows appear below Tryb USB only while it is active
   sc('menu_usb_editing_custom_draft', { ops: [LONG, ...rots(4), SHORT, rot(-1)] }),
   sc('menu_usb_custom_applied', { ops: [LONG, ...rots(4), SHORT, rot(-1), SHORT] }),
@@ -1043,6 +1083,16 @@ const PL_SCENARIOS = [
   sc('menu_lang_draft_prev', { ops: [LONG, ...rots(13), SHORT, rot(-1)] }),
   sc('menu_lang_committed', { ops: [LONG, ...rots(13), SHORT, rot(2), SHORT] }),
   sc('menu_lang_cancelled', { ops: [LONG, ...rots(13), SHORT, rot(1), LONG] }),
+  // Time calibration: MENU PROJEKTU -> Kalibracja czasu, digit editor, comma/dot, AUTO, cancel
+  sc('menu_cal_row', { ops: [LONG, ...rots(14)] }),
+  sc('cal_open', { ops: [LONG, ...rots(14), SHORT] }),
+  sc('cal_locator_edit', { ops: [LONG, ...rots(14), SHORT, SHORT] }),
+  sc('cal_lat_edit_comma', { ops: [LONG, ...rots(14), SHORT, rot(1), SHORT, rot(1), rot(1), rot(1), rot(1)] }),
+  sc('cal_edit_long_cancel', { ops: [LONG, ...rots(14), SHORT, SHORT, rot(1), LONG] }),
+  sc('cal_auto_toggle', { ops: [LONG, ...rots(14), SHORT, ...rots(5), SHORT] }),
+  sc('cal_ppm_header', { tel: { ppm: 1.25 }, ops: [LONG, ...rots(14), SHORT] }),
+  sc('cal_scrolled_back', { ops: [LONG, ...rots(14), SHORT, ...rots(10)] }),
+  sc('cal_long_to_menu', { ops: [LONG, ...rots(14), SHORT, LONG] }),
 ];
 
 /* Every scenario in Polski (default), English and 中文 (ui.lang = 0 / 1 / 2). */
@@ -1074,7 +1124,7 @@ function buildScript(scenarios) {
 function runJs(s) {
   const ui = createSimState();
   Object.assign(ui, s.ui);
-  const tel = { ...s.tel, cnr_db: Math.fround(s.tel.cnr_db), f_if_hz: Math.fround(s.tel.f_if_hz) };
+  const tel = { ...s.tel, cnr_db: Math.fround(s.tel.cnr_db), f_if_hz: Math.fround(s.tel.f_if_hz), ppm: Math.fround(s.tel.ppm ?? 0) };
   let acts = 0;
   for (const [op, arg] of s.ops) {
     if (op === 'rotate') acts |= uiRotate(ui, arg);
@@ -1091,7 +1141,12 @@ function runJs(s) {
     `dnr_on=${b(ui.dnr_on)} usb_audio_on=${b(ui.usb_audio_on)} antcap=${ui.antcap} ant_tune_busy=${b(ui.ant_tune_busy)} ` +
     `dirty_radio=${b(ui.dirty_radio)} ` +
     `dirty_backlight=${b(ui.dirty_backlight)} dirty_rotation=${b(ui.dirty_rotation)} lang=${ui.lang} ` +
-    `pending_actions=${ui.pending_actions >>> 0} acts=${acts >>> 0}`;
+    `pending_actions=${ui.pending_actions >>> 0} ` +
+    `cal_lat_deg=${Number(ui.cal_lat_deg).toFixed(6)} cal_lon_deg=${Number(ui.cal_lon_deg).toFixed(6)} ` +
+    `cal_analog_us=${ui.cal_analog_us} cal_prop_us=${ui.cal_prop_us} cal_prop_auto=${b(ui.cal_prop_auto)} ` +
+    `cal_cursor=${ui.cal_cursor} cal_scroll=${ui.cal_scroll} cal_editing=${b(ui.cal_editing)} cal_edit_kind=${ui.cal_edit_kind} ` +
+    `cal_edit_text=${ui.cal_edit_text ? ui.cal_edit_text : '-'} ` +
+    `cal_edit_len=${ui.cal_edit_len} cal_edit_cursor=${ui.cal_edit_cursor} dirty_cal=${b(ui.dirty_cal)} acts=${acts >>> 0}`;
   return { frame: renderFrameRgb565(ui, tel), state };
 }
 
@@ -1105,14 +1160,15 @@ function locateOrBuildHarness(outDir) {
   const exe = path.join(outDir, process.platform === 'win32' ? 'sim_dump_frames.exe' : 'sim_dump_frames');
   const sources = [
     path.join(ROOT, 'ESP32', 'firmware', 'test', 'sim_dump_frames.c'),
-    ...['usb_mode_proto.c', 'si4732_proto.c', 'ats_mini_font.c', 'ats_mini_ui.c', 'ats_mini_render.c'].map((f) => path.join(SRC, f)),
+    ...['usb_mode_proto.c', 'si4732_proto.c', 'ats_mini_font.c', 'ats_mini_ui.c', 'ats_mini_render.c', 'ats_site_cal.c'].map((f) => path.join(SRC, f)),
+    path.join(ROOT, 'ESP32', 'app', 'src', 'cal.c'),
   ];
   const candidates = [];
   if (process.env.ATS_SIM_CC) candidates.push(process.env.ATS_SIM_CC.split(' '));
   candidates.push(['cc'], ['gcc'], ['clang']);
   for (const cc of candidates) {
     if (!which(cc[0])) continue;
-    const args = [...cc.slice(1), '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-I', SRC, ...sources, '-lm', '-o', exe];
+    const args = [...cc.slice(1), '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-I', SRC, '-I', path.join(ROOT, 'ESP32', 'app', 'include'), ...sources, '-lm', '-o', exe];
     const r = spawnSync(cc[0], args, { encoding: 'utf8' });
     if (r.status === 0) return { bin: exe, how: cc.join(' ') };
     throw new Error(`C harness compile failed with ${cc.join(' ')}:\n${r.stdout}${r.stderr}`);
@@ -1141,7 +1197,7 @@ test('C-vs-JS pixel parity: real firmware renderer == ats_sim.js on every pixel'
     return;
   }
   const views = new Set(PARITY_SCENARIOS.map((s) => runJs(s).state.match(/ view=(\d)/)[1]));
-  assert.equal(views.size, VIEW.COUNT, 'scenarios cover all 5 screens');
+  assert.equal(views.size, VIEW.COUNT, 'scenarios cover all 6 screens');
 
   const framesFile = path.join(outDir, 'frames_c.bin');
   const script = buildScript(PARITY_SCENARIOS);

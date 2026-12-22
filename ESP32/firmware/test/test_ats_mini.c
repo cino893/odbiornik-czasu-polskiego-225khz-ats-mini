@@ -552,6 +552,23 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_LANG_APPLY);
     CHECK(ui.lang == (uint8_t)ATS_LANG_PL);
 
+    /* Kalibracja czasu: click opens the dedicated digit-editor view */
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.menu_cursor == ATS_MENU_CAL);
+    CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_CAL), "Kalibracja czasu") == 0);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.view == ATS_VIEW_CAL);
+    CHECK(ui.cal_cursor == ATS_CAL_LOCATOR);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT); /* start locator edit */
+    CHECK(ui.cal_editing == true);
+    CHECK(ui.cal_edit_text[0] != 0);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_LONG) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.cal_editing == false && ui.view == ATS_VIEW_CAL);
+    (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
+    CHECK(ui.view == ATS_VIEW_MENU);
+    CHECK(ui.menu_cursor == ATS_MENU_CAL);
+
     /* Tryb wgrywania (BOOT): one click requests the ROM USB download bootloader */
     (void)ats_ui_on_rotate(&ui, 1);
     CHECK(ui.menu_cursor == ATS_MENU_BOOTLOADER);
@@ -735,6 +752,20 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     ui.dnr_on = true;
     uint32_t h_tab_dnr_on = render_full_frame_checksum(&ui, &tel, false, &non_bg);
     CHECK(h_tab_dnr_off != h_tab_dnr_on);
+
+    /* Screen 6: Kalibracja czasu */
+    ui.view = ATS_VIEW_CAL;
+    ui.cal_editing = false;
+    (void)render_full_frame_checksum(&ui, &tel, false, &non_bg);
+    CHECK(non_bg > 3000);
+    ui.cal_editing = true;
+    ui.cal_edit_len = 6u;
+    ui.cal_edit_cursor = 0u;
+    memcpy(ui.cal_edit_text, "JO92AA", 7);
+    uint32_t h_cal_edit = render_full_frame_checksum(&ui, &tel, false, &non_bg);
+    CHECK(h_cal_edit != 0u);
+    ui.cal_editing = false;
+    ui.view = ATS_VIEW_ECZAS_TAB;
 
     /* H4: Honest clock screen in AM mode vs no-patch SSB mode (distinct frames!) */
     ats_ui_state_t ui_h4;
@@ -1423,27 +1454,28 @@ static void test_usb_custom_menu_rows(void)
 
     ats_ui_init(&ui);
     memset(&tel, 0, sizeof(tel));
-    /* Monitor and Zegar NTP: the menu is exactly the 16 base rows (Język included) */
+    /* Monitor and Zegar NTP: the menu is exactly the 17 base rows (Język + Kalibracja) */
     for (int m = 0; m < 2; ++m) {
         ui.usb_mode = (uint8_t)m;
-        CHECK(ats_menu_row_count(&ui) == 16u);
-        for (uint8_t r = 0u; r < 16u; ++r) {
+        CHECK(ats_menu_row_count(&ui) == 17u);
+        for (uint8_t r = 0u; r < 17u; ++r) {
             CHECK(ats_menu_row_item(&ui, r) == (ats_menu_item_t)r);
             CHECK(ats_menu_item_row(&ui, (ats_menu_item_t)r) == r);
         }
         CHECK(ats_menu_item_row(&ui, ATS_MENU_USB_NMEA) == (uint8_t)ATS_MENU_USB_MODE);
     }
     ui.usb_mode = (uint8_t)USB_MODE_CUSTOM;
-    CHECK(ats_menu_row_count(&ui) == 19u);
+    CHECK(ats_menu_row_count(&ui) == 20u);
     CHECK(ats_menu_row_item(&ui, 4u) == ATS_MENU_USB_MODE);
     CHECK(ats_menu_row_item(&ui, 5u) == ATS_MENU_USB_NTP);
     CHECK(ats_menu_row_item(&ui, 6u) == ATS_MENU_USB_AUDIO);
     CHECK(ats_menu_row_item(&ui, 7u) == ATS_MENU_USB_NMEA);
     CHECK(ats_menu_row_item(&ui, 8u) == ATS_MENU_SPEAKER);
     CHECK(ats_menu_row_item(&ui, 16u) == ATS_MENU_LANG);
-    CHECK(ats_menu_row_item(&ui, 18u) == ATS_MENU_BACK);
+    CHECK(ats_menu_row_item(&ui, 17u) == ATS_MENU_CAL);
+    CHECK(ats_menu_row_item(&ui, 19u) == ATS_MENU_BACK);
     CHECK(ats_menu_row_item(&ui, 40u) == ATS_MENU_BACK);
-    for (uint8_t r = 0u; r < 19u; ++r) {
+    for (uint8_t r = 0u; r < 20u; ++r) {
         CHECK(ats_menu_item_row(&ui, ats_menu_row_item(&ui, r)) == r);
     }
     CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_USB_NTP), "USB: NTP + WWW") == 0);
@@ -1493,7 +1525,7 @@ static void test_usb_custom_menu_rows(void)
     for (int i = 0; i < 30; ++i) {
         (void)ats_ui_on_rotate(&ui, 1);
     }
-    CHECK(ui.menu_cursor == ATS_MENU_BACK && ui.menu_scroll == 14u);
+    CHECK(ui.menu_cursor == ATS_MENU_BACK && ui.menu_scroll == 15u);
     ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
 
     /* Telemetry reports the stored (sanitized) Własny mask */
@@ -1545,7 +1577,7 @@ static void format_signature(const char *fmt, char *out, size_t cap)
         while (*q != '\0' && strchr("-+ 0123456789.", *q) != NULL) {
             ++q;
         }
-        CHECK(*q != '\0' && strchr("dusxX%", *q) != NULL);
+        CHECK(*q != '\0' && strchr("dusfxX%", *q) != NULL);
         size_t len = (size_t)(q - p) + 1u;
         CHECK(n + len + 2u < cap);
         memcpy(out + n, p, len);
@@ -1730,6 +1762,11 @@ static void test_i18n_text_tables(void)
             CHECK(t[0] != '\0');
             check_glyphs(t);
         }
+        for (int i = 0; i < (int)ATS_CAL_COUNT; ++i) {
+            const char *t = ats_cal_item_label((ats_cal_item_t)i, lang);
+            CHECK(t[0] != '\0');
+            check_glyphs(t);
+        }
         for (int m = 0; m < (int)ATS_MODE_COUNT; ++m) {
             const char *t = ats_mode_label((ats_radio_mode_t)m, lang);
             check_glyphs(t);
@@ -1884,6 +1921,20 @@ static void test_i18n_screens_fit(void)
                     }
                 }
                 ui.menu_editing = false;
+                ui.view = ATS_VIEW_CAL;
+                for (int c = 0; c < (int)ATS_CAL_COUNT; ++c) {
+                    ui.cal_cursor = (uint8_t)c;
+                    ui.cal_scroll = (uint8_t)(c >= ATS_CAL_VISIBLE_ROWS ? c - ATS_CAL_VISIBLE_ROWS + 1 : 0);
+                    ui.cal_editing = false;
+                    audit_frame(&ui, &tel, "cal");
+                }
+                ui.cal_editing = true;
+                ui.cal_cursor = ATS_CAL_LAT;
+                ui.cal_edit_len = 9u;
+                ui.cal_edit_cursor = 3u;
+                memcpy(ui.cal_edit_text, "+52,2418N", 10);
+                audit_frame(&ui, &tel, "cal edit");
+                ui.cal_editing = false;
                 /* Reboot notices on top of the menu */
                 for (int r = (int)ATS_USB_REBOOT_MODE; r <= (int)ATS_USB_REBOOT_BOOTLOADER; ++r) {
                     for (int um = 0; um < (int)USB_MODE_COUNT; ++um) {
@@ -1897,6 +1948,44 @@ static void test_i18n_screens_fit(void)
     }
     printf("i18n audit: %d frames (PL/EN/ZH) - every string fits 320x170, own glyphs, no overlap\n",
            s_audit_frames);
+}
+
+static void test_cal_digit_editor(void)
+{
+    ats_ui_state_t ui;
+    int i;
+
+    ats_ui_init(&ui);
+    (void)ats_ui_take_actions(&ui);
+    ui.view = ATS_VIEW_CAL;
+    ui.cal_cursor = ATS_CAL_LAT;
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE);
+    CHECK(ui.cal_editing && ui.cal_edit_len == 9u);
+    CHECK(ui.cal_edit_text[3] == '.' || ui.cal_edit_text[3] == ',');
+    ui.cal_edit_cursor = 3u;
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.cal_edit_text[3] == ',' || ui.cal_edit_text[3] == '.');
+    /* Confirm remaining cells: last cell commits. */
+    ui.cal_edit_cursor = 0u;
+    for (i = 0; i < 8; ++i) {
+        CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_NONE);
+        CHECK(ui.cal_editing);
+    }
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_CAL_APPLY);
+    CHECK(!ui.cal_editing);
+    CHECK(ats_ui_take_actions(&ui) == (uint32_t)ATS_ACT_CAL_APPLY);
+
+    ui.cal_cursor = ATS_CAL_AUTO;
+    CHECK(ui.cal_prop_auto == false);
+    CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_CAL_APPLY);
+    CHECK(ui.cal_prop_auto == true);
+    CHECK(ui.cal_prop_us > 0);
+
+    ui.cal_cursor = ATS_CAL_PROP;
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.cal_editing);
+    (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
+    CHECK(!ui.cal_editing && ui.cal_prop_auto == true);
 }
 
 int main(void)
@@ -1920,6 +2009,7 @@ int main(void)
     test_cjk_font();
     test_i18n_text_tables();
     test_i18n_screens_fit();
+    test_cal_digit_editor();
     printf("test_ats_mini: ALL PASSED\n");
     return 0;
 }

@@ -26,6 +26,7 @@ export const ATS_BFO_ANT_MAX_HZ = 100;
 export const ATS_BFO_UI_STEP_HZ = 5;
 export const ATS_MENU_VISIBLE_ROWS = 5;
 export const ATS_ECZAS_VISIBLE_ROWS = 4;
+export const ATS_CAL_VISIBLE_ROWS = 5;
 
 export const SI4732_ECZAS_AM_KHZ = 225;
 export const SI4732_ECZAS_SSB_KHZ = 224;
@@ -36,11 +37,14 @@ export const SI4732_VOL_MAX = 63;
 export const MODE = Object.freeze({ ECZAS_SSB: 0, JEDYNKA_AM: 1, LW_TUNE: 2, COUNT: 3 });
 /** LCD language (ats_lang_t): Polski (default) / English / 中文. */
 export const LANG = Object.freeze({ PL: 0, EN: 1, ZH: 2, COUNT: 3 });
-export const VIEW = Object.freeze({ CLOCK: 0, RADIO: 1, ANTENNA: 2, MENU: 3, ECZAS_TAB: 4, LIVE_COUNT: 3, COUNT: 5 });
+export const VIEW = Object.freeze({ CLOCK: 0, RADIO: 1, ANTENNA: 2, MENU: 3, ECZAS_TAB: 4, CAL: 5, LIVE_COUNT: 3, COUNT: 6 });
 export const MENU = Object.freeze({
   ECZAS_TAB: 0, MODE: 1, WIFI: 2, DNR: 3, USB_MODE: 4, SPEAKER: 5, VOLUME: 6,
-  BFO: 7, ANT_TUNE: 8, LW_FREQ: 9, BACKLIGHT: 10, ROTATION: 11, ENCODER: 12, LANG: 13, BOOTLOADER: 14, BACK: 15,
-  USB_NTP: 16, USB_AUDIO: 17, USB_NMEA: 18, COUNT: 19,
+  BFO: 7, ANT_TUNE: 8, LW_FREQ: 9, BACKLIGHT: 10, ROTATION: 11, ENCODER: 12, LANG: 13, CAL: 14, BOOTLOADER: 15, BACK: 16,
+  USB_NTP: 17, USB_AUDIO: 18, USB_NMEA: 19, COUNT: 20,
+});
+export const CAL = Object.freeze({
+  LOCATOR: 0, LAT: 1, LON: 2, ANALOG: 3, PROP: 4, AUTO: 5, BACK: 6, COUNT: 7,
 });
 export const ECZAS = Object.freeze({
   HTTP_WIFI: 0, DNR: 1, USB_MODE: 2, SPEAKER: 3, OPEN_CLOCK: 4, OPEN_ANTENNA: 5, BACK: 6, COUNT: 7,
@@ -61,9 +65,10 @@ export const ACT = Object.freeze({
   BOOTLOADER: 1 << 9,
   ANT_TUNE: 1 << 10,
   LANG_APPLY: 1 << 11,
+  CAL_APPLY: 1 << 12,
 });
 /** Every ACT bit fits the 16-bit ats_ui_state_t.pending_actions (ATS_ACT_ALL_MASK). */
-export const ATS_ACT_ALL_MASK = 0x0fff;
+export const ATS_ACT_ALL_MASK = 0x1fff;
 /** SI4732 ANTCAP: 0 = AUTO, 1..6143 manual (AN332 AM_TUNE_FREQ ARG4/ARG5). */
 export const SI4732_ANTCAP_MAX = 6143;
 /** Result of the last ANTCAP scan (ats_ant_result_t). */
@@ -744,6 +749,9 @@ export const UI_FIELDS = Object.freeze([
   'speaker_on', 'backlight_pct', 'rotate_180',
   'enc_half_step', 'wifi_on', 'dnr_on', 'usb_audio_on', 'antcap', 'ant_tune_busy', 'dirty_radio', 'dirty_backlight',
   'dirty_rotation', 'lang', 'pending_actions',
+  'cal_lat_deg', 'cal_lon_deg', 'cal_analog_us', 'cal_prop_us', 'cal_prop_auto',
+  'cal_cursor', 'cal_scroll', 'cal_editing', 'cal_edit_kind', 'cal_edit_text',
+  'cal_edit_len', 'cal_edit_cursor', 'dirty_cal',
 ]);
 
 /** Port of ats_ui_init(): firmware boot defaults. */
@@ -778,6 +786,19 @@ export function createSimState() {
     dirty_rotation: true,
     lang: LANG.PL,
     pending_actions: ACT.RADIO_APPLY | ACT.BACKLIGHT_APPLY | ACT.ROTATION_APPLY,
+    cal_lat_deg: 52.24183,
+    cal_lon_deg: 21.00084,
+    cal_analog_us: 0,
+    cal_prop_us: 0,
+    cal_prop_auto: false,
+    cal_cursor: 0,
+    cal_scroll: 0,
+    cal_editing: false,
+    cal_edit_kind: 0,
+    cal_edit_text: '',
+    cal_edit_len: 0,
+    cal_edit_cursor: 0,
+    dirty_cal: false,
   };
 }
 
@@ -824,8 +845,8 @@ function adjustLwFreq(ui, delta) {
 
 /* ---- MENU PROJEKTU rows (Własny checkboxes only while Tryb USB = Własny) ---- */
 
-export const ATS_MENU_ROWS_BASE = 16;
-export const ATS_MENU_ROWS_CUSTOM = 19;
+export const ATS_MENU_ROWS_BASE = 17;
+export const ATS_MENU_ROWS_CUSTOM = 20;
 const menuCustomRows = (ui) => usbModeSanitize(ui.usb_mode) === USB_MODE.CUSTOM;
 
 /** Port of ats_menu_row_count(). */
@@ -1036,13 +1057,367 @@ export function editDraftLabel(ui) {
 /** Polish draft label (kept for older callers). */
 export const editDraftLabelPl = (ui) => editDraftLabel({ ...ui, lang: LANG.PL });
 
+/* ---- Time-calibration digit editor (port of cal.c + ats_mini_ui.c) ---- */
+
+const CAL_TX_LAT = 53.018611;
+const CAL_TX_LON = 18.261389;
+const CAL_C = 299792458.0;
+const CAL_EARTH_M = 6371000.0;
+const CAL_DELAY_MAX = 200000;
+const CAL_EDIT = Object.freeze({ LOCATOR: 0, LAT: 1, LON: 2, DELAY: 3 });
+
+function calDeg2Rad(d) {
+  return d * (Math.PI / 180.0);
+}
+
+function calDistanceM(lat1, lon1, lat2, lon2) {
+  const p1 = calDeg2Rad(lat1);
+  const p2 = calDeg2Rad(lat2);
+  const dp = calDeg2Rad(lat2 - lat1);
+  const dl = calDeg2Rad(lon2 - lon1);
+  const a = Math.sin(dp / 2.0) * Math.sin(dp / 2.0)
+    + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2.0) * Math.sin(dl / 2.0);
+  const c = 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
+  return CAL_EARTH_M * c;
+}
+
+function calLlround(x) {
+  return x >= 0 ? Math.floor(x + 0.5) : Math.ceil(x - 0.5);
+}
+
+function calPropDelayUs(lat, lon) {
+  if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return 0;
+  let us = calDistanceM(lat, lon, CAL_TX_LAT, CAL_TX_LON) / CAL_C * 1.0e6;
+  if (us < 0.0) us = 0.0;
+  return calLlround(us);
+}
+
+function calFormatLocator(lat, lon) {
+  if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return null;
+  let lonN = lon + 180.0;
+  let latN = lat + 90.0;
+  if (lonN >= 360.0) lonN = 359.999999;
+  if (latN >= 180.0) latN = 179.999999;
+  if (lonN < 0.0) lonN = 0.0;
+  if (latN < 0.0) latN = 0.0;
+  let fLon = Math.trunc(lonN / 20.0);
+  let fLat = Math.trunc(latN / 10.0);
+  lonN -= fLon * 20.0;
+  latN -= fLat * 10.0;
+  let sLon = Math.trunc(lonN / 2.0);
+  let sLat = Math.trunc(latN);
+  lonN -= sLon * 2.0;
+  latN -= sLat;
+  let ssLon = Math.trunc(lonN / (2.0 / 24.0));
+  let ssLat = Math.trunc(latN / (1.0 / 24.0));
+  if (fLon > 17) fLon = 17;
+  if (fLat > 17) fLat = 17;
+  if (sLon > 9) sLon = 9;
+  if (sLat > 9) sLat = 9;
+  if (ssLon > 23) ssLon = 23;
+  if (ssLat > 23) ssLat = 23;
+  return String.fromCharCode(65 + fLon, 65 + fLat, 48 + sLon, 48 + sLat, 65 + ssLon, 65 + ssLat);
+}
+
+function calFormatLatEdit(lat) {
+  if (lat < -90.0 || lat > 90.0) return null;
+  return `${new TextDecoder().decode(snprintf(10, '+%07.4f', Math.abs(lat)))}${lat < 0.0 ? 'S' : 'N'}`;
+}
+
+function calFormatLonEdit(lon) {
+  if (lon < -180.0 || lon > 180.0) return null;
+  return `${new TextDecoder().decode(snprintf(11, '+%08.4f', Math.abs(lon)))}${lon < 0.0 ? 'W' : 'E'}`;
+}
+
+function calFormatDelayEdit(delay) {
+  let v = delay;
+  if (v < 0) v = 0;
+  if (v > CAL_DELAY_MAX) v = CAL_DELAY_MAX;
+  return new TextDecoder().decode(snprintf(7, '%06d', v));
+}
+
+function calParseLocator(text) {
+  if (!text || (text.length !== 4 && text.length !== 6)) return null;
+  const up = (c) => (c >= 'a' && c <= 'z' ? String.fromCharCode(c.charCodeAt(0) - 32) : c);
+  const c0 = up(text[0]);
+  const c1 = up(text[1]);
+  if (c0 < 'A' || c0 > 'R' || c1 < 'A' || c1 > 'R') return null;
+  if (text[2] < '0' || text[2] > '9' || text[3] < '0' || text[3] > '9') return null;
+  let lon = (c0.charCodeAt(0) - 65) * 20.0 - 180.0;
+  let lat = (c1.charCodeAt(0) - 65) * 10.0 - 90.0;
+  lon += (text.charCodeAt(2) - 48) * 2.0;
+  lat += (text.charCodeAt(3) - 48) * 1.0;
+  if (text.length === 6) {
+    const c4 = up(text[4]);
+    const c5 = up(text[5]);
+    if (c4 < 'A' || c4 > 'X' || c5 < 'A' || c5 > 'X') return null;
+    lon += ((c4.charCodeAt(0) - 65) + 0.5) * (2.0 / 24.0);
+    lat += ((c5.charCodeAt(0) - 65) + 0.5) * (1.0 / 24.0);
+  } else {
+    lon += 1.0;
+    lat += 0.5;
+  }
+  return { lat, lon };
+}
+
+function calParseDeg(text, isLat) {
+  if (!text) return null;
+  let buf = '';
+  let dots = 0;
+  for (let i = 0; i < text.length; i++) {
+    let c = text[i];
+    if (c === ',') c = '.';
+    if (c === '.') {
+      dots++;
+      if (dots > 1) return null;
+    } else if (c === '-' || c === '+') {
+      if (i !== 0) return null;
+    } else if (c < '0' || c > '9') {
+      return null;
+    }
+    buf += c;
+  }
+  if (!buf) return null;
+  const v = Number(buf);
+  if (!Number.isFinite(v)) return null;
+  if (isLat) {
+    if (v < -90.0 || v > 90.0) return null;
+  } else if (v < -180.0 || v > 180.0) {
+    return null;
+  }
+  return v;
+}
+
+function calCharset(kind, cursor) {
+  if (kind === CAL_EDIT.LOCATOR) {
+    if (cursor < 2) return 'ABCDEFGHIJKLMNOPQR';
+    if (cursor < 4) return '0123456789';
+    return 'ABCDEFGHIJKLMNOPQRSTUVWX';
+  }
+  if (kind === CAL_EDIT.LAT) {
+    if (cursor === 0) return '+-';
+    if (cursor === 3) return '.,';
+    if (cursor === 8) return 'NS';
+    return '0123456789';
+  }
+  if (kind === CAL_EDIT.LON) {
+    if (cursor === 0) return '+-';
+    if (cursor === 4) return '.,';
+    if (cursor === 9) return 'EW';
+    return '0123456789';
+  }
+  return '0123456789';
+}
+
+function calEditLen(kind) {
+  if (kind === CAL_EDIT.LOCATOR) return 6;
+  if (kind === CAL_EDIT.LAT) return 9;
+  if (kind === CAL_EDIT.LON) return 10;
+  return 6;
+}
+
+function calEditBegin(kind, initial) {
+  const len = calEditLen(kind);
+  let text = kind === CAL_EDIT.LOCATOR ? 'JO92AA'
+    : kind === CAL_EDIT.LAT ? '+52.2418N'
+      : kind === CAL_EDIT.LON ? '+021.0456E' : '000000';
+  if (initial) text = (initial + text.slice(initial.length)).slice(0, len);
+  return { kind, text, len, cursor: 0 };
+}
+
+function calEditRotate(ed, dir) {
+  if (!ed || dir === 0 || ed.cursor >= ed.len) return;
+  const set = calCharset(ed.kind, ed.cursor);
+  const n = set.length;
+  let idx = set.indexOf(ed.text[ed.cursor]);
+  if (idx < 0) idx = 0;
+  const i = (idx + (dir > 0 ? 1 : -1) + n * 4) % n;
+  ed.text = ed.text.slice(0, ed.cursor) + set[i] + ed.text.slice(ed.cursor + 1);
+}
+
+function calEditConfirm(ed) {
+  if (!ed || ed.len === 0) return -1;
+  if (ed.cursor + 1 < ed.len) {
+    ed.cursor++;
+    return 0;
+  }
+  return 1;
+}
+
+function calCommitDeg(ed, isLat) {
+  if (!ed) return null;
+  if (isLat && ed.kind !== CAL_EDIT.LAT) return null;
+  if (!isLat && ed.kind !== CAL_EDIT.LON) return null;
+  let sign = ed.text[0] === '-' ? -1 : 1;
+  const hem = ed.text[ed.len - 1];
+  const body = ed.text.slice(1, ed.len - 1);
+  const v = calParseDeg(body, isLat);
+  if (v == null) return null;
+  if (isLat) {
+    if (hem === 'S' || hem === 's') sign = -sign;
+    else if (hem !== 'N' && hem !== 'n') return null;
+  } else if (hem === 'W' || hem === 'w') sign = -sign;
+  else if (hem !== 'E' && hem !== 'e') return null;
+  return sign * Math.abs(v);
+}
+
+function calCommitDelay(ed) {
+  if (!ed || ed.kind !== CAL_EDIT.DELAY) return null;
+  if (!/^[0-9]+$/.test(ed.text)) return null;
+  const v = parseInt(ed.text, 10);
+  if (v < 0 || v > CAL_DELAY_MAX) return null;
+  return v;
+}
+
+function calClampScroll(ui) {
+  ui.cal_scroll = clampScroll(ui.cal_cursor, ui.cal_scroll, ATS_CAL_VISIBLE_ROWS, CAL.COUNT);
+}
+
+function calRefreshAuto(ui) {
+  if (ui.cal_lat_deg < -90.0 || ui.cal_lat_deg > 90.0) ui.cal_lat_deg = 52.24183;
+  if (ui.cal_lon_deg < -180.0 || ui.cal_lon_deg > 180.0) ui.cal_lon_deg = 21.00084;
+  if (ui.cal_analog_us < 0) ui.cal_analog_us = 0;
+  if (ui.cal_analog_us > CAL_DELAY_MAX) ui.cal_analog_us = CAL_DELAY_MAX;
+  if (ui.cal_prop_us < 0) ui.cal_prop_us = 0;
+  if (ui.cal_prop_us > CAL_DELAY_MAX) ui.cal_prop_us = CAL_DELAY_MAX;
+  if (!ui.cal_prop_auto) return;
+  let us = calPropDelayUs(ui.cal_lat_deg, ui.cal_lon_deg);
+  if (us < 0) us = 0;
+  if (us > CAL_DELAY_MAX) us = CAL_DELAY_MAX;
+  ui.cal_prop_us = us;
+}
+
+function calEditSync(ui, ed) {
+  ui.cal_edit_text = ed.text;
+  ui.cal_edit_len = ed.len;
+  ui.cal_edit_cursor = ed.cursor;
+  ui.cal_edit_kind = ed.kind;
+}
+
+function calEditLoad(ui) {
+  return {
+    kind: ui.cal_edit_kind,
+    text: ui.cal_edit_text || '',
+    len: ui.cal_edit_len,
+    cursor: ui.cal_edit_cursor,
+  };
+}
+
+function calBeginEdit(ui) {
+  let kind;
+  let initial = '';
+  switch (ui.cal_cursor) {
+    case CAL.LOCATOR:
+      kind = CAL_EDIT.LOCATOR;
+      initial = calFormatLocator(ui.cal_lat_deg, ui.cal_lon_deg) || '';
+      break;
+    case CAL.LAT:
+      kind = CAL_EDIT.LAT;
+      initial = calFormatLatEdit(ui.cal_lat_deg) || '';
+      break;
+    case CAL.LON:
+      kind = CAL_EDIT.LON;
+      initial = calFormatLonEdit(ui.cal_lon_deg) || '';
+      break;
+    case CAL.ANALOG:
+      kind = CAL_EDIT.DELAY;
+      initial = calFormatDelayEdit(ui.cal_analog_us);
+      break;
+    case CAL.PROP:
+      kind = CAL_EDIT.DELAY;
+      initial = calFormatDelayEdit(ui.cal_prop_us);
+      break;
+    default:
+      return ACT.NONE;
+  }
+  const ed = calEditBegin(kind, initial);
+  calEditSync(ui, ed);
+  ui.cal_editing = true;
+  return ACT.NONE;
+}
+
+function calCommitEdit(ui) {
+  const ed = calEditLoad(ui);
+  ui.cal_editing = false;
+  switch (ui.cal_cursor) {
+    case CAL.LOCATOR: {
+      const pos = calParseLocator(ed.text);
+      if (!pos) return ACT.NONE;
+      ui.cal_lat_deg = pos.lat;
+      ui.cal_lon_deg = pos.lon;
+      break;
+    }
+    case CAL.LAT: {
+      const lat = calCommitDeg(ed, true);
+      if (lat == null) return ACT.NONE;
+      ui.cal_lat_deg = lat;
+      break;
+    }
+    case CAL.LON: {
+      const lon = calCommitDeg(ed, false);
+      if (lon == null) return ACT.NONE;
+      ui.cal_lon_deg = lon;
+      break;
+    }
+    case CAL.ANALOG: {
+      const delay = calCommitDelay(ed);
+      if (delay == null) return ACT.NONE;
+      ui.cal_analog_us = delay;
+      break;
+    }
+    case CAL.PROP: {
+      const delay = calCommitDelay(ed);
+      if (delay == null) return ACT.NONE;
+      ui.cal_prop_us = delay;
+      ui.cal_prop_auto = false;
+      break;
+    }
+    default:
+      return ACT.NONE;
+  }
+  calRefreshAuto(ui);
+  ui.dirty_cal = true;
+  return ACT.CAL_APPLY;
+}
+
+function handleCalClick(ui) {
+  if (ui.cal_editing) {
+    const ed = calEditLoad(ui);
+    const done = calEditConfirm(ed);
+    calEditSync(ui, ed);
+    if (done === 1) return calCommitEdit(ui);
+    return ACT.NONE;
+  }
+  if (ui.cal_cursor === CAL.AUTO) {
+    ui.cal_prop_auto = !ui.cal_prop_auto;
+    calRefreshAuto(ui);
+    ui.dirty_cal = true;
+    return ACT.CAL_APPLY;
+  }
+  if (ui.cal_cursor === CAL.BACK) {
+    ui.view = VIEW.MENU;
+    return ACT.NONE;
+  }
+  return calBeginEdit(ui);
+}
+
 /** Port of ats_ui_on_rotate(): returns the newly emitted ACT bitmask. */
 export function uiRotate(ui, delta) {
   delta = i8(delta);
   let act = ACT.NONE;
   if (!ui || delta === 0) return act;
 
-  if (ui.view === VIEW.ECZAS_TAB && ui.eczas_editing) {
+  if (ui.view === VIEW.CAL && ui.cal_editing) {
+    const ed = calEditLoad(ui);
+    calEditRotate(ed, delta > 0 ? 1 : -1);
+    calEditSync(ui, ed);
+  } else if (ui.view === VIEW.CAL) {
+    let next = ui.cal_cursor + (delta > 0 ? 1 : -1);
+    if (next < 0) next = 0;
+    if (next >= CAL.COUNT) next = CAL.COUNT - 1;
+    ui.cal_cursor = next;
+    calClampScroll(ui);
+  } else if (ui.view === VIEW.ECZAS_TAB && ui.eczas_editing) {
     ui.edit_val = i16(editStepValue(eczasEditItem(ui.eczas_cursor), ui.edit_val, delta));
   } else if (ui.view === VIEW.ECZAS_TAB) {
     let next = ui.eczas_cursor + (delta > 0 ? 1 : -1);
@@ -1099,6 +1474,11 @@ function handleMenuClick(ui) {
       ui.eczas_editing = false;
       ui.eczas_scroll = clampScroll(ui.eczas_cursor, ui.eczas_scroll, ATS_ECZAS_VISIBLE_ROWS, ECZAS.COUNT);
       return ACT.NONE;
+    case MENU.CAL:
+      ui.view = VIEW.CAL;
+      ui.cal_editing = false;
+      calClampScroll(ui);
+      return ACT.NONE;
     case MENU.ANT_TUNE:
       // AUTO -> start scan; running scan -> cancel; manual ANTCAP -> back to AUTO
       if (!ui.ant_tune_busy && ui.antcap !== 0) {
@@ -1119,6 +1499,17 @@ function handleMenuClick(ui) {
 export function uiButton(ui, ev) {
   let act = ACT.NONE;
   if (!ui || ev === BTN.NONE || ev == null) return act;
+
+  if (ui.view === VIEW.CAL) {
+    if (ev === BTN.LONG) {
+      if (ui.cal_editing) ui.cal_editing = false;
+      else ui.view = VIEW.MENU;
+      return act;
+    }
+    act = handleCalClick(ui);
+    ui.pending_actions = (ui.pending_actions | (act & ATS_ACT_ALL_MASK)) & 0xffff;
+    return act;
+  }
 
   if (ui.view === VIEW.ECZAS_TAB) {
     if (ev === BTN.LONG) {
@@ -1152,6 +1543,7 @@ export function uiButton(ui, ev) {
     ui.view = VIEW.MENU;
     ui.menu_editing = false;
     ui.eczas_editing = false;
+    ui.cal_editing = false;
     menuClampScroll(ui);
   }
   return act;
@@ -1187,6 +1579,7 @@ export function describeActions(acts) {
     BOOTLOADER: 'ROM USB bootloader (BOOT)',
     ANT_TUNE: 'Auto-strojenie anteny (skan ANTCAP)',
     LANG_APPLY: 'Język LCD (zapis NVS)',
+    CAL_APPLY: 'Kalibracja czasu (NVS + opóźnienia)',
   };
   return Object.entries(names).filter(([k]) => (acts & ACT[k]) !== 0).map(([, v]) => v);
 }
@@ -1200,19 +1593,19 @@ export const ZH_WEEKDAYS = Object.freeze(['星期日', '星期一', '星期二',
 export const PL_MENU_LABELS = Object.freeze([
   'Zakładka PCSK-225', 'Tryb pracy', 'Serwer HTTP + Wi-Fi', 'Filtr szumów USB', 'Tryb USB',
   'Głośnik wewnętrzny', 'Głośność', 'Strojenie BFO', 'Auto-strojenie ant.', 'Częstotliwość LW', 'Jasność ekranu',
-  'Obrót ekranu', 'Enkoder', 'Język', 'Tryb wgrywania (BOOT)', 'Powrót',
+  'Obrót ekranu', 'Enkoder', 'Język', 'Kalibracja czasu', 'Tryb wgrywania (BOOT)', 'Powrót',
   'USB: NTP + WWW', 'USB: Radio (Audio)', 'USB: Czas (NMEA)',
 ]);
 export const EN_MENU_LABELS = Object.freeze([
   'PCSK-225 tab', 'Operating mode', 'HTTP server + Wi-Fi', 'USB noise filter', 'USB mode',
   'Internal speaker', 'Volume', 'BFO tuning', 'Antenna auto-tune', 'LW frequency', 'Screen brightness',
-  'Screen rotation', 'Encoder', 'Language', 'Flash mode (BOOT)', 'Back',
+  'Screen rotation', 'Encoder', 'Language', 'Time calibration', 'Flash mode (BOOT)', 'Back',
   'USB: NTP + WWW', 'USB: Radio (Audio)', 'USB: Time (NMEA)',
 ]);
 export const ZH_MENU_LABELS = Object.freeze([
   'PCSK-225 页面', '工作模式', 'HTTP 服务器 + Wi-Fi', 'USB 降噪', 'USB 模式',
   '内置扬声器', '音量', 'BFO 微调', '天线自动调谐', '长波频率', '屏幕亮度',
-  '屏幕旋转', '编码器', '语言', '烧录模式 (BOOT)', '返回',
+  '屏幕旋转', '编码器', '语言', '时间 CAL', '烧录模式 (BOOT)', '返回',
   'USB: NTP + WWW', 'USB: 收音机 (音频)', 'USB: 时间 (NMEA)',
 ]);
 
@@ -1227,6 +1620,16 @@ export const EN_ECZAS_TAB_LABELS = Object.freeze([
 export const ZH_ECZAS_TAB_LABELS = Object.freeze([
   'HTTP 服务器 + Wi-Fi', '降噪 (USB/PCM)', 'USB 模式', '内置扬声器',
   '原子钟视图', '天线调谐 225 kHz', '返回菜单',
+]);
+
+export const PL_CAL_LABELS = Object.freeze([
+  'Lokator', 'Szerokość', 'Długość', 'Opóźnienie analog.', 'Opóźnienie propag.', 'Propagacja AUTO', 'Powrót do Menu',
+]);
+export const EN_CAL_LABELS = Object.freeze([
+  'Locator', 'Latitude', 'Longitude', 'Analog delay', 'Prop. delay', 'Prop. AUTO', 'Back to menu',
+]);
+export const ZH_CAL_LABELS = Object.freeze([
+  'LOC', 'LAT', 'LON', 'ANALOG', 'PROP', 'AUTO', '返回菜单',
 ]);
 
 export const PL_MODE_LABELS = Object.freeze(['PCSK-225', 'Jedynka AM', 'Fale Długie']);
@@ -1289,7 +1692,7 @@ export function modeLabel(mode, lang) {
 export const modeLabelPl = (mode) => modeLabel(mode, LANG.PL);
 
 export function viewName(view) {
-  return ['clock', 'radio', 'antenna', 'menu', 'eczas'][view] || 'clock';
+  return ['clock', 'radio', 'antenna', 'menu', 'eczas', 'cal'][view] || 'clock';
 }
 
 /** Port of ats_menu_item_label(). */
@@ -1306,6 +1709,12 @@ export function eczasTabLabel(item, lang) {
 
 export const menuItemLabelPl = (item) => menuItemLabel(item, LANG.PL);
 export const eczasTabLabelPl = (item) => eczasTabLabel(item, LANG.PL);
+
+/** Port of ats_cal_item_label(). */
+export function calItemLabel(item, lang) {
+  if (!(item >= 0 && item < CAL.COUNT)) return '';
+  return byLang(lang, PL_CAL_LABELS, EN_CAL_LABELS, ZH_CAL_LABELS)[item];
+}
 
 /** Port of ats_weekday_from_ymd() (Sakamoto, 0 = Niedziela). */
 export function weekdayFromYmd(year, month, day) {
@@ -1404,7 +1813,7 @@ export const TEL_FIELDS = Object.freeze([
   'patch_loaded', 'ssb_active', 'wifi_paused_adc', 'wifi_state', 'wifi_ip', 'wifi_ssid', 'ntp_active',
   'ntp_requests', 'panel_name', 'wifi_sync_window', 'wifi_sync_rem_s', 'wifi_sync_auto', 'usb_reboot',
   'antcap_read', 'ant_tune_pct', 'ant_res', 'ant_res_cap', 'ant_res_rssi', 'ant_res_snr', 'ant_auto_rssi',
-  'ant_auto_snr',
+  'ant_auto_snr', 'ppm',
 ]);
 
 /** Default DHCP hostname + SoftAP SSID of the ATS-Mini V4 (ATS_DEFAULT_HOSTNAME). */
@@ -1452,6 +1861,7 @@ export function createDefaultTelemetry() {
     ant_res_snr: 0,
     ant_auto_rssi: 0,
     ant_auto_snr: 0,
+    ppm: f32(0),
   };
 }
 
@@ -1658,6 +2068,12 @@ export const TXT = Object.freeze({
   USB_TITLE: ['ZMIANA TRYBU USB', 'USB MODE CHANGE', '切换 USB 模式'],
   USB_RESTART_FMT: ['Restart → %s', 'Restart → %s', '重启 → %s'],
   USB_DETECT: ['Komputer wykryje nowe urządzenie', 'The PC will detect a new device', '电脑将识别到新设备'],
+  CAL_TITLE: ['KALIBRACJA', 'CALIBRATION', '时间 CAL'],
+  CAL_PPM_FMT: ['PPM %+.2f', 'PPM %+.2f', 'PPM %+.2f'],
+  CAL_AUTO_ON: ['AUTO', 'AUTO', 'AUTO'],
+  CAL_AUTO_OFF: ['RĘCZNIE', 'MANUAL', 'MANUAL'],
+  CAL_FOOT: ['Klik: edytuj | Długi: Menu', 'Click: edit | Hold: Menu', '单击: 编辑 | 长按: 菜单'],
+  CAL_EDIT_HINT: ['Obrót: znak | Klik: dalej | Długi: Anuluj', 'Turn: digit | Click: next | Hold: cancel', '旋转: 更改 | 单击: 确认 | 长按: 取消'],
 });
 
 export const rgb565 = (r, g, b) => (((r & 0xf8) << 8) | ((g & 0xfc) << 3) | ((b & 0xf8) >> 3)) & 0xffff;
@@ -1902,6 +2318,12 @@ function renderHeader(ctx, ui, tel) {
   if (ui.view === VIEW.ECZAS_TAB) {
     drawText(ctx, 8, 2, 'PCSK-225', 2, COL.CYAN);
     drawSyncPill(ctx, 118, ui, tel);
+    drawBatteryWidget(ctx, tel);
+    return;
+  }
+  if (ui.view === VIEW.CAL) {
+    drawText(ctx, 8, 2, TXT.CAL_TITLE[ctx.lang], 2, COL.CYAN);
+    drawTextRight(ctx, 236, 7, snprintf(20, TXT.CAL_PPM_FMT[ctx.lang], f32(tel.ppm)), 1, COL.MUTED);
     drawBatteryWidget(ctx, tel);
     return;
   }
@@ -2335,10 +2757,10 @@ function renderMenuScreen(ctx, ui, tel) {
       fillRect(ctx, 260, ry + 3, 44, 15, editing ? COL.AMBER : checked ? COL.GREEN : COL.OFF_PILL);
       drawTextCentered(ctx, 282, ry + 6, checked ? TXT.ON[ctx.lang] : TXT.OFF[ctx.lang], 1, editing || checked ? COL.BG : COL.TEXT);
     } else {
-      const lblCol = item === MENU.ECZAS_TAB ? COL.CYAN : sel ? COL.TEXT : COL.MUTED;
+      const lblCol = item === MENU.ECZAS_TAB || item === MENU.CAL ? COL.CYAN : sel ? COL.TEXT : COL.MUTED;
       const idleCol = sel ? COL.AMBER : COL.TEXT;
       drawText(ctx, 12, ry + 6, menuItemLabel(item, ctx.lang), 1, lblCol);
-      if (item === MENU.ECZAS_TAB) {
+      if (item === MENU.ECZAS_TAB || item === MENU.CAL) {
         drawTextRight(ctx, 304, ry + 6, TXT.OPEN[ctx.lang], 1, COL.CYAN);
       } else if (item === MENU.MODE) {
         const m = editing ? ui.edit_val : ui.mode;
@@ -2402,6 +2824,70 @@ function renderMenuScreen(ctx, ui, tel) {
   }
 }
 
+function calRowValue(ui, item) {
+  if (item === CAL.LOCATOR) return calFormatLocator(ui.cal_lat_deg, ui.cal_lon_deg) || '------';
+  if (item === CAL.LAT) return calFormatLatEdit(ui.cal_lat_deg) || '+00.0000N';
+  if (item === CAL.LON) return calFormatLonEdit(ui.cal_lon_deg) || '+000.0000E';
+  if (item === CAL.ANALOG) return calFormatDelayEdit(ui.cal_analog_us);
+  if (item === CAL.PROP) return calFormatDelayEdit(ui.cal_prop_us);
+  return '';
+}
+
+function renderCalScreen(ctx, ui, tel) {
+  fillRect(ctx, 4, 26, 312, 18, COL.CARD);
+  drawRectFrame(ctx, 4, 26, 312, 18, COL.BORDER);
+  const loc = calFormatLocator(ui.cal_lat_deg, ui.cal_lon_deg) || '------';
+  const summary = snprintf(48, 'LOC %s  A %d  P %d%s', loc, ui.cal_analog_us, ui.cal_prop_us, ui.cal_prop_auto ? ' AUTO' : '');
+  drawText(ctx, 10, 30, summary, 1, COL.TEXT);
+
+  if (ui.cal_editing) {
+    let x = 16;
+    fillRect(ctx, 4, 48, 312, 92, COL.CARD);
+    drawRectFrame(ctx, 4, 48, 312, 92, COL.AMBER);
+    drawText(ctx, 12, 54, calItemLabel(ui.cal_cursor, ctx.lang), 1, COL.AMBER);
+    const text = ui.cal_edit_text || '';
+    for (let i = 0; i < ui.cal_edit_len; ++i) {
+      const cell = text[i] || '';
+      const cur = i === ui.cal_edit_cursor;
+      const cw = 18;
+      if (cur) {
+        fillRect(ctx, x - 2, 78, cw, 22, COL.AMBER);
+        drawText(ctx, x, 82, cell, 2, COL.BG);
+      } else {
+        drawText(ctx, x, 82, cell, 2, COL.TEXT);
+      }
+      x += cw;
+    }
+  } else {
+    for (let slot = 0; slot < ATS_CAL_VISIBLE_ROWS; ++slot) {
+      const idx = ui.cal_scroll + slot;
+      if (idx >= CAL.COUNT) break;
+      const ry = 48 + slot * 18;
+      const sel = idx === ui.cal_cursor;
+      fillRect(ctx, 4, ry, 306, 16, sel ? COL.CARD_HI : COL.CARD);
+      if (sel) {
+        fillRect(ctx, 4, ry, 3, 16, COL.CYAN);
+        drawRectFrame(ctx, 4, ry, 306, 16, COL.CYAN);
+      }
+      drawText(ctx, 12, ry + 3, calItemLabel(idx, ctx.lang), 1, sel ? COL.TEXT : COL.MUTED);
+      if (idx === CAL.AUTO) {
+        drawTextRight(ctx, 304, ry + 3, ui.cal_prop_auto ? TXT.CAL_AUTO_ON[ctx.lang] : TXT.CAL_AUTO_OFF[ctx.lang],
+          1, ui.cal_prop_auto ? COL.GREEN : COL.MUTED);
+      } else if (idx === CAL.BACK) {
+        drawTextRight(ctx, 304, ry + 3, '←', 1, sel ? COL.CYAN : COL.MUTED);
+      } else {
+        drawTextRight(ctx, 304, ry + 3, calRowValue(ui, idx), 1, sel ? COL.AMBER : COL.TEXT);
+      }
+    }
+    drawScrollbar(ctx, 48, 88, ui.cal_scroll, ATS_CAL_VISIBLE_ROWS, CAL.COUNT);
+  }
+
+  fillRect(ctx, 0, 144, ATS_LCD_W, 26, COL.HDR);
+  fillRect(ctx, 0, 144, ATS_LCD_W, 1, COL.BORDER);
+  drawText(ctx, 8, 152, TXT[ui.cal_editing ? 'CAL_EDIT_HINT' : 'CAL_FOOT'][ctx.lang], 1,
+    ui.cal_editing ? COL.AMBER : COL.TEXT);
+}
+
 function renderUsbRebootOverlay(ctx, ui, tel) {
   const boot = u8(tel.usb_reboot) === USB_REBOOT.BOOTLOADER;
   const col = boot ? COL.AMBER : COL.CYAN;
@@ -2438,6 +2924,7 @@ export function renderStripRgb565(ui, tel, y0, stripH, buf, swapBytes = false) {
     case VIEW.ANTENNA: renderAntennaScreen(ctx, ui, tel); break;
     case VIEW.MENU: renderMenuScreen(ctx, ui, tel); break;
     case VIEW.ECZAS_TAB: renderEczasTabScreen(ctx, ui, tel); break;
+    case VIEW.CAL: renderCalScreen(ctx, ui, tel); break;
     default: renderClockScreen(ctx, ui, tel); break;
   }
   if (u8(tel.usb_reboot) !== USB_REBOOT.NONE) renderUsbRebootOverlay(ctx, ui, tel);

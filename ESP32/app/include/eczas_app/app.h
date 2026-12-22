@@ -116,4 +116,10 @@ int64_t eczas_app_emit_unix(const eczas_app_t *app);
 /* Autocalibrated local-clock error in ppm (positive = fast). 0 if unset. */
 double eczas_app_ppm(const eczas_app_t *app);
 
+/* Update NMEA position and analog/prop delays after init. Recomputes
+ * d_total_us. Returns 0 on success, -1 if the position or a delay is invalid.
+ */
+int eczas_app_set_site(eczas_app_t *app, double lat_deg, double lon_deg,
+                       int64_t analog_delay_us, int64_t prop_delay_us);
+
 #endif

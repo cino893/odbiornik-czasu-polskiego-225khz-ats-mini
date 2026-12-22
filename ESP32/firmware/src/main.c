@@ -364,6 +364,7 @@ static void sync_wifi_time_snapshot(int force)
         wifi_server_get_ui_info(&wui);
         ats_mini_update_time(upd.posix_us, upd.has_fix != 0,
                              upd.frm_recent != 0, upd.cnr_db, upd.f_if_hz);
+        ats_mini_update_ppm((float)eczas_app_ppm(&g_app));
         ats_mini_sync_system_state((ats_wifi_state_t)wui.state,
                                    wui.ip,
                                    wui.ssid,
@@ -503,6 +504,17 @@ static void poll_ats_board_requests(void)
         emit_cfg_line();
     }
     ats_mini_emit_telemetry();
+}
+
+static void poll_ats_site_apply(void)
+{
+    double lat = 0.0, lon = 0.0;
+    int32_t analog = 0, prop = 0;
+
+    if (!ats_mini_poll_site_apply(&lat, &lon, &analog, &prop))
+        return;
+    if (eczas_app_set_site(&g_app, lat, lon, analog, prop) != 0)
+        ESP_LOGW(TAG, "site calibration rejected");
 }
 #endif
 
@@ -950,6 +962,9 @@ static void app_task(void *arg)
         for (;;)
             vTaskDelay(pdMS_TO_TICKS(1000));
     }
+#ifdef BOARD_ATS_MINI_V4
+    poll_ats_site_apply();
+#endif
     (void)wifi_server_init();
     /* Zegar NTP: USB-NCM 192.168.7.1 + HTTP/NTP, Wi-Fi radio stays off. */
     if (usb_dev_info()->has_ncm && usb_net_start() != 0)
@@ -966,6 +981,7 @@ static void app_task(void *arg)
         poll_http_radio_request();
 #ifdef BOARD_ATS_MINI_V4
         poll_ats_board_requests();
+        poll_ats_site_apply();
         ats_sync_poll();
 #else
         poll_xiao_boot_button();
