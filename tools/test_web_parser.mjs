@@ -243,6 +243,7 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(ats.vbatMv, 4080);
   assert.equal(ats.battPct, 89);
   assert.equal(ats.patchLoaded, true);
+  assert.equal(ats.amPatchLoaded, null, 'older firmware without am_patch= stays compatible');
   assert.equal(ats.panel, 'ST7789');
   assert.equal(ats.adcRmsPct, 34);
   assert.equal(ats.wifiPaused, false);
@@ -275,6 +276,10 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   // Auto-strojenie anteny: antcap= (0 = AUTO) + antcap_rd= (READANTCAP)
   const ant = parseAtsLine('ATS mode=eczas freq=224 bfo=-21 rssi=50 snr=0 antcap=0 antcap_rd=2928 vol=10 spk=0 bl=80 rot=0 vbat=4632 pct=100 usb=1 adc=6 si4732=1 patch=1 wifi_pause=0 wifi=0 dnr=0 aud=0 view=clock panel=ST7789 sync_win=0 sync_rem=0 usb_mode=monitor');
   assert.equal(ant.type, 'ATS');
+  const amLoaded = parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=1 wifi_pause=0 panel=ST7789');
+  assert.equal(amLoaded.amPatchLoaded, true);
+  const amEmpty = parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=0 wifi_pause=0 panel=ST7789');
+  assert.equal(amEmpty.amPatchLoaded, false);
   assert.deepEqual([ant.antCap, ant.antCapRead, ant.rssi, ant.snr, ant.vol, ant.usbMode], [0, 2928, 50, 0, 10, 'monitor']);
   assert.equal(parseAtsLine(ant.raw.replace('antcap=0', 'antcap=2881')).antCap, 2881);
 
@@ -493,6 +498,7 @@ test('Web Flasher & Monitor expose the USB mode selector, BOOT button and simpli
     assert.ok(html.includes(`id="${id}"`), id);
   }
   assert.ok(html.includes('data-goto-am-patch'), 'monitor links to the AM patch upload');
+  assert.ok(html.includes('id="ats-am-patch-pill"'), 'monitor shows the AM patch slot');
   assert.ok(app.includes('PATCH AM BEGIN') || app.includes('buildAmPatchCommands'), 'AM upload uses the AM CLI');
   assert.ok(app.includes('PATCH AM CLEAR'), 'AM clear uses the AM slot');
   const flashIdx = html.indexOf('id="view-flash"');

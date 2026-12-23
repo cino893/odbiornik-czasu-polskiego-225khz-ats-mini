@@ -174,6 +174,9 @@ const I18N = {
     ats_patch_err_fw: 'Radio odrzuciło patch ({why}). Użyj pliku <code>patch_full.h</code> z linku powyżej.',
     ats_patch_moved_note: 'Patch SSB SI4732 (wymagany do działania zegara PCSK-225) wgrywasz bezpośrednio w zakładce <strong>⚡ Wgrywanie</strong>.',
     ats_goto_flash_patch: '⚡ Wgraj Patch SSB →',
+    ats_am_patch_unknown: 'Patch AM: —',
+    ats_am_patch_none: 'Patch AM: brak',
+    ats_am_patch_ok: 'Patch AM: wgrany (NVS)',
     ats_am_patch_title: 'Opcjonalny patch AM',
     ats_am_patch_desc: 'Plik wgrywasz sam. Bez niego radio zostaje przy zwykłym AM. Patch AM nie zastępuje patcha SSB i nie jest potrzebny do zegara PCSK-225.',
     ats_am_patch_drop: 'Przeciągnij tutaj plik patcha AM',
@@ -479,6 +482,9 @@ const I18N = {
     ats_patch_err_fw: 'The radio rejected the patch ({why}). Use <code>patch_full.h</code> from the link above.',
     ats_patch_moved_note: 'Upload the SI4732 SSB patch (required for the PCSK-225 clock) directly in the <strong>⚡ Flash</strong> tab.',
     ats_goto_flash_patch: '⚡ Upload SSB Patch →',
+    ats_am_patch_unknown: 'AM patch: —',
+    ats_am_patch_none: 'AM patch: none',
+    ats_am_patch_ok: 'AM patch: loaded (NVS)',
     ats_am_patch_title: 'Optional AM patch',
     ats_am_patch_desc: 'You upload the file yourself. Without it the radio stays on stock AM. An AM patch does not replace the SSB patch and is not required for the PCSK-225 clock.',
     ats_am_patch_drop: 'Drop the AM patch file here',
@@ -784,6 +790,9 @@ const I18N = {
     ats_patch_err_fw: '收音机拒绝了该补丁（{why}）。请使用上方链接中的 <code>patch_full.h</code>。',
     ats_patch_moved_note: 'SI4732 SSB 补丁（PCSK-225 时钟必需）请直接在 <strong>⚡ 烧录</strong> 页面上传。',
     ats_goto_flash_patch: '⚡ 上传 SSB 补丁 →',
+    ats_am_patch_unknown: 'AM 补丁：—',
+    ats_am_patch_none: 'AM 补丁：无',
+    ats_am_patch_ok: 'AM 补丁：已加载（NVS）',
     ats_am_patch_title: '可选 AM 补丁',
     ats_am_patch_desc: '文件由你自己上传。没有该文件时，收音机保持普通 AM。AM 补丁不能代替 SSB 补丁，PCSK-225 时钟也不需要它。',
     ats_am_patch_drop: '将 AM 补丁文件拖到此处',
@@ -1564,6 +1573,11 @@ function updateAtsUi() {
       pill.textContent = t('ats_patch_none');
       pill.className = 'pill pill-muted';
     });
+    const amPill0 = $('ats-am-patch-pill');
+    if (amPill0) {
+      amPill0.textContent = t('ats_am_patch_unknown');
+      amPill0.className = 'pill pill-muted';
+    }
     return;
   }
 
@@ -1580,6 +1594,19 @@ function updateAtsUi() {
     pill.textContent = a.patchLoaded ? t('ats_patch_ok') : t('ats_patch_none');
     pill.className = a.patchLoaded ? 'pill pill-ok' : 'pill pill-warn';
   });
+  const amPill = $('ats-am-patch-pill');
+  if (amPill) {
+    if (a.amPatchLoaded === true) {
+      amPill.textContent = t('ats_am_patch_ok');
+      amPill.className = 'pill pill-ok';
+    } else if (a.amPatchLoaded === false) {
+      amPill.textContent = t('ats_am_patch_none');
+      amPill.className = 'pill pill-muted';
+    } else {
+      amPill.textContent = t('ats_am_patch_unknown');
+      amPill.className = 'pill pill-muted';
+    }
+  }
 
   const modeLabel = a.mode === 'eczas' ? 'PCSK-225 USB' : a.mode === 'am' ? 'Jedynka AM' : 'LW';
   if ($('ats-met-mode')) $('ats-met-mode').textContent = `${modeLabel} • ${a.freqKhz} kHz`;
