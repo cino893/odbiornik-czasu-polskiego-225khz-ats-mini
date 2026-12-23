@@ -1862,7 +1862,7 @@ export function polishLocalTime(posixSec) {
 export const TEL_FIELDS = Object.freeze([
   'has_time', 'year', 'month', 'day', 'hour', 'minute', 'second', 'is_cest', 'fix_ok', 'frame_sync',
   'cnr_db', 'f_if_hz', 'rssi_dbuv', 'snr_db', 'adc_rms_pct', 'vbat_mv', 'usb_power', 'si4732_ok',
-  'patch_loaded', 'am_patch_loaded', 'patch_crc', 'am_patch_crc', 'patch_bytes', 'am_patch_bytes', 'ssb_active', 'wifi_paused_adc', 'wifi_state', 'wifi_ip', 'wifi_ssid', 'ntp_active',
+  'patch_loaded', 'am_patch_loaded', 'am_patch_active', 'patch_crc', 'am_patch_crc', 'patch_bytes', 'am_patch_bytes', 'ssb_active', 'wifi_paused_adc', 'wifi_state', 'wifi_ip', 'wifi_ssid', 'ntp_active',
   'ntp_requests', 'panel_name', 'wifi_sync_window', 'wifi_sync_rem_s', 'wifi_sync_auto', 'usb_reboot',
   'antcap_read', 'ant_tune_pct', 'ant_res', 'ant_res_cap', 'ant_res_rssi', 'ant_res_snr', 'ant_auto_rssi',
   'ant_auto_snr', 'ppm', 'si_ppm',
@@ -1894,6 +1894,7 @@ export function createDefaultTelemetry() {
     si4732_ok: true,
     patch_loaded: false,
     am_patch_loaded: false,
+    am_patch_active: false,
     patch_crc: 0,
     am_patch_crc: 0,
     patch_bytes: 0,
@@ -1928,13 +1929,13 @@ export function formatTelemetryLine(ui, tel) {
   const bytes = snprintf(
     398,
     'ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u antcap=%u antcap_rd=%u vol=%u spk=%d bl=%u rot=%u ' +
-      'vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d am_patch=%d ' +
+      'vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d am_patch=%d am_on=%d ' +
       'patch_crc=%08X am_patch_crc=%08X patch_bytes=%u am_patch_bytes=%u wifi_pause=%d ' +
       'wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s usb_cust=%u lang=%s',
     modeName(ui.mode), tunedFreqKhz(ui, !!tel.ssb_active), ui.bfo_hz, u8(tel.rssi_dbuv), u8(tel.snr_db),
     u16(ui.antcap), u16(tel.antcap_read), ui.volume, ui.speaker_on ? 1 : 0, ui.backlight_pct, ui.rotate_180 ? 180 : 0, u16(tel.vbat_mv),
     batteryMvToPct(tel.vbat_mv), tel.usb_power ? 1 : 0, u8(tel.adc_rms_pct), tel.si4732_ok ? 1 : 0,
-    tel.patch_loaded ? 1 : 0, tel.am_patch_loaded ? 1 : 0, tel.patch_crc >>> 0, tel.am_patch_crc >>> 0,
+    tel.patch_loaded ? 1 : 0, tel.am_patch_loaded ? 1 : 0, tel.am_patch_active ? 1 : 0, tel.patch_crc >>> 0, tel.am_patch_crc >>> 0,
     tel.patch_bytes >>> 0, tel.am_patch_bytes >>> 0,
     tel.wifi_paused_adc ? 1 : 0, ui.wifi_on ? 1 : 0, ui.dnr_on ? 1 : 0,
     ui.usb_audio_on ? 1 : 0, viewName(ui.view), cStr(tel.panel_name, 16).length ? cStr(tel.panel_name, 16) : 'NONE',

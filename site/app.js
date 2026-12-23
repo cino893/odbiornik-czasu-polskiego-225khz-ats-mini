@@ -186,6 +186,8 @@ const I18N = {
     ats_am_patch_unknown: 'Patch AM: —',
     ats_am_patch_none: 'Patch AM: brak',
     ats_am_patch_ok: 'Patch AM: wgrany (NVS)',
+    ats_am_patch_active: 'aktywny',
+    ats_am_patch_idle: 'nieaktywny',
     ats_am_patch_title: 'Opcjonalny patch AM',
     ats_am_patch_desc: 'Plik wgrywasz sam. Bez niego radio zostaje przy zwykłym AM. Patch AM nie zastępuje patcha SSB i nie jest potrzebny do zegara PCSK-225.',
     ats_am_patch_drop: 'Przeciągnij tutaj plik patcha AM',
@@ -508,6 +510,8 @@ const I18N = {
     ats_am_patch_unknown: 'AM patch: —',
     ats_am_patch_none: 'AM patch: none',
     ats_am_patch_ok: 'AM patch: loaded (NVS)',
+    ats_am_patch_active: 'active',
+    ats_am_patch_idle: 'inactive',
     ats_am_patch_title: 'Optional AM patch',
     ats_am_patch_desc: 'You upload the file yourself. Without it the radio stays on stock AM. An AM patch does not replace the SSB patch and is not required for the PCSK-225 clock.',
     ats_am_patch_drop: 'Drop the AM patch file here',
@@ -830,6 +834,8 @@ const I18N = {
     ats_am_patch_unknown: 'AM 补丁：—',
     ats_am_patch_none: 'AM 补丁：无',
     ats_am_patch_ok: 'AM 补丁：已加载（NVS）',
+    ats_am_patch_active: '使用中',
+    ats_am_patch_idle: '未使用',
     ats_am_patch_title: '可选 AM 补丁',
     ats_am_patch_desc: '文件由你自己上传。没有该文件时，收音机保持普通 AM。AM 补丁不能代替 SSB 补丁，PCSK-225 时钟也不需要它。',
     ats_am_patch_drop: '将 AM 补丁文件拖到此处',
@@ -1020,7 +1026,7 @@ const state = {
   lastSts: null,
   ledTimers: { frm: null, pps: null },
   ats: null,
-  patchView: { ssbLoaded: null, ssbCrc: null, ssbBytes: null, amLoaded: null, amCrc: null, amBytes: null },
+  patchView: { ssbLoaded: null, ssbCrc: null, ssbBytes: null, amLoaded: null, amCrc: null, amBytes: null, amActive: null },
   antTuneBusy: false,
   antTuneTimer: null,
   antTuneResult: '',
@@ -1369,6 +1375,7 @@ function handleParsedLine(parsed) {
       amLoaded: parsed.amPatchLoaded,
       amCrc: parsed.amPatchCrc,
       amBytes: parsed.amPatchBytes,
+      amActive: parsed.amPatchActive,
     };
     if (parsed.usbMode) state.usbMode = parsed.usbMode;
     updateAtsUi();
@@ -1831,10 +1838,12 @@ function applyPatchSlot(slot, loaded, crc, bytes) {
     state.patchView.amLoaded = loaded;
     state.patchView.amCrc = loaded ? crc : null;
     state.patchView.amBytes = slotBytes;
+    if (!loaded) state.patchView.amActive = false;
     if (state.ats) {
       state.ats.amPatchLoaded = loaded;
       state.ats.amPatchCrc = loaded ? crc : null;
       state.ats.amPatchBytes = slotBytes;
+      if (!loaded) state.ats.amPatchActive = false;
     }
   } else {
     state.patchView.ssbLoaded = loaded;
@@ -1866,7 +1875,8 @@ function renderPatchPills(patchPills) {
   const amPill = $('ats-am-patch-pill');
   if (!amPill) return;
   if (view.amLoaded === true) {
-    amPill.textContent = t('ats_am_patch_ok') + (view.amCrc ? ` ${view.amCrc}` : '') + patchByteText(view.amBytes);
+    const amState = view.amActive === true ? ` ${t('ats_am_patch_active')}` : view.amActive === false ? ` ${t('ats_am_patch_idle')}` : '';
+    amPill.textContent = t('ats_am_patch_ok') + (view.amCrc ? ` ${view.amCrc}` : '') + patchByteText(view.amBytes) + amState;
     amPill.className = 'pill pill-ok';
   } else if (view.amLoaded === false) {
     amPill.textContent = t('ats_am_patch_none');
@@ -2257,7 +2267,7 @@ async function disconnectSerial() {
     state.rxConfig.audioUsb = false;
     state.ats = null;
     state.lastSts = null;
-    state.patchView = { ssbLoaded: null, ssbCrc: null, ssbBytes: null, amLoaded: null, amCrc: null, amBytes: null };
+    state.patchView = { ssbLoaded: null, ssbCrc: null, ssbBytes: null, amLoaded: null, amCrc: null, amBytes: null, amActive: null };
     state.antTuneResult = '';
     setAntTuneBusy(false);
     state.usbMode = null;
@@ -2365,7 +2375,7 @@ function startDemo() {
       const rssi = Math.round(42 + Math.sin(state.demoTick * 0.25) * 3);
       const snr = Math.round(19 + Math.cos(state.demoTick * 0.3) * 2);
       handleParsedLine(parseSerialLine(
-        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 usb=0 adc=34 si4732=1 patch=1 am_patch=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0 panel=ST7789 wifi_pause=0 antcap=0 antcap_rd=2928`
+        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 usb=0 adc=34 si4732=1 patch=1 am_patch=0 am_on=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0 panel=ST7789 wifi_pause=0 antcap=0 antcap_rd=2928`
       ));
     }
 

@@ -929,6 +929,7 @@ static void handle_patch_cmd(const char *raw_line)
             s_am_patch_len = 0u;
             s_am_patch_crc = 0u;
             s_tel.am_patch_loaded = false;
+            s_tel.am_patch_active = false;
             s_tel.am_patch_crc = 0u;
             s_tel.am_patch_bytes = 0u;
         } else {
@@ -1888,6 +1889,7 @@ static void ats_ui_task(void *arg)
             s_tel.adc_rms_pct = (uint8_t)__atomic_load_n(&s_adc_rms_atomic, __ATOMIC_RELAXED);
             s_tel.si4732_ok = ats_si4732_is_ok();
             s_tel.ssb_active = ats_si4732_is_ssb_active();
+            s_tel.am_patch_active = ats_si4732_is_am_patch_active();
             s_tel.patch_loaded = (s_patch_len > 0u);
             s_tel.am_patch_loaded = (s_am_patch_len > 0u);
             s_tel.patch_crc = s_patch_crc;
@@ -1935,6 +1937,7 @@ static void ats_ui_task(void *arg)
             if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
                 if (clear_slot == SI4732_PATCH_SLOT_AM) {
                     s_tel.am_patch_loaded = false;
+                    s_tel.am_patch_active = false;
                     s_tel.am_patch_crc = 0u;
                     s_tel.am_patch_bytes = 0u;
                 } else {

@@ -654,6 +654,7 @@ export function parseAtsLine(line) {
     battPct: pct,
     patchLoaded: patch,
     amPatchLoaded: kv.am_patch === '1' ? true : kv.am_patch === '0' ? false : null,
+    amPatchActive: kv.am_on === '1' ? true : kv.am_on === '0' ? false : null,
     patchCrc: parsePatchCrc(kv.patch_crc),
     amPatchCrc: parsePatchCrc(kv.am_patch_crc),
     patchBytes: parsePatchBytes(kv.patch_bytes),

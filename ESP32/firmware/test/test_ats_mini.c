@@ -909,7 +909,11 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     CHECK(len > 60u);
     CHECK(strstr(line, "ATS mode=eczas freq=224") != NULL);
     CHECK(strstr(line, "rot=180") != NULL);
-    CHECK(strstr(line, " patch=1 am_patch=0 patch_crc=00000000 am_patch_crc=00000000 patch_bytes=0 am_patch_bytes=0 ") != NULL);
+    CHECK(strstr(line, " patch=1 am_patch=0 am_on=0 patch_crc=00000000 am_patch_crc=00000000 patch_bytes=0 am_patch_bytes=0 ") != NULL);
+    tel.am_patch_active = true;
+    len = ats_format_telemetry_line(line, sizeof(line), &ui, &tel);
+    CHECK(strstr(line, " am_on=1 ") != NULL);
+    tel.am_patch_active = false;
     tel.patch_crc = 0xA1B2C3D4u;
     tel.am_patch_crc = 0x01020304u;
     tel.patch_bytes = 15832u;
@@ -1164,7 +1168,7 @@ static void test_prefs_v2_migration_and_antcap(void)
     ui.lang = (uint8_t)ATS_LANG_ZH;
     size_t n = ats_format_telemetry_line(line, sizeof(line) - 2u, &ui, &tel);
     CHECK(n < sizeof(line) - 3u && strstr(line, "usb_mode=ntp") != NULL);
-    CHECK(strstr(line, " patch=1 am_patch=1 patch_crc=FFFFFFFF am_patch_crc=FFFFFFFF patch_bytes=16384 am_patch_bytes=16384 ") != NULL);
+    CHECK(strstr(line, " patch=1 am_patch=1 am_on=0 patch_crc=FFFFFFFF am_patch_crc=FFFFFFFF patch_bytes=16384 am_patch_bytes=16384 ") != NULL);
     CHECK(n > 8u && strcmp(line + n - 8u, " lang=zh") == 0);
 }
 

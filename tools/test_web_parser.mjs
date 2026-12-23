@@ -288,6 +288,11 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(ant.type, 'ATS');
   const amLoaded = parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=1 wifi_pause=0 panel=ST7789');
   assert.equal(amLoaded.amPatchLoaded, true);
+  assert.equal(amLoaded.amPatchActive, null);
+  const amOn = parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=1 am_on=1 wifi_pause=0 panel=ST7789');
+  assert.equal(amOn.amPatchActive, true);
+  const amOff = parseAtsLine('ATS mode=eczas freq=224 bfo=-11 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=1 am_on=0 wifi_pause=0 panel=ST7789');
+  assert.equal(amOff.amPatchActive, false);
   const amEmpty = parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=0 wifi_pause=0 panel=ST7789');
   assert.equal(amEmpty.amPatchLoaded, false);
   const crcLine = parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=1 patch_crc=a1b2c3d4 am_patch_crc=01020304 wifi_pause=0 panel=ST7789');
@@ -299,7 +304,8 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(bytesLine.amPatchBytes, 8840);
   assert.equal(parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=0 patch_crc=a1b2c3d4 am_patch_crc=00000000 patch_bytes=16385 am_patch_bytes=x wifi_pause=0 panel=ST7789').patchBytes, null);
   const appJs = fs.readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
-  assert.match(appJs, /patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0/);
+  assert.match(appJs, /am_patch=0 am_on=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0/);
+  assert.match(appJs, /view\.amActive/);
   assert.match(appJs, /parsed\.patchCrc/);
   assert.match(appJs, /parsed\.amPatchCrc/);
   assert.match(appJs, /parsed\.patchBytes/);

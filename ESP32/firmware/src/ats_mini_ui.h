@@ -266,6 +266,7 @@ typedef struct {
     bool si4732_ok;
     bool patch_loaded;       /* user SSB patch stored in NVS (ssb_patch) */
     bool am_patch_loaded;    /* user AM patch stored in NVS (am_patch) */
+    bool am_patch_active;    /* SI4732 currently running the user AM patch */
     uint32_t patch_crc;      /* CRC-32 of the SSB slot, 0 if empty */
     uint32_t am_patch_crc;   /* CRC-32 of the AM slot, 0 if empty */
     uint32_t patch_bytes;    /* byte length of the SSB slot, 0 if empty */
