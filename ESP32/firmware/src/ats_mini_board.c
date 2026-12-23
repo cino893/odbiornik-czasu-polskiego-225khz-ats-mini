@@ -61,6 +61,8 @@ static int32_t DRAM_ATTR s_enc_isr_half_step = 0;
  * heap buffer only when SI4732 actually boots that slot, saving up to 16 KB of permanent DRAM). */
 static size_t s_patch_len;     /* SSB slot */
 static size_t s_am_patch_len;  /* AM slot */
+static uint32_t s_patch_crc;    /* CRC-32 of the loaded SSB slot, 0 if empty */
+static uint32_t s_am_patch_crc; /* CRC-32 of the loaded AM slot, 0 if empty */
 
 /* M2: Dynamic staging buffer allocated ONLY during active PATCH BEGIN..END (0 B steady-state SRAM) */
 static uint8_t *s_patch_rx_buf;
@@ -308,14 +310,17 @@ static void patch_load_slot_from_nvs(si4732_patch_slot_t slot)
     uint32_t crc = 0u;
     uint8_t *buf = patch_read_from_nvs_alloc(slot, &len, &crc);
     size_t *len_dst = (slot == SI4732_PATCH_SLOT_AM) ? &s_am_patch_len : &s_patch_len;
+    uint32_t *crc_dst = (slot == SI4732_PATCH_SLOT_AM) ? &s_am_patch_crc : &s_patch_crc;
     if (buf != NULL) {
         *len_dst = len;
+        *crc_dst = crc;
         free(buf);
         ESP_LOGI(TAG, "Verified user %s patch in NVS (%u bytes, crc=0x%08lx)",
                  slot == SI4732_PATCH_SLOT_AM ? "AM" : "SSB",
                  (unsigned)len, (unsigned long)crc);
     } else {
         *len_dst = 0u;
+        *crc_dst = 0u;
     }
 }
 
@@ -838,15 +843,16 @@ static void handle_patch_cmd(const char *raw_line)
         return;
     }
     size_t slot_len = (cli.slot == SI4732_PATCH_SLOT_AM) ? s_am_patch_len : s_patch_len;
+    uint32_t slot_crc = (cli.slot == SI4732_PATCH_SLOT_AM) ? s_am_patch_crc : s_patch_crc;
     const char *pfx = patch_slot_prefix(cli.slot);
 
     if (cli.cmd == SI4732_PATCH_CLI_STATUS) {
         if (cli.slot == SI4732_PATCH_SLOT_AM) {
-            snprintf(msg, sizeof(msg), "PATCH AM status loaded=%d bytes=%u\n",
-                     slot_len > 0u ? 1 : 0, (unsigned)slot_len);
+            snprintf(msg, sizeof(msg), "PATCH AM status loaded=%d bytes=%u crc=%08lX\n",
+                     slot_len > 0u ? 1 : 0, (unsigned)slot_len, (unsigned long)slot_crc);
         } else {
-            snprintf(msg, sizeof(msg), "PATCH status loaded=%d bytes=%u\n",
-                     slot_len > 0u ? 1 : 0, (unsigned)slot_len);
+            snprintf(msg, sizeof(msg), "PATCH status loaded=%d bytes=%u crc=%08lX\n",
+                     slot_len > 0u ? 1 : 0, (unsigned)slot_len, (unsigned long)slot_crc);
         }
         (void)eczas_hal_diag_write_line(msg);
         return;
@@ -1176,23 +1182,25 @@ static void handle_ppm_cmd_locked(void)
 
 static void emit_csv_locked(void)
 {
-    char msg[220];
+    char msg[280];
     float temp_c = chip_temp_c();
     const char *loop = s_tel.fix_ok ? "fix" : (s_tel.frame_sync ? "sync" : "search");
 
     s_csv_sample++;
     if (temp_c == temp_c) {
         snprintf(msg, sizeof(msg),
-                 "CSV,sample=%lu,local_ns=%lld,loop_phase_ns=%lld,ppm=%+.3f,si=%+.3f,temp_c=%.1f,cnr_db=%+.1f,loop=%s\n",
+                 "CSV,sample=%lu,local_ns=%lld,loop_phase_ns=%lld,ppm=%+.3f,si=%+.3f,temp_c=%.1f,cnr_db=%+.1f,loop=%s,patch_crc=%08lX,am_patch_crc=%08lX\n",
                  (unsigned long)s_csv_sample, (long long)s_local_ns,
                  (long long)s_loop_phase_ns, (double)s_ppm, (double)s_si_ppm,
-                 (double)temp_c, (double)s_tel.cnr_db, loop);
+                 (double)temp_c, (double)s_tel.cnr_db, loop,
+                 (unsigned long)s_patch_crc, (unsigned long)s_am_patch_crc);
     } else {
         snprintf(msg, sizeof(msg),
-                 "CSV,sample=%lu,local_ns=%lld,loop_phase_ns=%lld,ppm=%+.3f,si=%+.3f,temp_c=nan,cnr_db=%+.1f,loop=%s\n",
+                 "CSV,sample=%lu,local_ns=%lld,loop_phase_ns=%lld,ppm=%+.3f,si=%+.3f,temp_c=nan,cnr_db=%+.1f,loop=%s,patch_crc=%08lX,am_patch_crc=%08lX\n",
                  (unsigned long)s_csv_sample, (long long)s_local_ns,
                  (long long)s_loop_phase_ns, (double)s_ppm, (double)s_si_ppm,
-                 (double)s_tel.cnr_db, loop);
+                 (double)s_tel.cnr_db, loop,
+                 (unsigned long)s_patch_crc, (unsigned long)s_am_patch_crc);
     }
     (void)eczas_hal_diag_write_line(msg);
 }
@@ -1841,8 +1849,10 @@ static void ats_ui_task(void *arg)
             patch_clear_nvs(clear_slot);
             if (clear_slot == SI4732_PATCH_SLOT_AM) {
                 s_am_patch_len = 0u;
+                s_am_patch_crc = 0u;
             } else {
                 s_patch_len = 0u;
+                s_patch_crc = 0u;
             }
             if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
                 if (clear_slot == SI4732_PATCH_SLOT_AM) {
@@ -1866,6 +1876,7 @@ static void ats_ui_task(void *arg)
             if (saved && commit_len <= SI4732_MAX_PATCH_BYTES) {
                 if (commit_slot == SI4732_PATCH_SLOT_AM) {
                     s_am_patch_len = commit_len;
+                    s_am_patch_crc = commit_crc;
                     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
                         s_tel.am_patch_loaded = true;
                         s_ui.dirty_radio = true;
@@ -1882,6 +1893,7 @@ static void ats_ui_task(void *arg)
                     (void)eczas_hal_diag_write_line("PATCH AM ok saved\n");
                 } else {
                     s_patch_len = commit_len;
+                    s_patch_crc = commit_crc;
                     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
                         s_tel.patch_loaded = true;
                         s_ui.mode = ATS_MODE_ECZAS_SSB;

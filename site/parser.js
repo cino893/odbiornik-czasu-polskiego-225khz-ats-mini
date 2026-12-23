@@ -700,15 +700,27 @@ export function parseSsbPatchFile(input) {
     return null;
   }
 
-  if (bytes.length < 8 || bytes.length > 16384 || (bytes.length % 8) !== 0) {
+  if (bytes.length < 24 || bytes.length > 16384 || (bytes.length % 8) !== 0) {
     return null;
   }
+  let remaining = 0;
+  let terminal = false;
   for (let off = 0; off < bytes.length; off += 8) {
-    const op = bytes[off];
-    if (op !== 0x15 && op !== 0x16) {
-      return null;
+    if (terminal) return null;
+    if (remaining === 0) {
+      if (bytes[off] !== 0x15 || bytes[off + 1] !== 0) return null;
+      remaining = (bytes[off + 2] << 8) | bytes[off + 3];
+      terminal = remaining === 0;
+    } else {
+      if (bytes[off] !== 0x16) return null;
+      const used = remaining < 7 ? remaining : 7;
+      for (let i = used + 1; i < 8; i += 1) {
+        if (bytes[off + i] !== 0) return null;
+      }
+      remaining -= used;
     }
   }
+  if (!terminal || remaining !== 0) return null;
   const crc32 = crc32Bytes(bytes);
   return {
     bytes,

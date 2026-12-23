@@ -202,6 +202,12 @@ T06:
   `EVT,LO ledc_get_freq <got> expected 225988 div 0x........ frac <f> hw <hz> tick <0|1>`
   and keeps the programmed divider. `assert()` is not used: a default
   IDF build leaves assertions enabled and would reboot.
+- A user SI4732 patch is accepted only when the 8-byte rows carry a payload
+  length and the file ends with a final LEN=0 header. `PATCH STATUS` and the
+  CSV line report the CRC-32 of the loaded slot. Stock SSB mode sets
+  AUDIOBW=1 (2.2 kHz); 989 Hz is inside that stock setting. Whether a V2
+  patch passes 989 Hz was not checked on hardware. The patch files stay
+  outside the repository.
 - `loop_phase_ns` is the applied clock minus the regression model. It is
   not UTC error and not crystal error. `tools/adev.py` warns about that,
   uses the CSV `local_ns` time base and the sample number, and skips

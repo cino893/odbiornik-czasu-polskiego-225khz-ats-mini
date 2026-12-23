@@ -99,16 +99,27 @@ static void test_si4732_patch_validation_and_hex(void)
     const uint8_t vec[9] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
     CHECK(si4732_crc32(vec, sizeof(vec)) == 0xCBF43926u);
 
-    const uint8_t good_patch[16] = {
-        0x15u, 0x00u, 0x00u, 0x04u, 0xCAu, 0x00u, 0x00u, 0x00u,
+    /* LEN=7, one payload row, then the mandatory final LEN=0 header. */
+    const uint8_t good_patch[24] = {
+        0x15u, 0x00u, 0x00u, 0x07u, 0xCAu, 0x00u, 0x00u, 0x00u,
         0x16u, 0x11u, 0x22u, 0x33u, 0x44u, 0x55u, 0x66u, 0x77u,
+        0x15u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
     };
     uint32_t crc = si4732_crc32(good_patch, sizeof(good_patch));
     CHECK(si4732_patch_validate(good_patch, sizeof(good_patch), crc, true));
     CHECK(!si4732_patch_validate(good_patch, sizeof(good_patch), crc ^ 1u, true));
-    CHECK(!si4732_patch_validate(good_patch, 12u, 0u, false));
+    CHECK(!si4732_patch_validate(good_patch, 16u, 0u, false));
+    CHECK(!si4732_patch_framing_ok(good_patch, 16u));
 
-    uint8_t bad_patch[8] = {0x99u, 0, 0, 0, 0, 0, 0, 0};
+    uint8_t bad_patch[24];
+    memcpy(bad_patch, good_patch, sizeof(bad_patch));
+    bad_patch[8] = 0x99u;
+    CHECK(!si4732_patch_validate(bad_patch, sizeof(bad_patch), 0u, false));
+    memcpy(bad_patch, good_patch, sizeof(bad_patch));
+    bad_patch[3] = 0x04u; /* LEN=4 leaves nonzero padding in the payload row */
+    CHECK(!si4732_patch_validate(bad_patch, sizeof(bad_patch), 0u, false));
+    memcpy(bad_patch, good_patch, sizeof(bad_patch));
+    bad_patch[16] = 0x16u; /* missing final LEN=0 header */
     CHECK(!si4732_patch_validate(bad_patch, sizeof(bad_patch), 0u, false));
 
     uint8_t decoded[16];
@@ -127,14 +138,28 @@ static void test_si4732_patch_validation_and_hex(void)
 
     uint8_t *big = (uint8_t *)malloc(16384u);
     CHECK(big != NULL);
-    for (size_t off = 0u; off < 16384u; off += 8u) {
-        big[off] = (off == 0u) ? 0x15u : 0x16u;
-        memset(big + off + 1u, 0, 7u);
+    /* 16384 bytes: header, 2046 payload rows (LEN=14322), final LEN=0. */
+    memset(big, 0, 16384u);
+    big[0] = 0x15u;
+    big[2] = (uint8_t)(14322u >> 8);
+    big[3] = (uint8_t)(14322u & 0xFFu);
+    for (size_t off = 8u; off < 16376u; off += 8u) {
+        big[off] = 0x16u;
     }
+    big[16376] = 0x15u;
     CHECK(si4732_patch_validate(big, 16384u, si4732_crc32(big, 16384u), true));
+    /* 16376 bytes: header, 2045 payload rows (LEN=14315), final LEN=0. */
+    memset(big, 0, 16384u);
+    big[0] = 0x15u;
+    big[2] = (uint8_t)(14315u >> 8);
+    big[3] = (uint8_t)(14315u & 0xFFu);
+    for (size_t off = 8u; off < 16368u; off += 8u) {
+        big[off] = 0x16u;
+    }
+    big[16368] = 0x15u;
     CHECK(si4732_patch_validate(big, 16376u, 0u, false));
     big[8] = 0x99u;
-    CHECK(!si4732_patch_validate(big, 16384u, 0u, false));
+    CHECK(!si4732_patch_validate(big, 16376u, 0u, false));
     free(big);
 
     uint8_t over[16392];

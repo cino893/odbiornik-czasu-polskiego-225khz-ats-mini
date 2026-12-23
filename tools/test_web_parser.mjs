@@ -296,27 +296,33 @@ test('validates client-side SSB patch files (C header & raw binary) and builds s
   const vec = new TextEncoder().encode('123456789');
   assert.equal(crc32Bytes(vec), 0xcbf43926);
 
-  // Synthetic 16-byte valid SI4732 patch structure (zero proprietary content!)
+  // Synthetic 24-byte patch: LEN=7, one payload row, final LEN=0. No proprietary content.
   const headerText = `
     /* synthetic unit-test patch */
     const uint8_t ssb_patch_content[] = {
-      0x15, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
-      0x16, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x11
+      0x15, 0x00, 0x00, 0x07, 0x03, 0x04, 0x05, 0x06,
+      0x16, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x11,
+      0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
     };
   `;
   const parsed = parseSsbPatchFile(headerText);
   assert.ok(parsed);
-  assert.equal(parsed.length, 16);
+  assert.equal(parsed.length, 24);
   assert.equal(parsed.bytes[0], 0x15);
   assert.equal(parsed.bytes[8], 0x16);
   assert.equal(parsed.crc32Hex.length, 8);
 
   const cmds = buildSsbPatchCommands(parsed, 8);
-  assert.equal(cmds.length, 4);
-  assert.equal(cmds[0], `PATCH BEGIN 16 ${parsed.crc32Hex}`);
-  assert.equal(cmds[1], 'PATCH DATA 1500010203040506');
+  assert.equal(cmds.length, 5);
+  assert.equal(cmds[0], `PATCH BEGIN 24 ${parsed.crc32Hex}`);
+  assert.equal(cmds[1], 'PATCH DATA 1500000703040506');
   assert.equal(cmds[2], 'PATCH DATA 16AABBCCDDEEFF11');
-  assert.equal(cmds[3], 'PATCH END');
+  assert.equal(cmds[3], 'PATCH DATA 1500000000000000');
+  assert.equal(cmds[4], 'PATCH END');
+  assert.equal(parseSsbPatchFile(new Uint8Array([
+    0x15, 0x00, 0x00, 0x07, 0x03, 0x04, 0x05, 0x06,
+    0x16, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x11,
+  ])), null, 'missing final LEN=0');
 
   // Reject unaligned or wrong-opcode blobs
   assert.equal(parseSsbPatchFile(new Uint8Array([0x15, 0x00, 0x01])), null);
@@ -431,17 +437,24 @@ test('USB Plug & Play: status / switch / bootloader lines, CFG + ATS usb_mode', 
 });
 
 test('SSB patch diagnostics: friendly errors for HTML pages, compressed patches and wrong files', () => {
-  const rows = [];
-  for (let r = 0; r < 4; r += 1) {
-    rows.push(`  ${r === 0 ? '0x15' : '0x16'}, 0x00, 0x0F, 0xE0, 0xF2, 0x73, 0x76, 0x2F,`);
-  }
+  const rows = [
+    '  0x15, 0x00, 0x00, 0x0E, 0x01, 0x02, 0x03, 0x04,',
+    '  0x16, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,',
+    '  0x16, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,',
+    '  0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,',
+  ];
   const header = `/* patch_init.h (local copy) */\nconst uint8_t ssb_patch_content[] = {\n${rows.join('\n')}\n};\n`;
   const ok = diagnoseSsbPatchFile(header, 'patch_init.h');
   assert.equal(ok.ok, true);
   assert.equal(ok.info.length, 32);
 
-  const bin = new Uint8Array([0x15, 0, 0, 0, 0, 0, 0, 0, 0x16, 1, 2, 3, 4, 5, 6, 7]);
+  const bin = new Uint8Array([
+    0x15, 0, 0, 7, 0, 0, 0, 0,
+    0x16, 1, 2, 3, 4, 5, 6, 7,
+    0x15, 0, 0, 0, 0, 0, 0, 0,
+  ]);
   assert.equal(diagnoseSsbPatchFile(bin, 'patch.bin').ok, true);
+  assert.equal(diagnoseSsbPatchFile(new Uint8Array([0x15, 0, 0, 0, 0, 0, 0, 0, 0x16, 1, 2, 3, 4, 5, 6, 7]), 'short.bin').ok, false);
 
   assert.equal(diagnoseSsbPatchFile('<!DOCTYPE html><html lang="en"><head><title>SI4735/src/patch_init.h at master</title>', 'patch_init.h').code, 'html');
   const htmlBin = new TextEncoder().encode('\n  <!DOCTYPE html>\n<html data-color-mode="auto">...');
@@ -457,7 +470,11 @@ test('SSB patch diagnostics: friendly errors for HTML pages, compressed patches 
   for (let i = 0; i < huge.length; i += 8) huge[i] = 0x16;
   assert.equal(diagnoseSsbPatchFile(huge, 'big.bin').code, 'too_large');
   const ok16 = new Uint8Array(16384);
-  for (let i = 0; i < ok16.length; i += 8) ok16[i] = 0x16;
+  ok16[0] = 0x15;
+  ok16[2] = 14322 >> 8;
+  ok16[3] = 14322 & 0xff;
+  for (let i = 8; i < 16376; i += 8) ok16[i] = 0x16;
+  ok16[16376] = 0x15;
   assert.equal(diagnoseSsbPatchFile(ok16, 'ok16.bin').ok, true);
 });
 

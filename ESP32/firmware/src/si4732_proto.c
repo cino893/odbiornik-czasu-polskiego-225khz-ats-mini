@@ -269,17 +269,49 @@ bool si4732_patch_len_ok(size_t len)
            ((len % SI4732_PATCH_CHUNK_BYTES) == 0u);
 }
 
-bool si4732_patch_validate(const uint8_t *data, size_t len, uint32_t expected_crc32, bool check_crc)
+bool si4732_patch_framing_ok(const uint8_t *data, size_t len)
 {
-    if (data == NULL || !si4732_patch_len_ok(len)) {
+    size_t off;
+    uint16_t remaining = 0u;
+    bool terminal = false;
+
+    if (data == NULL || !si4732_patch_len_ok(len) || len < 24u) {
         return false;
     }
-    /* Every Si473x patch consists of 8-byte commands starting with 0x15 (PATCH_ARGS) or 0x16 (PATCH_DATA) */
-    for (size_t off = 0u; off < len; off += SI4732_PATCH_CHUNK_BYTES) {
-        uint8_t op = data[off];
-        if (op != SI4732_CMD_PATCH_ARGS && op != SI4732_CMD_PATCH_DATA) {
+    for (off = 0u; off < len; off += SI4732_PATCH_CHUNK_BYTES) {
+        const uint8_t *row = data + off;
+
+        if (terminal) {
             return false;
         }
+        if (remaining == 0u) {
+            if (row[0] != SI4732_CMD_PATCH_ARGS || row[1] != 0u) {
+                return false;
+            }
+            remaining = (uint16_t)(((uint16_t)row[2] << 8) | row[3]);
+            terminal = remaining == 0u;
+        } else {
+            uint8_t used = remaining < 7u ? (uint8_t)remaining : 7u;
+            uint8_t i;
+
+            if (row[0] != SI4732_CMD_PATCH_DATA) {
+                return false;
+            }
+            for (i = (uint8_t)(used + 1u); i < 8u; i++) {
+                if (row[i] != 0u) {
+                    return false;
+                }
+            }
+            remaining = (uint16_t)(remaining - used);
+        }
+    }
+    return terminal && remaining == 0u;
+}
+
+bool si4732_patch_validate(const uint8_t *data, size_t len, uint32_t expected_crc32, bool check_crc)
+{
+    if (!si4732_patch_framing_ok(data, len)) {
+        return false;
     }
     if (check_crc && si4732_crc32(data, len) != expected_crc32) {
         return false;

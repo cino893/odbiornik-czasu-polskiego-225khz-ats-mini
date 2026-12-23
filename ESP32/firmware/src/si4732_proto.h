@@ -163,6 +163,10 @@ bool si4732_parse_tune_status(const uint8_t resp[8], si4732_tune_status_t *out);
 /* Optional user-supplied patch helpers (CRC32 + structural validation + hex decoder) */
 uint32_t si4732_crc32(const uint8_t *data, size_t len);
 bool si4732_patch_len_ok(size_t len);
+/* Block framing: each 0x15 row carries a big-endian payload length, the
+ * following 0x16 rows carry that payload, unused payload bytes are zero,
+ * and the file ends with a final LEN=0 header. Metadata is not checked. */
+bool si4732_patch_framing_ok(const uint8_t *data, size_t len);
 bool si4732_patch_validate(const uint8_t *data, size_t len, uint32_t expected_crc32, bool check_crc);
 int si4732_hex_decode(const char *hex, uint8_t *out, size_t out_cap);
 const char *si4732_patch_nvs_ns(si4732_patch_slot_t slot);
