@@ -215,7 +215,7 @@ test('PL / EN / 中文: CJK glyphs, LCD texts and labels match the C sources 1:1
   assert.match(sim.formatTelemetryLine(u, createDefaultTelemetry()), / lang=en$/);
   assert.match(
     sim.formatTelemetryLine(u, { ...createDefaultTelemetry(), patch_loaded: true, am_patch_loaded: true, patch_crc: 0xA1B2C3D4, am_patch_crc: 0x01020304, patch_bytes: 15832, am_patch_bytes: 8840 }),
-    / patch=1 am_patch=1 am_on=0 patch_crc=A1B2C3D4 am_patch_crc=01020304 patch_bytes=15832 am_patch_bytes=8840 /,
+    / patch=1 ssb_on=0 am_patch=1 am_on=0 patch_crc=A1B2C3D4 am_patch_crc=01020304 patch_bytes=15832 am_patch_bytes=8840 /,
   );
   assert.match(
     sim.formatTelemetryLine(u, { ...createDefaultTelemetry(), am_patch_loaded: true, am_patch_active: true }),
@@ -912,7 +912,11 @@ const PL_SCENARIOS = [
   }),
   sc('antenna_am_patch_active', {
     ui: { view: VIEW.ANTENNA, mode: MODE.JEDYNKA_AM },
-    tel: { am_patch_loaded: true, am_patch_crc: 0x01020304, am_patch_bytes: 8840, am_patch_active: true },
+    tel: { am_patch_loaded: true, am_patch_crc: 0x01020304, am_patch_bytes: 8840, am_patch_active: true, ssb_active: false },
+  }),
+  sc('antenna_ssb_patch_idle', {
+    ui: { view: VIEW.ANTENNA, mode: MODE.ECZAS_SSB },
+    tel: { patch_loaded: true, patch_crc: 0xA1B2C3D4, patch_bytes: 15832, ssb_active: false },
   }),
   sc('antenna_weak_signal', {
     ui: { view: VIEW.ANTENNA, mode: MODE.ECZAS_SSB, bfo_hz: -35 },

@@ -293,6 +293,11 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(amOn.amPatchActive, true);
   const amOff = parseAtsLine('ATS mode=eczas freq=224 bfo=-11 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=1 am_on=0 wifi_pause=0 panel=ST7789');
   assert.equal(amOff.amPatchActive, false);
+  assert.equal(amOff.ssbPatchActive, null);
+  const ssbOn = parseAtsLine('ATS mode=eczas freq=224 bfo=-11 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 ssb_on=1 am_patch=0 am_on=0 wifi_pause=0 panel=ST7789');
+  assert.equal(ssbOn.ssbPatchActive, true);
+  const ssbOff = parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 ssb_on=0 am_patch=1 am_on=1 wifi_pause=0 panel=ST7789');
+  assert.equal(ssbOff.ssbPatchActive, false);
   const amEmpty = parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=0 wifi_pause=0 panel=ST7789');
   assert.equal(amEmpty.amPatchLoaded, false);
   const crcLine = parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=1 patch_crc=a1b2c3d4 am_patch_crc=01020304 wifi_pause=0 panel=ST7789');
@@ -305,8 +310,11 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=0 patch_crc=a1b2c3d4 am_patch_crc=00000000 patch_bytes=16385 am_patch_bytes=x wifi_pause=0 panel=ST7789').patchBytes, null);
   const appJs = fs.readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
   assert.match(appJs, /am_patch=0 am_on=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0/);
+  assert.match(appJs, /ssb_on=1 am_patch=0/);
   assert.match(appJs, /view\.amActive/);
   assert.match(appJs, /lcd\.tel\.am_patch_active/);
+  assert.match(appJs, /lcd\.tel\.ssb_active/);
+  assert.match(appJs, /ssb_on=1/);
   assert.match(appJs, /parsed\.patchCrc/);
   assert.match(appJs, /parsed\.amPatchCrc/);
   assert.match(appJs, /parsed\.patchBytes/);

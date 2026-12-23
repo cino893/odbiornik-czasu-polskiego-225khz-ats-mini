@@ -1507,7 +1507,7 @@ size_t ats_format_telemetry_line(char *out,
     int n = snprintf(
         out, out_cap,
         "ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u antcap=%u antcap_rd=%u vol=%u spk=%d bl=%u rot=%u "
-        "vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d am_patch=%d am_on=%d "
+        "vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d ssb_on=%d am_patch=%d am_on=%d "
         "patch_crc=%08lX am_patch_crc=%08lX patch_bytes=%lu am_patch_bytes=%lu wifi_pause=%d "
         "wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s usb_cust=%u lang=%s",
         ats_mode_name(ui->mode),
@@ -1527,6 +1527,7 @@ size_t ats_format_telemetry_line(char *out,
         (unsigned)tel->adc_rms_pct,
         tel->si4732_ok ? 1 : 0,
         tel->patch_loaded ? 1 : 0,
+        tel->ssb_active ? 1 : 0,
         tel->am_patch_loaded ? 1 : 0,
         tel->am_patch_active ? 1 : 0,
         (unsigned long)tel->patch_crc,

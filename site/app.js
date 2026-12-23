@@ -1376,6 +1376,7 @@ function handleParsedLine(parsed) {
       amCrc: parsed.amPatchCrc,
       amBytes: parsed.amPatchBytes,
       amActive: parsed.amPatchActive,
+      ssbActive: parsed.ssbPatchActive,
     };
     if (parsed.usbMode) state.usbMode = parsed.usbMode;
     updateAtsUi();
@@ -2272,7 +2273,7 @@ async function disconnectSerial() {
     state.rxConfig.audioUsb = false;
     state.ats = null;
     state.lastSts = null;
-    state.patchView = { ssbLoaded: null, ssbCrc: null, ssbBytes: null, amLoaded: null, amCrc: null, amBytes: null, amActive: null };
+    state.patchView = { ssbLoaded: null, ssbCrc: null, ssbBytes: null, amLoaded: null, amCrc: null, amBytes: null, amActive: null, ssbActive: null };
     state.antTuneResult = '';
     setAntTuneBusy(false);
     state.usbMode = null;
@@ -2380,7 +2381,7 @@ function startDemo() {
       const rssi = Math.round(42 + Math.sin(state.demoTick * 0.25) * 3);
       const snr = Math.round(19 + Math.cos(state.demoTick * 0.3) * 2);
       handleParsedLine(parseSerialLine(
-        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 usb=0 adc=34 si4732=1 patch=1 am_patch=0 am_on=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0 panel=ST7789 wifi_pause=0 antcap=0 antcap_rd=2928`
+        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 usb=0 adc=34 si4732=1 patch=1 ssb_on=1 am_patch=0 am_on=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0 panel=ST7789 wifi_pause=0 antcap=0 antcap_rd=2928`
       ));
     }
 
@@ -2585,7 +2586,8 @@ function applyLcdPreviewRadio() {
     if (Number.isFinite(a.snr)) lcd.tel.snr_db = a.snr;
     if (Number.isFinite(a.adcRmsPct)) lcd.tel.adc_rms_pct = a.adcRmsPct;
     if (Number.isFinite(a.vbatMv)) lcd.tel.vbat_mv = a.vbatMv;
-    lcd.tel.ssb_active = a.mode === 'eczas';
+    if (a.ssbPatchActive === true || a.ssbPatchActive === false) lcd.tel.ssb_active = a.ssbPatchActive;
+    else lcd.tel.ssb_active = a.mode === 'eczas' && a.patchLoaded === true && a.si4732Ok !== false;
     lcd.tel.wifi_paused_adc = a.wifiPaused === true;
     if (typeof a.panel === 'string' && a.panel.length > 0) lcd.tel.panel_name = a.panel;
     lcd.tel.wifi_sync_window = a.syncWindow === true;
@@ -2610,6 +2612,7 @@ function applyLcdPreviewPatch() {
   const view = state.patchView;
   if (view.ssbLoaded === null && view.amLoaded === null) {
     lcd.tel.patch_loaded = true;
+    lcd.tel.ssb_active = true;
     lcd.tel.patch_crc = 0xA1B2C3D4;
     lcd.tel.patch_bytes = 15832;
     lcd.tel.am_patch_loaded = false;
@@ -2622,6 +2625,9 @@ function applyLcdPreviewPatch() {
     lcd.tel.patch_loaded = view.ssbLoaded === true;
     lcd.tel.patch_crc = view.ssbLoaded ? previewPatchCrc(view.ssbCrc) : 0;
     lcd.tel.patch_bytes = view.ssbLoaded && Number.isInteger(view.ssbBytes) ? view.ssbBytes : 0;
+    if (view.ssbActive === true || view.ssbActive === false) {
+      lcd.tel.ssb_active = view.ssbLoaded === true && view.ssbActive === true;
+    }
   }
   if (view.amLoaded !== null) {
     lcd.tel.am_patch_loaded = view.amLoaded === true;
