@@ -17,7 +17,7 @@ W trybie łączonym na `224k_2102.wav` 2 ramki OK* miały poprawkę chase, a ża
 
 Na tych dwóch plikach tryb koherentny daje tyle samo ramek OK* co tryb łączony. Tryb różnicowy traci jedną ramkę na `224k_2102.wav`. To nie wystarcza, żeby usunąć zapasowy detektor różnicowy: scenariusz `S2-diff` nadal wymaga 95%, a nagrań IO11 z dnia i z nocy nie ma. Chase też zostaje, bo na `224k_2102.wav` uratował 2 ramki.
 
-Bank ramp odczytany przy każdej ramce OK* na tych plikach: `224k_2102.wav` 65 razy 19 ms, `224k_1836.wav` 3 razy 19 ms. Ani razu nie wybrano 1 ms ani 10 ms. Bank zostaje, bo scenariusze `S10-ramp1` i `S10-ramp10` nadal wymagają 99% na syntetycznych rampach 1 ms i 10 ms. Dopasowanie długości zbocza na tych samych ramkach OK*: na `224k_2102.wav` `frame_ramp_fit` było od 14,00 ms do 19,00 ms, średnio 18,58 ms, a wartość utrzymana została 19 ms. Na `224k_1836.wav` wszystkie 3 ramki miały 19,00 ms.
+Bank ramp odczytany przy każdej ramce OK* na tych plikach: `224k_2102.wav` 65 razy 19 ms, `224k_1836.wav` 3 razy 19 ms. Ani razu nie wybrano 1 ms ani 10 ms. Szybki selftest S10 liczy tylko ramki i przeszedł także przy banku ustawionym na stałe 19 ms. Bank zostaje, bo `demod_ramp` wymaga błędu t0 najwyżej 0,2 ms, a bez banku rampy 5, 8 i 10 ms tego progu nie trzymają. Dopasowanie długości zbocza na tych samych ramkach OK*: na `224k_2102.wav` `frame_ramp_fit` było od 14,00 ms do 19,00 ms, średnio 18,58 ms, a wartość utrzymana została 19 ms. Na `224k_1836.wav` wszystkie 3 ramki miały 19,00 ms.
 
 Wyłączenie po jednym mechanizmie, na kopii roboczej, bez zapisu tej kopii do repozytorium. Nagrania publiczne, nie IO11. Szybki selftest i `demod_ramp` to testy syntetyczne.
 
@@ -30,7 +30,7 @@ Wyłączenie po jednym mechanizmie, na kopii roboczej, bez zapisu tej kopii do r
 | chase | 64 | 3 | 0,0148 s i 0,0112 s | 21/25: S2-coh 17/20, S3-coh 30/60, S3-10dB 4/60, S4 193/200 | nie uruchamiany |
 | slip różnicowy | 65 | 3 | 0,0140 s i 0,0112 s | 25/25, S2-diff 58/60 zamiast 59/60 | nie uruchamiany |
 
-Żaden z tych mechanizmów nie został usunięty. Drugi przebieg fazy, `refine_t0`, bank ramp i chase psują istniejące progi. Slip różnicowy uratował jedną ramkę na S2-diff i jedną na różnicowym CNR 15 dB (47/60 zamiast 48/60); próg 95% nadal przechodzi, ale nagrań IO11 z dnia i z nocy nie ma. Fałszywe przyjęcia na wypisanych wierszach S3-false zostały 0. To nie jest pomiar na radiu. Żaden z tych mechanizmów nie został usunięty. Test `demod_mode_ablation` powtarza liczby trybów, gdy publiczne WAV są w `ESP32/.samples`.
+Żaden z tych mechanizmów nie został usunięty. Drugi przebieg fazy, `refine_t0`, bank ramp i chase psują istniejące progi. Slip różnicowy uratował jedną ramkę na S2-diff i jedną na różnicowym CNR 15 dB (47/60 zamiast 48/60); próg 95% nadal przechodzi, ale nagrań IO11 z dnia i z nocy nie ma. Fałszywe przyjęcia na wypisanych wierszach S3-false zostały 0. To nie jest pomiar na radiu. Test `demod_mode_ablation` powtarza liczby trybów, gdy publiczne WAV są w `ESP32/.samples`.
 
 Ponowny przegląd LPF na tych samych plikach, tryb łączony, IF 1000 Hz, bez zmiany kodu: 40 Hz daje 65 i 3 ramki OK*. 30 Hz daje 66 i 2, więc spada poniżej progu 3 na `224k_1836.wav`. 50, 60 i 80 Hz zostają na 65 albo 66 oraz 3. Domyślne 40 Hz zostaje, bo wcześniejszy test syntetyczny CNR 15 dB przy 50 Hz schodził z 60/60 do 59/60. To nie jest pomiar na radiu.
 

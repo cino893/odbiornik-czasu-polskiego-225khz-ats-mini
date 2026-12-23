@@ -19,6 +19,12 @@ T02:
 - 0x680C is 16 MSB-first bits in the 320 ms immediately before t0, with the
   same ramp rule. Automatic scheduling keeps ≥ 1 s of idle before modulation
   starts (before 0x680C when it is on). Explicit slots are placed as given.
+  The public GUM frame note describes a 12-byte time frame and a separate
+  2-byte 0x680C prefix that is not part of that frame. The example-receiver
+  note also says, in its requirements list, that the frame length is 14
+  bytes. This firmware decodes the 12-byte time frame. The two public
+  sentences were rechecked on 23 Dec 2026. No on-air change of frame length
+  was measured here.
 - AM programme is coloured noise, highpass 100 Hz and lowpass min(4500,
   0.45·fs). At 8 kHz that lowpass is 3600 Hz because Nyquist is 4 kHz.
   Envelope is clipped so 1+m stays positive. DCC is a deterministic 0.5 s
@@ -209,8 +215,10 @@ T06:
   of `224k_1836.wav`. The differential fallback and chase stay, because
   `S2-diff` still requires 95%, chase repaired frames on the public WAV,
   and the IO11 day and night recordings are not available. On those files
-  every OK* frame used the 19 ms bank pick. The bank stays because
-  S10-ramp1 and S10-ramp10 still require 99%. On `224k_2102.wav` the
+  every OK* frame used the 19 ms bank pick. Quick S10 still passed with the
+  bank forced to 19 ms, because that row counts frames. The bank stays
+  because `demod_ramp` requires t0 within 0.2 ms, and 5, 8 and 10 ms missed
+  that bar without the bank. On `224k_2102.wav` the
   fitted edge length moved between 14 ms and 19 ms while the held length
   stayed 19 ms. A scratch disable, not committed, kept every mechanism:
   without the second phase pass the quick selftest fell to 21/25, including
