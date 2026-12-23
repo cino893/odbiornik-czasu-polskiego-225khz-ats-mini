@@ -1591,13 +1591,14 @@ function updateAtsUi() {
     battPill.className = a.battPct > 25 || a.vbatMv >= 4300 ? 'pill pill-ok' : 'pill pill-warn';
   }
   patchPills.forEach((pill) => {
-    pill.textContent = a.patchLoaded ? t('ats_patch_ok') : t('ats_patch_none');
+    const crc = a.patchLoaded && a.patchCrc ? ` ${a.patchCrc}` : '';
+    pill.textContent = (a.patchLoaded ? t('ats_patch_ok') : t('ats_patch_none')) + crc;
     pill.className = a.patchLoaded ? 'pill pill-ok' : 'pill pill-warn';
   });
   const amPill = $('ats-am-patch-pill');
   if (amPill) {
     if (a.amPatchLoaded === true) {
-      amPill.textContent = t('ats_am_patch_ok');
+      amPill.textContent = t('ats_am_patch_ok') + (a.amPatchCrc ? ` ${a.amPatchCrc}` : '');
       amPill.className = 'pill pill-ok';
     } else if (a.amPatchLoaded === false) {
       amPill.textContent = t('ats_am_patch_none');
@@ -2163,7 +2164,7 @@ function startDemo() {
       const rssi = Math.round(42 + Math.sin(state.demoTick * 0.25) * 3);
       const snr = Math.round(19 + Math.cos(state.demoTick * 0.3) * 2);
       handleParsedLine(parseSerialLine(
-        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 patch=1 panel=ST7789 adc=34 wifi_pause=0 antcap=0 antcap_rd=2928`
+        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 patch=1 am_patch=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 panel=ST7789 adc=34 wifi_pause=0 antcap=0 antcap_rd=2928`
       ));
     }
 

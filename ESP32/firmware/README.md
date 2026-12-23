@@ -65,7 +65,7 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 
 | Komenda | Działanie |
 | --- | --- |
-| `ATS` | Wypisuje pełną linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... antcap=... antcap_rd=... vol=... spk=... vbat=... pct=... patch=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s> usb_mode=monitor\|ntp\|custom usb_cust=<1..6>` |
+| `ATS` | Wypisuje pełną linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... antcap=... antcap_rd=... vol=... spk=... vbat=... pct=... patch=... am_patch=... patch_crc=... am_patch_crc=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s> usb_mode=monitor\|ntp\|custom usb_cust=<1..6>`. Pusty slot ma CRC `00000000` |
 | `RADIO AM` | Przełączenie na **Polskie Radio Jedynka 225 kHz AM** (działa od razu bez patcha SSB) |
 | `RADIO ECZAS` | Przełączenie na tryb **PCSK-225 (224 kHz USB)** + BFO (wymaga własnego lokalnego patcha SSB w NVS) |
 | `RADIO LW [kHz]` | Ręczne strojenie fal długich LW (`153..279 kHz`) |

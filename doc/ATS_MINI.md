@@ -282,7 +282,7 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 
 | Komenda | Działanie |
 | --- | --- |
-| `ATS` | Wypisuje linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... antcap=... antcap_rd=... vol=... spk=... bl=... rot=0\|180 vbat=... pct=... patch=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s> usb_mode=... usb_cust=... lang=pl\|en\|zh` |
+| `ATS` | Wypisuje linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... antcap=... antcap_rd=... vol=... spk=... bl=... rot=0\|180 vbat=... pct=... patch=... am_patch=... patch_crc=... am_patch_crc=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s> usb_mode=... usb_cust=... lang=pl\|en\|zh`. `patch_crc` i `am_patch_crc` to CRC-32 wgranego slotu, albo `00000000` gdy slot jest pusty. Web Monitor pokazuje CRC obok wgranego slotu. Tego odczytu w Monitorze nie sprawdzono na radiu. Symulator używa przykładowego CRC `A1B2C3D4`, gdy przełącznik patcha SSB jest włączony |
 | `RADIO AM` | Tryb Polskie Radio Jedynka `225 kHz AM` (działa bez patcha SSB) |
 | `RADIO ECZAS` | Tryb zegara atomowego PCSK-225 (`224 kHz USB`) (wymaga patcha SSB w NVS) |
 | `RADIO LW [kHz]` | Ręczne strojenie fal długich (`153..279 kHz`) |

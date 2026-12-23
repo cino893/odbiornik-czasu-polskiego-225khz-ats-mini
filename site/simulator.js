@@ -232,6 +232,7 @@ function rxVolume() {
 
 function refreshDerivedRadio() {
   tel.patch_loaded = params.patch;
+  tel.patch_crc = params.patch ? 0xA1B2C3D4 : 0;
   tel.ssb_active = params.patch && tel.si4732_ok && ui.mode === MODE.ECZAS_SSB;
 }
 
@@ -635,7 +636,7 @@ function updateInspector() {
     row('RX_VOLUME', ui.mode === MODE.ECZAS_SSB && ssb && !ui.speaker_on ? `${SI4732_ECZAS_FIXED_VOL}/63 ${L('(stały poziom LOUT → IO11)', '(fixed LOUT level → IO11)', '（固定 LOUT 电平 → IO11）')}` : `${ui.volume}/63`),
     row(L('Głośnik AMP_EN', 'Speaker AMP_EN', '扬声器 AMP_EN'), `${onOff(ui.speaker_on)} (IO10 = ${ui.speaker_on ? 1 : 0})`, ui.speaker_on ? 'ok' : ''),
     row('RSQ', `RSSI ${tel.rssi_dbuv} dBµV • SNR ${tel.snr_db} dB`, tel.rssi_dbuv >= 35 ? 'ok' : tel.rssi_dbuv >= 20 ? 'warn' : 'bad'),
-    row(L('Patch SSB', 'SSB patch', 'SSB 补丁'), tel.patch_loaded ? L('WGRANY (NVS)', 'LOADED (NVS)', '已加载（NVS）') : L('BRAK → fallback 225 kHz AM', 'NONE → 225 kHz AM fallback', '无 → 回退到 225 kHz AM'), tel.patch_loaded ? 'ok' : 'warn'),
+    row(L('Patch SSB', 'SSB patch', 'SSB 补丁'), tel.patch_loaded ? `${L('WGRANY (NVS)', 'LOADED (NVS)', '已加载（NVS）')} ${tel.patch_crc.toString(16).toUpperCase().padStart(8, '0')}` : L('BRAK → fallback 225 kHz AM', 'NONE → 225 kHz AM fallback', '无 → 回退到 225 kHz AM'), tel.patch_loaded ? 'ok' : 'warn'),
   ].join(''));
 
   const pct = batteryMvToPct(tel.vbat_mv);

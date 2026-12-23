@@ -592,13 +592,19 @@ function parseAudLine(line) {
 /**
  * Parsuje linię telemetrii ATS-Mini V4:
  *   ATS mode=eczas|am|lw freq=224 bfo=-11 rssi=42 snr=18 vol=42 spk=0
- *       vbat=4050 pct=85 patch=1 panel=ST7789 adc=28 wifi_pause=0 sync_win=0 sync_rem=0
+ *       vbat=4050 pct=85 patch=1 am_patch=0 patch_crc=00000000 am_patch_crc=00000000
+ *       panel=ST7789 adc=28 wifi_pause=0 sync_win=0 sync_rem=0
  *       antcap=0 antcap_rd=2928 (ANTCAP SI4732: 0 = AUTO, 1..6143 ręcznie; READANTCAP)
  *       usb_mode=monitor usb_cust=3 lang=pl (język LCD: pl | en | zh)
  *   (freq= to rzeczywiste strojenie SI4732: 224 kHz USB z aktywnym patchem SSB,
  *    225 kHz AM w trybie PCSK-225 bez działającego patcha; sync_win=1 oznacza
  *    okno nasłuchu czasu xx:57–xx:00, sync_rem= sekundy do wznowienia Wi-Fi)
  */
+function parsePatchCrc(tok) {
+  if (typeof tok !== 'string' || !/^[0-9A-Fa-f]{8}$/.test(tok)) return null;
+  return tok.toUpperCase();
+}
+
 export function parseAtsLine(line) {
   if (typeof line !== 'string' || !line.startsWith('ATS ')) return null;
   const tokens = line.slice(4).trim().split(/\s+/);
@@ -641,6 +647,8 @@ export function parseAtsLine(line) {
     battPct: pct,
     patchLoaded: patch,
     amPatchLoaded: kv.am_patch === '1' ? true : kv.am_patch === '0' ? false : null,
+    patchCrc: parsePatchCrc(kv.patch_crc),
+    amPatchCrc: parsePatchCrc(kv.am_patch_crc),
     panel: kv.panel,
     adcRmsPct: adc,
     wifiPaused: wifiPause,

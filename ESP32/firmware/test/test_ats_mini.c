@@ -903,7 +903,14 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     CHECK(len > 60u);
     CHECK(strstr(line, "ATS mode=eczas freq=224") != NULL);
     CHECK(strstr(line, "rot=180") != NULL);
-    CHECK(strstr(line, " patch=1 am_patch=0 ") != NULL);
+    CHECK(strstr(line, " patch=1 am_patch=0 patch_crc=00000000 am_patch_crc=00000000 ") != NULL);
+    tel.patch_crc = 0xA1B2C3D4u;
+    tel.am_patch_crc = 0x01020304u;
+    len = ats_format_telemetry_line(line, sizeof(line), &ui, &tel);
+    CHECK(len > 60u);
+    CHECK(strstr(line, " patch_crc=A1B2C3D4 am_patch_crc=01020304 ") != NULL);
+    tel.patch_crc = 0u;
+    tel.am_patch_crc = 0u;
     CHECK(strstr(line, "pct=") != NULL);
     CHECK(strstr(line, "wifi=1") != NULL);
     CHECK(strstr(line, "dnr=1") != NULL);
@@ -1139,11 +1146,13 @@ static void test_prefs_v2_migration_and_antcap(void)
     tel.wifi_sync_rem_s = 65535u;
     tel.patch_loaded = true;
     tel.am_patch_loaded = true;
+    tel.patch_crc = 0xFFFFFFFFu;
+    tel.am_patch_crc = 0xFFFFFFFFu;
     memset(tel.panel_name, 'X', sizeof(tel.panel_name) - 1u);
     ui.lang = (uint8_t)ATS_LANG_ZH;
     size_t n = ats_format_telemetry_line(line, sizeof(line) - 2u, &ui, &tel);
     CHECK(n < sizeof(line) - 3u && strstr(line, "usb_mode=ntp") != NULL);
-    CHECK(strstr(line, " patch=1 am_patch=1 ") != NULL);
+    CHECK(strstr(line, " patch=1 am_patch=1 patch_crc=FFFFFFFF am_patch_crc=FFFFFFFF ") != NULL);
     CHECK(n > 8u && strcmp(line + n - 8u, " lang=zh") == 0);
 }
 

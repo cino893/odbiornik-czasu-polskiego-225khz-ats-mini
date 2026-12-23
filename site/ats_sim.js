@@ -1926,12 +1926,14 @@ export function formatTelemetryLine(ui, tel) {
   const bytes = snprintf(
     350,
     'ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u antcap=%u antcap_rd=%u vol=%u spk=%d bl=%u rot=%u ' +
-      'vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d am_patch=%d wifi_pause=%d ' +
+      'vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d am_patch=%d ' +
+      'patch_crc=%08X am_patch_crc=%08X wifi_pause=%d ' +
       'wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s usb_cust=%u lang=%s',
     modeName(ui.mode), tunedFreqKhz(ui, !!tel.ssb_active), ui.bfo_hz, u8(tel.rssi_dbuv), u8(tel.snr_db),
     u16(ui.antcap), u16(tel.antcap_read), ui.volume, ui.speaker_on ? 1 : 0, ui.backlight_pct, ui.rotate_180 ? 180 : 0, u16(tel.vbat_mv),
     batteryMvToPct(tel.vbat_mv), tel.usb_power ? 1 : 0, u8(tel.adc_rms_pct), tel.si4732_ok ? 1 : 0,
-    tel.patch_loaded ? 1 : 0, tel.am_patch_loaded ? 1 : 0, tel.wifi_paused_adc ? 1 : 0, ui.wifi_on ? 1 : 0, ui.dnr_on ? 1 : 0,
+    tel.patch_loaded ? 1 : 0, tel.am_patch_loaded ? 1 : 0, tel.patch_crc >>> 0, tel.am_patch_crc >>> 0,
+    tel.wifi_paused_adc ? 1 : 0, ui.wifi_on ? 1 : 0, ui.dnr_on ? 1 : 0,
     ui.usb_audio_on ? 1 : 0, viewName(ui.view), cStr(tel.panel_name, 16).length ? cStr(tel.panel_name, 16) : 'NONE',
     tel.wifi_sync_window ? 1 : 0, u16(tel.wifi_sync_rem_s), usbModeToken(ui.usb_mode),
     usbCustomSanitize(u8(ui.usb_custom_mask)), langToken(u8(ui.lang)),
