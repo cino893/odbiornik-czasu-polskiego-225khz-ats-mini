@@ -281,6 +281,32 @@
         </div>
       </section>
 
+      <section id="ats-am-patch-flow" class="panel patch-flow" aria-labelledby="ats-am-patch-heading">
+        <div class="panel-head">
+          <div>
+            <h3 id="ats-am-patch-heading" data-i18n="ats_am_patch_title">Opcjonalny patch AM</h3>
+            <p class="muted-sm" data-i18n="ats_am_patch_desc">Plik wgrywasz sam. Bez niego radio zostaje przy zwykłym AM. Patch AM nie zastępuje patcha SSB i nie jest potrzebny do zegara PCSK-225.</p>
+          </div>
+        </div>
+        <div id="am-patch-dropzone" class="dropzone" role="button" tabindex="0" aria-disabled="true" aria-describedby="ats-am-patch-status">
+          <span class="dropzone-icon" aria-hidden="true">📼</span>
+          <strong data-i18n="ats_am_patch_drop">Przeciągnij tutaj plik patcha AM</strong>
+          <span class="muted-sm" data-i18n="ats_am_patch_drop_sub">lub kliknij, aby wybrać plik z dysku (.h / .bin)</span>
+        </div>
+        <input id="inp-am-patch" type="file" accept=".h,.bin,.txt" class="hidden" />
+        <p id="ats-am-patch-status" class="patch-status muted-sm" role="status" aria-live="polite" data-i18n="ats_am_patch_hint">
+          Połącz radio w trybie Monitor, aby wgrać własny patch AM. Plik zostaje w przeglądarce.
+        </p>
+        <div class="ats-patch-actions">
+          <button id="btn-am-patch-pick" class="btn btn-secondary btn-sm" type="button" disabled data-i18n="ats_am_patch_upload">
+            Wybierz plik AM (.h / .bin)
+          </button>
+          <button id="btn-am-patch-clear" class="btn btn-ghost btn-sm" type="button" disabled data-i18n="ats_am_patch_clear">
+            Usuń patch AM z NVS
+          </button>
+        </div>
+      </section>
+
       <!-- Progressive disclosure: szczegóły schowane domyślnie -->
       <div class="disclosure-stack">
         <details id="ats-first-start" class="disclosure" open>
@@ -713,6 +739,9 @@
             </span>
             <button class="btn btn-secondary btn-sm" type="button" data-goto-patch data-i18n="ats_goto_flash_patch">
               ⚡ Wgraj Patch SSB →
+            </button>
+            <button class="btn btn-secondary btn-sm" type="button" data-goto-am-patch data-i18n="ats_goto_flash_am">
+              ⚡ Wgraj patch AM →
             </button>
           </div>
         </div>

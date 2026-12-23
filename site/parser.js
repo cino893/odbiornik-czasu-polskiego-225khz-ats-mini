@@ -791,6 +791,14 @@ export function buildSsbPatchCommands(patchInfo, chunkBytes = 64) {
 }
 
 /**
+ * Te same bloki co patch SSB, ale do slotu AM: `PATCH AM BEGIN/DATA/END`.
+ * Plik dostarcza użytkownik. Repozytorium nie zawiera patcha AM.
+ */
+export function buildAmPatchCommands(patchInfo, chunkBytes = 64) {
+  return buildSsbPatchCommands(patchInfo, chunkBytes).map((cmd) => cmd.replace(/^PATCH /, 'PATCH AM '));
+}
+
+/**
  * H1: Zwraca listę komend USB-Serial dla przełącznika USB Audio.
  * Na ATS-Mini V4 NIGDY nie wysyła `MODE RADIO` (który przełączałby demodulator
  * w tryb szerokopasmowy XIAO), lecz wyłącznie `AUDIO USB ON` / `AUDIO USB OFF`.

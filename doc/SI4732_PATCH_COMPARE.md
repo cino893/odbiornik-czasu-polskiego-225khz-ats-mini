@@ -22,7 +22,7 @@ Nie zmieniaj zalecenia domyślnego na podstawie jednego przebiegu. V1 i V2 są e
 4. `LOG ON`.
 5. Zapisuj linie `CSV` przez 2 godziny. W każdej linii jest `patch_crc`.
 
-Stock firmware ustawia `AUDIOBW=1`, czyli 2,2 kHz. 989 Hz mieści się w tym ustawieniu stock. Czy filtr patcha V2 przepuszcza 989 Hz, nie sprawdzono: patcha nie ma w repozytorium i nie było pomiaru na radiu.
+Stock firmware ustawia `AUDIOBW=1`, czyli 2,2 kHz. 989 Hz mieści się w tym ustawieniu stock. `AUDIOBW=4` to filtr 250–750 Hz i odrzuciłby 989 Hz; firmware go nie wybiera. Czy filtr patcha V2 przepuszcza 989 Hz, nie sprawdzono: patcha nie ma w repozytorium i nie było pomiaru na radiu. Publiczna dyskusja nie podaje szerokości sześciu filtrów SSB w V2. Opublikowana lista siedmiu filtrów dotyczy patcha AM V3, nie SSB. Autor napisał później, że demodulacja Weavera w V2 okazała się złym dopasowaniem i że następna wersja wróci do zwykłego patcha SSB.
 
 ## Co zapisać osobno
 

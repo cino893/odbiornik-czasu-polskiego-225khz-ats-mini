@@ -5,6 +5,7 @@ import {
   diagnoseSsbPatchFile,
   buildUsbModeCommand,
   buildSsbPatchCommands,
+  buildAmPatchCommands,
   buildUsbAudioToggleCommands,
 } from './parser.js';
 import { createAudioMonitor } from './audio_denoiser.js';
@@ -173,6 +174,20 @@ const I18N = {
     ats_patch_err_fw: 'Radio odrzuciło patch ({why}). Użyj pliku <code>patch_full.h</code> z linku powyżej.',
     ats_patch_moved_note: 'Patch SSB SI4732 (wymagany do działania zegara PCSK-225) wgrywasz bezpośrednio w zakładce <strong>⚡ Wgrywanie</strong>.',
     ats_goto_flash_patch: '⚡ Wgraj Patch SSB →',
+    ats_am_patch_title: 'Opcjonalny patch AM',
+    ats_am_patch_desc: 'Plik wgrywasz sam. Bez niego radio zostaje przy zwykłym AM. Patch AM nie zastępuje patcha SSB i nie jest potrzebny do zegara PCSK-225.',
+    ats_am_patch_drop: 'Przeciągnij tutaj plik patcha AM',
+    ats_am_patch_drop_sub: 'lub kliknij, aby wybrać plik z dysku (.h / .bin)',
+    ats_am_patch_hint: 'Połącz radio w trybie Monitor, aby wgrać własny patch AM. Plik zostaje w przeglądarce.',
+    ats_am_patch_upload: 'Wybierz plik AM (.h / .bin)',
+    ats_am_patch_clear: 'Usuń patch AM z NVS',
+    ats_am_patch_sending: 'Wysyłanie patcha AM ({len} B, CRC {crc})… {pct}%',
+    ats_am_patch_sent: 'Wysłano patch AM ({len} B, CRC {crc}) — czekam na potwierdzenie zapisu w NVS…',
+    ats_am_patch_saved: '✅ Patch AM zapisany w NVS.',
+    ats_am_patch_cleared: 'Patch AM usunięty z NVS.',
+    ats_am_patch_err: 'Radio odrzuciło patch AM ({why}).',
+    ats_am_patch_err_file: 'Ten plik nie jest nieskompresowanym patchem AM. Użyj własnego pliku .h albo .bin.',
+    ats_goto_flash_am: '⚡ Wgraj patch AM →',
     tab_usb: '🔌 Tryb USB (Plug & Play)',
     usb_title: 'Tryb USB (Plug & Play Linux + Windows)',
     usb_eyebrow: 'ESP32-S3 USB-OTG • TinyUSB • bez sterowników',
@@ -464,6 +479,20 @@ const I18N = {
     ats_patch_err_fw: 'The radio rejected the patch ({why}). Use <code>patch_full.h</code> from the link above.',
     ats_patch_moved_note: 'Upload the SI4732 SSB patch (required for the PCSK-225 clock) directly in the <strong>⚡ Flash</strong> tab.',
     ats_goto_flash_patch: '⚡ Upload SSB Patch →',
+    ats_am_patch_title: 'Optional AM patch',
+    ats_am_patch_desc: 'You upload the file yourself. Without it the radio stays on stock AM. An AM patch does not replace the SSB patch and is not required for the PCSK-225 clock.',
+    ats_am_patch_drop: 'Drop the AM patch file here',
+    ats_am_patch_drop_sub: 'or click to choose a file from disk (.h / .bin)',
+    ats_am_patch_hint: 'Connect the radio in Monitor mode to upload your own AM patch. The file stays in the browser.',
+    ats_am_patch_upload: 'Choose AM file (.h / .bin)',
+    ats_am_patch_clear: 'Clear AM patch from NVS',
+    ats_am_patch_sending: 'Uploading AM patch ({len} B, CRC {crc})… {pct}%',
+    ats_am_patch_sent: 'AM patch sent ({len} B, CRC {crc}) — waiting for the NVS save confirmation…',
+    ats_am_patch_saved: '✅ AM patch saved to NVS.',
+    ats_am_patch_cleared: 'AM patch cleared from NVS.',
+    ats_am_patch_err: 'The radio rejected the AM patch ({why}).',
+    ats_am_patch_err_file: 'This file is not an uncompressed AM patch. Use your own .h or .bin file.',
+    ats_goto_flash_am: '⚡ Upload AM patch →',
     tab_usb: '🔌 USB Mode (Plug & Play)',
     usb_title: 'USB Mode (Plug & Play Linux + Windows)',
     usb_eyebrow: 'ESP32-S3 USB-OTG • TinyUSB • no drivers',
@@ -755,6 +784,20 @@ const I18N = {
     ats_patch_err_fw: '收音机拒绝了该补丁（{why}）。请使用上方链接中的 <code>patch_full.h</code>。',
     ats_patch_moved_note: 'SI4732 SSB 补丁（PCSK-225 时钟必需）请直接在 <strong>⚡ 烧录</strong> 页面上传。',
     ats_goto_flash_patch: '⚡ 上传 SSB 补丁 →',
+    ats_am_patch_title: '可选 AM 补丁',
+    ats_am_patch_desc: '文件由你自己上传。没有该文件时，收音机保持普通 AM。AM 补丁不能代替 SSB 补丁，PCSK-225 时钟也不需要它。',
+    ats_am_patch_drop: '将 AM 补丁文件拖到此处',
+    ats_am_patch_drop_sub: '或点击从磁盘选择文件（.h / .bin）',
+    ats_am_patch_hint: '请在 Monitor 模式下连接收音机，以上传你自己的 AM 补丁。文件只留在浏览器中。',
+    ats_am_patch_upload: '选择 AM 文件（.h / .bin）',
+    ats_am_patch_clear: '从 NVS 删除 AM 补丁',
+    ats_am_patch_sending: '正在上传 AM 补丁（{len} B，CRC {crc}）… {pct}%',
+    ats_am_patch_sent: 'AM 补丁已发送（{len} B，CRC {crc}）——正在等待 NVS 保存确认…',
+    ats_am_patch_saved: '✅ AM 补丁已保存到 NVS。',
+    ats_am_patch_cleared: 'AM 补丁已从 NVS 删除。',
+    ats_am_patch_err: '收音机拒绝了 AM 补丁（{why}）。',
+    ats_am_patch_err_file: '该文件不是未压缩的 AM 补丁。请使用你自己的 .h 或 .bin 文件。',
+    ats_goto_flash_am: '⚡ 上传 AM 补丁 →',
     tab_usb: '🔌 USB 模式（即插即用）',
     usb_title: 'USB 模式（Linux + Windows 即插即用）',
     usb_eyebrow: 'ESP32-S3 USB-OTG • TinyUSB • 免驱',
@@ -1309,6 +1352,14 @@ function handleParsedLine(parsed) {
       setPatchStatus(t('ats_patch_saved'), 'ok');
     } else if (parsed.raw.startsWith('PATCH err')) {
       setPatchStatus(fmt(t('ats_patch_err_fw'), { why: parsed.raw.slice(10).trim() || '?' }), 'err');
+    } else if (parsed.raw.startsWith('PATCH AM ok saved')) {
+      setAmPatchStatus(t('ats_am_patch_saved'), 'ok');
+    } else if (parsed.raw.startsWith('PATCH AM ok cleared')) {
+      setAmPatchStatus(t('ats_am_patch_cleared'), 'ok');
+    } else if (parsed.raw.startsWith('PATCH AM err')) {
+      setAmPatchStatus(fmt(t('ats_am_patch_err'), { why: parsed.raw.slice(13).trim() || '?' }), 'err');
+    } else if (parsed.raw.startsWith('PATCH AM status ')) {
+      setAmPatchStatus(parsed.raw, parsed.raw.includes('loaded=1') ? 'ok' : 'warn');
     }
     return;
   }
@@ -1487,7 +1538,8 @@ function updateAtsUi() {
 
   ['btn-ats-am', 'btn-ats-eczas', 'btn-ats-lw', 'btn-ats-bfo-dn', 'btn-ats-bfo-up',
     'btn-ats-vol-dn', 'btn-ats-vol-up', 'btn-ats-spk', 'btn-ats-ant-tune', 'btn-ats-ant-auto',
-    'btn-ats-lang-pl', 'btn-ats-lang-en', 'btn-ats-lang-zh', 'btn-patch-pick', 'btn-patch-clear']
+    'btn-ats-lang-pl', 'btn-ats-lang-en', 'btn-ats-lang-zh', 'btn-patch-pick', 'btn-patch-clear',
+    'btn-am-patch-pick', 'btn-am-patch-clear']
     .forEach((id) => {
       const el = $(id);
       if (el) el.disabled = ctrlDisabled;
@@ -1604,6 +1656,10 @@ function setPatchStatus(html, kind = '') {
   setStatusEl($('ats-patch-status'), html, kind);
 }
 
+function setAmPatchStatus(html, kind = '') {
+  setStatusEl($('ats-am-patch-status'), html, kind);
+}
+
 function setUsbStatus(html, kind = '') {
   setStatusEl($('usb-status'), html, kind);
 }
@@ -1641,6 +1697,12 @@ function updateUsbUi() {
     const ready = connected && !state.patchUploading;
     dz.classList.toggle('disabled', !ready);
     dz.setAttribute('aria-disabled', ready ? 'false' : 'true');
+  }
+  const amDz = $('am-patch-dropzone');
+  if (amDz) {
+    const ready = connected && !state.patchUploading;
+    amDz.classList.toggle('disabled', !ready);
+    amDz.setAttribute('aria-disabled', ready ? 'false' : 'true');
   }
 }
 
@@ -1693,6 +1755,72 @@ async function uploadSsbPatchFile(file) {
     updateAtsUi();
     updateUsbUi();
   }
+}
+
+async function uploadAmPatchFile(file) {
+  if (!file) return;
+  if (!state.serialWriter) {
+    setAmPatchStatus(t('ats_patch_drop_off'), 'warn');
+    return;
+  }
+  state.patchUploading = true;
+  updateAtsUi();
+  updateUsbUi();
+  try {
+    const diag = diagnoseSsbPatchFile(await readPatchFile(file), file.name);
+    if (!diag.ok) {
+      setAmPatchStatus(t('ats_am_patch_err_file'), 'err');
+      return;
+    }
+    const parsed = diag.info;
+    const vars = { len: parsed.length, crc: parsed.crc32Hex };
+    const cmds = buildAmPatchCommands(parsed, 64);
+    for (let i = 0; i < cmds.length; i += 1) {
+      await sendSerialCommand(cmds[i]);
+      if (i === 0 || i === cmds.length - 1 || i % 10 === 0) {
+        setAmPatchStatus(fmt(t('ats_am_patch_sending'), { ...vars, pct: Math.round(((i + 1) / cmds.length) * 100) }));
+      }
+      await new Promise((r) => window.setTimeout(r, 25));
+    }
+    setAmPatchStatus(fmt(t('ats_am_patch_sent'), vars));
+    await sendSerialCommand('PATCH AM STATUS');
+  } catch (err) {
+    setAmPatchStatus(`${t('err_prefix')}: ${err.message || err}`, 'err');
+  } finally {
+    state.patchUploading = false;
+    updateAtsUi();
+    updateUsbUi();
+  }
+}
+
+function bindAmPatchDropzone() {
+  const dz = $('am-patch-dropzone');
+  if (!dz) return;
+  const pick = () => {
+    if (!state.serialWriter) {
+      setAmPatchStatus(t('ats_patch_drop_off'), 'warn');
+      return;
+    }
+    $('inp-am-patch')?.click();
+  };
+  dz.addEventListener('click', pick);
+  dz.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      pick();
+    }
+  });
+  ['dragenter', 'dragover'].forEach((type) => dz.addEventListener(type, (ev) => {
+    ev.preventDefault();
+    dz.classList.add('dragover');
+  }));
+  ['dragleave', 'dragend'].forEach((type) => dz.addEventListener(type, () => dz.classList.remove('dragover')));
+  dz.addEventListener('drop', (ev) => {
+    ev.preventDefault();
+    dz.classList.remove('dragover');
+    const file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (file) uploadAmPatchFile(file);
+  });
 }
 
 function bindPatchDropzone() {
@@ -2345,6 +2473,19 @@ function initEvents() {
   });
   $('btn-patch-clear')?.addEventListener('click', () => sendSerialCommand('PATCH CLEAR'));
   bindPatchDropzone();
+  $('btn-am-patch-pick')?.addEventListener('click', () => {
+    const inp = $('inp-am-patch');
+    if (inp) {
+      inp.value = '';
+      inp.click();
+    }
+  });
+  $('inp-am-patch')?.addEventListener('change', (ev) => {
+    const file = ev.target && ev.target.files && ev.target.files[0];
+    if (file) uploadAmPatchFile(file);
+  });
+  $('btn-am-patch-clear')?.addEventListener('click', () => sendSerialCommand('PATCH AM CLEAR'));
+  bindAmPatchDropzone();
   document.querySelectorAll('[data-usb-mode]').forEach((btn) => {
     btn.addEventListener('click', () => requestUsbMode(btn.getAttribute('data-usb-mode')));
   });
@@ -2357,6 +2498,16 @@ function initEvents() {
       }
       setView('flash');
       $('ats-patch-flow')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+  document.querySelectorAll('[data-goto-am-patch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (state.board !== 'ats-mini') {
+        state.board = 'ats-mini';
+        applyBoardSelection(true);
+      }
+      setView('flash');
+      $('ats-am-patch-flow')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
 

@@ -19,6 +19,8 @@ Na tych dwóch plikach tryb koherentny daje tyle samo ramek OK* co tryb łączon
 
 Nie zmierzono osobno: bank ramp 1/10/19 ms, `refine_t0` i drugi przebieg fazy. Żaden z tych mechanizmów nie został usunięty. Test `demod_mode_ablation` powtarza te liczby, gdy publiczne WAV są w `ESP32/.samples`.
 
+Ponowny przegląd LPF na tych samych plikach, tryb łączony, IF 1000 Hz, bez zmiany kodu: 40 Hz daje 65 i 3 ramki OK*. 30 Hz daje 66 i 2, więc spada poniżej progu 3 na `224k_1836.wav`. 50, 60 i 80 Hz zostają na 65 albo 66 oraz 3. Domyślne 40 Hz zostaje, bo wcześniejszy test syntetyczny CNR 15 dB przy 50 Hz schodził z 60/60 do 59/60. To nie jest pomiar na radiu.
+
 Do pełnej tabeli potrzebne jest krótkie nagranie audio z IO11, dzień i noc, oraz zgoda na publikację. Bez tej zgody nagranie nie trafia do repozytorium.
 
 A, B i C nie były mierzone na sprzęcie przy tej ablacji.

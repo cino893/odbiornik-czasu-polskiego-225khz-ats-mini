@@ -14,6 +14,7 @@ import {
   crc32Bytes,
   parseSsbPatchFile,
   buildSsbPatchCommands,
+  buildAmPatchCommands,
   buildUsbAudioToggleCommands,
   diagnoseSsbPatchFile,
   buildUsbModeCommand,
@@ -319,6 +320,12 @@ test('validates client-side SSB patch files (C header & raw binary) and builds s
   assert.equal(cmds[2], 'PATCH DATA 16AABBCCDDEEFF11');
   assert.equal(cmds[3], 'PATCH DATA 1500000000000000');
   assert.equal(cmds[4], 'PATCH END');
+  const amCmds = buildAmPatchCommands(parsed, 8);
+  assert.equal(amCmds.length, 5);
+  assert.equal(amCmds[0], `PATCH AM BEGIN 24 ${parsed.crc32Hex}`);
+  assert.equal(amCmds[1], 'PATCH AM DATA 1500000703040506');
+  assert.equal(amCmds[4], 'PATCH AM END');
+  assert.ok(amCmds.every((cmd) => cmd.startsWith('PATCH AM ')));
   assert.equal(parseSsbPatchFile(new Uint8Array([
     0x15, 0x00, 0x00, 0x07, 0x03, 0x04, 0x05, 0x06,
     0x16, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x11,
@@ -482,9 +489,12 @@ test('Web Flasher & Monitor expose the USB mode selector, BOOT button and simpli
   const html = fs.readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
   const app = fs.readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
   for (const tok of USB_MODE_TOKENS) assert.ok(html.includes(`data-usb-mode="${tok}"`), tok);
-  for (const id of ['mon-tab-usb', 'mon-panel-usb', 'btn-usb-boot', 'ats-patch-flow', 'btn-patch-download', 'btn-patch-connect', 'patch-dropzone', 'inp-ssb-patch']) {
+  for (const id of ['mon-tab-usb', 'mon-panel-usb', 'btn-usb-boot', 'ats-patch-flow', 'btn-patch-download', 'btn-patch-connect', 'patch-dropzone', 'inp-ssb-patch', 'ats-am-patch-flow', 'am-patch-dropzone', 'inp-am-patch', 'btn-am-patch-pick', 'btn-am-patch-clear']) {
     assert.ok(html.includes(`id="${id}"`), id);
   }
+  assert.ok(html.includes('data-goto-am-patch'), 'monitor links to the AM patch upload');
+  assert.ok(app.includes('PATCH AM BEGIN') || app.includes('buildAmPatchCommands'), 'AM upload uses the AM CLI');
+  assert.ok(app.includes('PATCH AM CLEAR'), 'AM clear uses the AM slot');
   const flashIdx = html.indexOf('id="view-flash"');
   const patchIdx = html.indexOf('id="ats-patch-flow"');
   const monitorIdx = html.indexOf('id="view-monitor"');
