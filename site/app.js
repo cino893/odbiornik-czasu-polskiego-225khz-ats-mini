@@ -2522,6 +2522,13 @@ function applyLcdPreviewRadio() {
     lcd.tel.vbat_mv = 4080;
     lcd.tel.ssb_active = true;
     lcd.tel.wifi_paused_adc = false;
+    lcd.tel.panel_name = 'ST7789';
+    lcd.tel.wifi_sync_window = false;
+    lcd.tel.wifi_sync_rem_s = 0;
+    lcd.tel.usb_power = false;
+    lcd.tel.si4732_ok = true;
+    lcd.ui.rotate_180 = false;
+    lcd.ui.backlight_pct = 100; // sample preview stays full brightness
     return;
   }
   if (a) {
@@ -2535,6 +2542,15 @@ function applyLcdPreviewRadio() {
     if (Number.isFinite(a.vbatMv)) lcd.tel.vbat_mv = a.vbatMv;
     lcd.tel.ssb_active = a.mode === 'eczas';
     lcd.tel.wifi_paused_adc = a.wifiPaused === true;
+    if (typeof a.panel === 'string' && a.panel.length > 0) lcd.tel.panel_name = a.panel;
+    lcd.tel.wifi_sync_window = a.syncWindow === true;
+    lcd.tel.wifi_sync_rem_s = Number.isFinite(a.syncRemS) ? a.syncRemS : 0;
+    if (a.usbPower === true || a.usbPower === false) lcd.tel.usb_power = a.usbPower;
+    else if (Number.isFinite(a.vbatMv)) lcd.tel.usb_power = a.vbatMv >= 4300;
+    if (a.si4732Ok === true || a.si4732Ok === false) lcd.tel.si4732_ok = a.si4732Ok;
+    if (a.rotDeg === 180 || a.rotDeg === 0) lcd.ui.rotate_180 = a.rotDeg === 180;
+    if (Number.isFinite(a.backlightPct)) lcd.ui.backlight_pct = a.backlightPct;
+    if (a.lcdLang && LCD_LANG[a.lcdLang] !== undefined) lcd.ui.lang = LCD_LANG[a.lcdLang];
   }
   if (sts) {
     if (Number.isFinite(sts.cnrDb)) lcd.tel.cnr_db = Math.fround(sts.cnrDb);
@@ -2572,9 +2588,11 @@ function drawLcdPreview(force = false) {
   Object.assign(lcd.tel, tm);
   applyLcdPreviewRadio();
   applyLcdPreviewPatch();
-  lcd.ui.lang = LCD_LANG[state.lang] ?? 0;
+  if (!(state.ats && state.ats.lcdLang && LCD_LANG[state.ats.lcdLang] !== undefined)) {
+    lcd.ui.lang = LCD_LANG[state.lang] ?? 0;
+  }
   m.renderFrameRgb565(lcd.ui, lcd.tel, lcd.frame);
-  m.rgb565ToImageData(lcd.frame, lcd.image.data, false, 100);
+  m.rgb565ToImageData(lcd.frame, lcd.image.data, lcd.ui.rotate_180 === true, lcd.ui.backlight_pct);
   lcd.ctx.putImageData(lcd.image, 0, 0);
   $('lcd-preview').classList.add('ready');
 }

@@ -252,6 +252,8 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(ats.panel, 'ST7789');
   assert.equal(ats.adcRmsPct, 34);
   assert.equal(ats.wifiPaused, false);
+  assert.equal(ats.usbPower, null, 'older firmware without usb= stays compatible');
+  assert.equal(ats.si4732Ok, null, 'older firmware without si4732= stays compatible');
 
   const amLine = 'ATS mode=am freq=225 bfo=0 rssi=55 snr=24 vol=30 spk=0 bl=80 rot=180 vbat=4950 pct=100 usb=1 adc=0 si4732=1 patch=0 wifi_pause=1 wifi=1 dnr=1 aud=1 view=eczas panel=GC9307';
   const am = parseAtsLine(amLine);
@@ -260,6 +262,8 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(am.patchLoaded, false);
   assert.equal(am.panel, 'GC9307');
   assert.equal(am.wifiPaused, true);
+  assert.equal(am.usbPower, true);
+  assert.equal(am.si4732Ok, true);
   assert.equal(am.wifiOn, true);
   assert.equal(am.dnrOn, true);
   assert.equal(am.usbAudioOn, true);
@@ -558,6 +562,7 @@ test('Web Flasher & Monitor expose the USB mode selector, BOOT button and simpli
   assert.ok(app.includes('patch_bytes: 15832'), 'flash LCD preview carries the sample patch length');
   assert.ok(app.includes('applyLcdPreviewPatch'), 'flash LCD preview follows the live patch slot');
   assert.ok(app.includes('applyLcdPreviewRadio'), 'flash LCD preview follows live ATS and STS readings');
+  assert.ok(app.includes('lcd.tel.panel_name'), 'flash LCD preview follows the live panel name');
   const flashIdx = html.indexOf('id="view-flash"');
   const patchIdx = html.indexOf('id="ats-patch-flow"');
   const monitorIdx = html.indexOf('id="view-monitor"');

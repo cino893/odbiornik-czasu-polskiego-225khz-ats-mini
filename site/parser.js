@@ -661,6 +661,8 @@ export function parseAtsLine(line) {
     panel: kv.panel,
     adcRmsPct: adc,
     wifiPaused: wifiPause,
+    usbPower: kv.usb === '1' ? true : kv.usb === '0' ? false : null,
+    si4732Ok: kv.si4732 === '1' ? true : kv.si4732 === '0' ? false : null,
     wifiOn: kv.wifi === '1',
     dnrOn: kv.dnr === '1',
     usbAudioOn: kv.aud === '1',
