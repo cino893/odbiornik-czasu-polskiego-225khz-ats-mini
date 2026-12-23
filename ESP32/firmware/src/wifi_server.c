@@ -385,6 +385,7 @@ void wifi_server_get_status_snapshot(net_status_snapshot_t *snap)
         ats_mini_get_patch_loaded(&ssb, &am);
         snap->patch_loaded = ssb ? 1 : 0;
         snap->am_patch_loaded = am ? 1 : 0;
+        ats_mini_get_patch_crc(&snap->patch_crc, &snap->am_patch_crc);
     }
 #endif
 }

@@ -94,6 +94,8 @@ typedef struct net_status_snapshot {
     int sync_window_dur_s;/* max listen window length in seconds (180) */
     int patch_loaded;     /* 1 = user SSB patch in NVS (ATS-Mini V4) */
     int am_patch_loaded;  /* 1 = user AM patch in NVS (ATS-Mini V4) */
+    uint32_t patch_crc;   /* CRC-32 of the SSB slot, 0 if empty */
+    uint32_t am_patch_crc;/* CRC-32 of the AM slot, 0 if empty */
 } net_status_snapshot_t;
 
 typedef enum net_wifi_cmd_kind {

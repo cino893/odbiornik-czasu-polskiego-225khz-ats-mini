@@ -33,6 +33,8 @@ ats_radio_mode_t ats_mini_get_radio_mode(void);
 void ats_mini_get_signal(uint8_t *rssi_dbuv, uint8_t *snr_db);
 /* NVS patch slots for HTTP /api/status. Either pointer may be NULL. */
 void ats_mini_get_patch_loaded(bool *ssb_loaded, bool *am_loaded);
+/* CRC-32 of the loaded SSB and AM slots. Empty slots report 0. Either pointer may be NULL. */
+void ats_mini_get_patch_crc(uint32_t *ssb_crc, uint32_t *am_crc);
 void ats_mini_update_adc_rms(uint8_t rms_pct);
 void ats_mini_set_wifi_paused(bool paused);
 /* xx:57 time-listen window state for the LCD (Wi-Fi paused, ADC2/IO11 listening). */

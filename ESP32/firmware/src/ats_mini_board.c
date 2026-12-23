@@ -790,6 +790,20 @@ void ats_mini_get_patch_loaded(bool *ssb_loaded, bool *am_loaded)
     if (am_loaded) *am_loaded = am;
 }
 
+void ats_mini_get_patch_crc(uint32_t *ssb_crc, uint32_t *am_crc)
+{
+    uint32_t ssb = 0u;
+    uint32_t am = 0u;
+
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        ssb = s_patch_crc;
+        am = s_am_patch_crc;
+        xSemaphoreGive(s_lock);
+    }
+    if (ssb_crc) *ssb_crc = ssb;
+    if (am_crc) *am_crc = am;
+}
+
 void ats_mini_emit_telemetry(void)
 {
     ats_ui_state_t ui;

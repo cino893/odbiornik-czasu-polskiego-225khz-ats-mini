@@ -669,8 +669,13 @@ test('built-in WWW dashboard (192.168.7.1): PL | EN | 中文 switch, every text 
     for (const l of ['en', 'zh']) {
       for (const k of Object.keys(L[l])) assert.ok(!/[ąćęłńśźż]/i.test(L[l][k]), `no Polish letters in ${l}.${k}`);
     }
-    if (ats) assert.match(html, /id="m-patch"/);
-    else assert.doesNotMatch(html, /id="m-patch"/);
+    if (ats) {
+      assert.match(html, /id="m-patch"/);
+      assert.match(script, /d\.patch_crc/);
+      assert.match(script, /d\.am_patch_crc/);
+    } else {
+      assert.doesNotMatch(html, /id="m-patch"/);
+    }
     assert.match(script, /localStorage\.getItem\('eczas_lang'\)/);
     assert.match(script, /navigator\.language/);
   }

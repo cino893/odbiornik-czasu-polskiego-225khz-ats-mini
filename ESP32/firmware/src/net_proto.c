@@ -362,7 +362,7 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         "\"wifi_state\":\"%s\",\"tx_dbm\":%d,\"ssid\":\"%s\","
         "\"hostname\":\"%s\",\"auto_sync\":%s,"
         "\"sync_window_min\":%s,\"sync_window_dur_s\":%d,"
-        "\"patch\":%s,\"am_patch\":%s}",
+        "\"patch\":%s,\"am_patch\":%s,\"patch_crc\":\"%08lX\",\"am_patch_crc\":\"%08lX\"}",
         esc_time,
         st->fix ? "true" : "false",
         st->dcd ? "true" : "false",
@@ -401,7 +401,9 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         win_min,
         st->auto_sync ? st->sync_window_dur_s : 0,
         st->patch_loaded ? "true" : "false",
-        st->am_patch_loaded ? "true" : "false");
+        st->am_patch_loaded ? "true" : "false",
+        (unsigned long)st->patch_crc,
+        (unsigned long)st->am_patch_crc);
 
     if (n < 0 || (size_t)n >= cap) {
         dst[0] = '\0';
