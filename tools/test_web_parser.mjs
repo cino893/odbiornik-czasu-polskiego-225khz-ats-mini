@@ -312,6 +312,7 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.match(appJs, /am_patch=0 am_on=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0/);
   assert.match(appJs, /ssb_on=1 am_patch=0/);
   assert.match(appJs, /view\.amActive/);
+  assert.match(appJs, /view\.ssbActive/);
   assert.match(appJs, /lcd\.tel\.am_patch_active/);
   assert.match(appJs, /lcd\.tel\.ssb_active/);
   assert.match(appJs, /ssb_on=1/);

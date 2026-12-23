@@ -1868,7 +1868,8 @@ function renderPatchPills(patchPills) {
   const view = state.patchView;
   patchPills.forEach((pill) => {
     if (view.ssbLoaded === true) {
-      pill.textContent = t('ats_patch_ok') + (view.ssbCrc ? ` ${view.ssbCrc}` : '') + patchByteText(view.ssbBytes);
+      const ssbState = view.ssbActive === true ? ` ${t('ats_am_patch_active')}` : view.ssbActive === false ? ` ${t('ats_am_patch_idle')}` : '';
+      pill.textContent = t('ats_patch_ok') + (view.ssbCrc ? ` ${view.ssbCrc}` : '') + patchByteText(view.ssbBytes) + ssbState;
       pill.className = 'pill pill-ok';
     } else if (view.ssbLoaded === false) {
       pill.textContent = t('ats_patch_none');
