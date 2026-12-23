@@ -264,6 +264,7 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(am.wifiPaused, true);
   assert.equal(am.usbPower, true);
   assert.equal(am.si4732Ok, true);
+  assert.equal(parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=55 snr=24 vol=30 spk=0 bl=80 rot=180 vbat=4950 pct=100 usb=1 adc=0 si4732=0 patch=0 wifi_pause=1 wifi=1 dnr=1 aud=1 view=eczas panel=GC9307').si4732Ok, false);
   assert.equal(am.wifiOn, true);
   assert.equal(am.dnrOn, true);
   assert.equal(am.usbAudioOn, true);
@@ -564,6 +565,8 @@ test('Web Flasher & Monitor expose the USB mode selector, BOOT button and simpli
   assert.ok(app.includes('applyLcdPreviewRadio'), 'flash LCD preview follows live ATS and STS readings');
   assert.ok(app.includes('lcd.tel.panel_name'), 'flash LCD preview follows the live panel name');
   assert.ok(app.includes('lcd.tel.fix_ok'), 'flash LCD preview follows the live STS lock state');
+  assert.ok(app.includes('ats-si-pill'), 'Web Monitor shows the SI4732 status pill');
+  assert.ok(app.includes('a.usbPower'), 'Web Monitor battery pill uses the ATS usb flag');
   const flashIdx = html.indexOf('id="view-flash"');
   const patchIdx = html.indexOf('id="ats-patch-flow"');
   const monitorIdx = html.indexOf('id="view-monitor"');

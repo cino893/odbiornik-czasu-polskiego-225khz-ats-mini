@@ -133,6 +133,9 @@ const I18N = {
     tab_diag: '🛠️ Diagnostyka (LED & Konsola)',
     ats_card_title: 'Radio ATS-Mini V4 (SI4732)',
     ats_card_eyebrow: 'SI4732-A10 (I2C) • LCD 320×170 (ST7789/GC9307) • ADC2 IO11',
+    ats_si_ok: 'SI4732: OK',
+    ats_si_fail: 'SI4732: błąd',
+    ats_si_unknown: 'SI4732: —',
     ats_patch_none: 'Patch SSB: brak',
     ats_patch_ok: 'Patch SSB: wgrany (NVS)',
     ats_met_mode: 'Tryb / Częstotliwość',
@@ -452,6 +455,9 @@ const I18N = {
     tab_diag: '🛠️ Diagnostics (LEDs & Console)',
     ats_card_title: 'ATS-Mini V4 Radio (SI4732)',
     ats_card_eyebrow: 'SI4732-A10 (I2C) • 320×170 LCD (ST7789/GC9307) • ADC2 IO11',
+    ats_si_ok: 'SI4732: OK',
+    ats_si_fail: 'SI4732: error',
+    ats_si_unknown: 'SI4732: —',
     ats_patch_none: 'SSB Patch: none',
     ats_patch_ok: 'SSB Patch: loaded (NVS)',
     ats_met_mode: 'Mode / Frequency',
@@ -771,6 +777,9 @@ const I18N = {
     tab_diag: '🛠️ 诊断（LED 与控制台）',
     ats_card_title: 'ATS-Mini V4 收音机（SI4732）',
     ats_card_eyebrow: 'SI4732-A10（I2C）• 320×170 LCD（ST7789/GC9307）• ADC2 IO11',
+    ats_si_ok: 'SI4732：正常',
+    ats_si_fail: 'SI4732：故障',
+    ats_si_unknown: 'SI4732：—',
     ats_patch_none: 'SSB 补丁：无',
     ats_patch_ok: 'SSB 补丁：已加载（NVS）',
     ats_met_mode: '模式 / 频率',
@@ -1671,11 +1680,16 @@ function updateAtsUi() {
 
   const panelPill = $('ats-panel-pill');
   const battPill = $('ats-batt-pill');
+  const siPill = $('ats-si-pill');
   const patchPills = [$('ats-patch-pill'), $('flash-patch-pill')].filter(Boolean);
 
   if (!a) {
     if (panelPill) panelPill.textContent = 'LCD: —';
     if (battPill) battPill.textContent = 'BAT: —';
+    if (siPill) {
+      siPill.textContent = t('ats_si_unknown');
+      siPill.className = 'pill pill-muted';
+    }
     renderPatchPills(patchPills);
     return;
   }
@@ -1686,8 +1700,21 @@ function updateAtsUi() {
   }
   if (battPill) {
     const vStr = (a.vbatMv / 1000).toFixed(2);
-    battPill.textContent = a.vbatMv >= 4300 ? `USB (${vStr} V)` : `BAT: ${a.battPct}% (${vStr} V)`;
-    battPill.className = a.battPct > 25 || a.vbatMv >= 4300 ? 'pill pill-ok' : 'pill pill-warn';
+    const usb = a.usbPower === true || (a.usbPower == null && a.vbatMv >= 4300);
+    battPill.textContent = usb ? `USB (${vStr} V)` : `BAT: ${a.battPct}% (${vStr} V)`;
+    battPill.className = a.battPct > 25 || usb ? 'pill pill-ok' : 'pill pill-warn';
+  }
+  if (siPill) {
+    if (a.si4732Ok === true) {
+      siPill.textContent = t('ats_si_ok');
+      siPill.className = 'pill pill-ok';
+    } else if (a.si4732Ok === false) {
+      siPill.textContent = t('ats_si_fail');
+      siPill.className = 'pill pill-warn';
+    } else {
+      siPill.textContent = t('ats_si_unknown');
+      siPill.className = 'pill pill-muted';
+    }
   }
   renderPatchPills(patchPills);
 
@@ -2338,7 +2365,7 @@ function startDemo() {
       const rssi = Math.round(42 + Math.sin(state.demoTick * 0.25) * 3);
       const snr = Math.round(19 + Math.cos(state.demoTick * 0.3) * 2);
       handleParsedLine(parseSerialLine(
-        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 patch=1 am_patch=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0 panel=ST7789 adc=34 wifi_pause=0 antcap=0 antcap_rd=2928`
+        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 usb=0 adc=34 si4732=1 patch=1 am_patch=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0 panel=ST7789 wifi_pause=0 antcap=0 antcap_rd=2928`
       ));
     }
 
@@ -3010,4 +3037,5 @@ if (!('serial' in navigator)) {
 applyTranslations();
 renderFrameCounters();
 loadManifestVersion();
+
 
