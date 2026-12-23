@@ -362,7 +362,8 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         "\"wifi_state\":\"%s\",\"tx_dbm\":%d,\"ssid\":\"%s\","
         "\"hostname\":\"%s\",\"auto_sync\":%s,"
         "\"sync_window_min\":%s,\"sync_window_dur_s\":%d,"
-        "\"patch\":%s,\"am_patch\":%s,\"patch_crc\":\"%08lX\",\"am_patch_crc\":\"%08lX\"}",
+        "\"patch\":%s,\"am_patch\":%s,\"patch_crc\":\"%08lX\",\"am_patch_crc\":\"%08lX\","
+        "\"patch_bytes\":%lu,\"am_patch_bytes\":%lu}",
         esc_time,
         st->fix ? "true" : "false",
         st->dcd ? "true" : "false",
@@ -403,7 +404,9 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         st->patch_loaded ? "true" : "false",
         st->am_patch_loaded ? "true" : "false",
         (unsigned long)st->patch_crc,
-        (unsigned long)st->am_patch_crc);
+        (unsigned long)st->am_patch_crc,
+        (unsigned long)st->patch_bytes,
+        (unsigned long)st->am_patch_bytes);
 
     if (n < 0 || (size_t)n >= cap) {
         dst[0] = '\0';

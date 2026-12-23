@@ -16,8 +16,8 @@ Nie zmieniaj zalecenia domyślnego na podstawie jednego przebiegu. V1 i V2 są e
 
 ## Przed każdym przebiegiem
 
-1. `PATCH STATUS` i zapisz `bytes` oraz `crc`. W trybie `Zegar NTP` to samo CRC jest w `/api/status` jako `patch_crc`. Tego odczytu z panelu nie sprawdzono na radiu.
-2. `PATCH AM STATUS` i zapisz CRC slotu AM. W trybie `Zegar NTP` CRC slotu AM jest w `/api/status` jako `am_patch_crc`. Do porównania SSB slot AM zostaje pusty, chyba że porównujesz osobno tor AM.
+1. `PATCH STATUS` i zapisz `bytes` oraz `crc`. W trybie `Zegar NTP` to samo CRC i ta sama liczba bajtów są w `/api/status` jako `patch_crc` i `patch_bytes`. Panel NTP pokazuje je obok `TAK`. Tego odczytu z panelu nie sprawdzono na radiu.
+2. `PATCH AM STATUS` i zapisz CRC oraz liczbę bajtów slotu AM. W trybie `Zegar NTP` są one w `/api/status` jako `am_patch_crc` i `am_patch_bytes`. Do porównania SSB slot AM zostaje pusty, chyba że porównujesz osobno tor AM.
 3. Ustaw to samo BFO. Na sprawdzonym wcześniej radiu było `BFO -21` i IF około 989 Hz. Znak BFO nie był sprawdzany ponownie.
 4. `LOG ON`.
 5. Zapisuj linie `CSV` przez 2 godziny. W każdej linii jest `patch_crc`.

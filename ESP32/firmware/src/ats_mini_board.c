@@ -804,6 +804,20 @@ void ats_mini_get_patch_crc(uint32_t *ssb_crc, uint32_t *am_crc)
     if (am_crc) *am_crc = am;
 }
 
+void ats_mini_get_patch_len(size_t *ssb_len, size_t *am_len)
+{
+    size_t ssb = 0u;
+    size_t am = 0u;
+
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        ssb = s_patch_len;
+        am = s_am_patch_len;
+        xSemaphoreGive(s_lock);
+    }
+    if (ssb_len) *ssb_len = ssb;
+    if (am_len) *am_len = am;
+}
+
 void ats_mini_emit_telemetry(void)
 {
     ats_ui_state_t ui;

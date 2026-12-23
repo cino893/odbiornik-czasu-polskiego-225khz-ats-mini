@@ -703,6 +703,8 @@ test('built-in WWW dashboard (192.168.7.1): PL | EN | 中文 switch, every text 
       assert.match(html, /id="m-patch"/);
       assert.match(script, /d\.patch_crc/);
       assert.match(script, /d\.am_patch_crc/);
+      assert.match(script, /d\.patch_bytes/);
+      assert.match(script, /d\.am_patch_bytes/);
     } else {
       assert.doesNotMatch(html, /id="m-patch"/);
     }

@@ -96,6 +96,8 @@ typedef struct net_status_snapshot {
     int am_patch_loaded;  /* 1 = user AM patch in NVS (ATS-Mini V4) */
     uint32_t patch_crc;   /* CRC-32 of the SSB slot, 0 if empty */
     uint32_t am_patch_crc;/* CRC-32 of the AM slot, 0 if empty */
+    uint32_t patch_bytes; /* byte length of the SSB slot, 0 if empty */
+    uint32_t am_patch_bytes; /* byte length of the AM slot, 0 if empty */
 } net_status_snapshot_t;
 
 typedef enum net_wifi_cmd_kind {
