@@ -769,6 +769,7 @@ test('built-in WWW dashboard (192.168.7.1): PL | EN | 中文 switch, every text 
       assert.match(script, /d\.patch_bytes/);
       assert.match(script, /d\.am_patch_bytes/);
       assert.match(script, /d\.am_on/);
+      assert.match(script, /d\.ssb_on/);
       assert.match(html, /id="m-pwr"/);
       assert.match(script, /d\.usb_power/);
       assert.match(script, /d\.si4732_ok/);

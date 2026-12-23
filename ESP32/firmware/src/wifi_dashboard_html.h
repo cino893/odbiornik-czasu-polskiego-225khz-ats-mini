@@ -215,7 +215,7 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "if($('m-rssi'))$('m-rssi').textContent=d.rssi_dbuv+' dBµV / '+d.snr_db+' dB';"
     "if($('m-patch')){const hx=v=>typeof v==='string'&&/^[0-9A-Fa-f]{8}$/.test(v)?v.toUpperCase():'';"
     "const nb=v=>Number.isInteger(v)&&v>0?(' '+v+' B'):'';"
-    "$('m-patch').textContent=T(d.patch?'yes':'no')+(d.patch&&hx(d.patch_crc)?' '+hx(d.patch_crc):'')+(d.patch?nb(d.patch_bytes):'')+' / '+"
+    "$('m-patch').textContent=T(d.patch?'yes':'no')+(d.patch&&hx(d.patch_crc)?' '+hx(d.patch_crc):'')+(d.patch?nb(d.patch_bytes):'')+(d.patch&&typeof d.ssb_on==='boolean'?(d.ssb_on?' '+T('am_act'):' '+T('am_idle')):'')+' / '+"
     "T(d.am_patch?'yes':'no')+(d.am_patch&&hx(d.am_patch_crc)?' '+hx(d.am_patch_crc):'')+(d.am_patch?nb(d.am_patch_bytes):'')+(d.am_patch&&typeof d.am_on==='boolean'?(d.am_on?' '+T('am_act'):' '+T('am_idle')):'');}"
     "if($('m-pwr')){const mv=Number.isInteger(d.vbat_mv)?(' '+d.vbat_mv+' mV'):'';"
     "$('m-pwr').textContent=(d.usb_power?'USB':'BAT')+mv+' / SI4732 '+(d.si4732_ok?T('yes'):T('no'));}"

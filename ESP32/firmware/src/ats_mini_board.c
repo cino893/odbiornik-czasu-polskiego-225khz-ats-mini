@@ -804,6 +804,17 @@ void ats_mini_get_patch_crc(uint32_t *ssb_crc, uint32_t *am_crc)
     if (am_crc) *am_crc = am;
 }
 
+void ats_mini_get_ssb_patch_active(bool *active)
+{
+    bool on = false;
+
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        on = s_tel.ssb_active;
+        xSemaphoreGive(s_lock);
+    }
+    if (active) *active = on;
+}
+
 void ats_mini_get_am_patch_active(bool *active)
 {
     bool on = false;
