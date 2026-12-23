@@ -898,19 +898,23 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     CHECK(strstr(ats_eczas_tab_label_pl(ATS_ECZAS_DNR), "USB") != NULL);
 
     /* Telemetry line format matches site/parser.js (including rot=) */
-    char line[352];
+    char line[400];
     size_t len = ats_format_telemetry_line(line, sizeof(line), &ui, &tel);
     CHECK(len > 60u);
     CHECK(strstr(line, "ATS mode=eczas freq=224") != NULL);
     CHECK(strstr(line, "rot=180") != NULL);
-    CHECK(strstr(line, " patch=1 am_patch=0 patch_crc=00000000 am_patch_crc=00000000 ") != NULL);
+    CHECK(strstr(line, " patch=1 am_patch=0 patch_crc=00000000 am_patch_crc=00000000 patch_bytes=0 am_patch_bytes=0 ") != NULL);
     tel.patch_crc = 0xA1B2C3D4u;
     tel.am_patch_crc = 0x01020304u;
+    tel.patch_bytes = 15832u;
+    tel.am_patch_bytes = 8840u;
     len = ats_format_telemetry_line(line, sizeof(line), &ui, &tel);
     CHECK(len > 60u);
-    CHECK(strstr(line, " patch_crc=A1B2C3D4 am_patch_crc=01020304 ") != NULL);
+    CHECK(strstr(line, " patch_crc=A1B2C3D4 am_patch_crc=01020304 patch_bytes=15832 am_patch_bytes=8840 ") != NULL);
     tel.patch_crc = 0u;
     tel.am_patch_crc = 0u;
+    tel.patch_bytes = 0u;
+    tel.am_patch_bytes = 0u;
     CHECK(strstr(line, "pct=") != NULL);
     CHECK(strstr(line, "wifi=1") != NULL);
     CHECK(strstr(line, "dnr=1") != NULL);
@@ -1129,11 +1133,11 @@ static void test_prefs_v2_migration_and_antcap(void)
     CHECK(ats_ui_on_button(&ui, ATS_BTN_SHORT) == (uint32_t)ATS_ACT_RADIO_APPLY);
     CHECK(ui.antcap == 0u && ui.dirty_radio);
 
-    /* Telemetry exposes antcap / antcap_rd; worst case still fits the 352 B line */
+    /* Telemetry exposes antcap / antcap_rd; worst case still fits the 400 B line */
     ats_ui_telemetry_t tel;
     memset(&tel, 0, sizeof(tel));
     tel.antcap_read = 2928u;
-    char line[352];
+    char line[400];
     ui.antcap = 6143u;
     CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 60u);
     CHECK(strstr(line, " antcap=6143 antcap_rd=2928 ") != NULL);
@@ -1148,11 +1152,13 @@ static void test_prefs_v2_migration_and_antcap(void)
     tel.am_patch_loaded = true;
     tel.patch_crc = 0xFFFFFFFFu;
     tel.am_patch_crc = 0xFFFFFFFFu;
+    tel.patch_bytes = 16384u;
+    tel.am_patch_bytes = 16384u;
     memset(tel.panel_name, 'X', sizeof(tel.panel_name) - 1u);
     ui.lang = (uint8_t)ATS_LANG_ZH;
     size_t n = ats_format_telemetry_line(line, sizeof(line) - 2u, &ui, &tel);
     CHECK(n < sizeof(line) - 3u && strstr(line, "usb_mode=ntp") != NULL);
-    CHECK(strstr(line, " patch=1 am_patch=1 patch_crc=FFFFFFFF am_patch_crc=FFFFFFFF ") != NULL);
+    CHECK(strstr(line, " patch=1 am_patch=1 patch_crc=FFFFFFFF am_patch_crc=FFFFFFFF patch_bytes=16384 am_patch_bytes=16384 ") != NULL);
     CHECK(n > 8u && strcmp(line + n - 8u, " lang=zh") == 0);
 }
 
@@ -1457,7 +1463,7 @@ static void test_sync_window_lcd_and_hostname(void)
     CHECK(frame_count_color(frame, 306 - hint_w, 122, hint_w, 10, cyan) == 0);
 
     /* Telemetry line exposes the window for the Web Monitor */
-    char line[352];
+    char line[400];
     tel.wifi_sync_window = true;
     tel.wifi_sync_rem_s = 42u;
     CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 60u);
@@ -1576,7 +1582,7 @@ static void test_usb_custom_menu_rows(void)
     static uint16_t frame[ATS_LCD_W * ATS_LCD_H];
     ats_ui_state_t ui;
     ats_ui_telemetry_t tel;
-    char line[360];
+    char line[400];
     const uint16_t amber = (uint16_t)(((251u & 0xF8u) << 8) | ((191u & 0xFCu) << 3) | (36u >> 3));
 
     ats_ui_init(&ui);
@@ -1982,6 +1988,8 @@ static void test_i18n_screens_fit(void)
                 tel.am_patch_loaded = (tv % 3) == 2;
                 tel.patch_crc = tel.patch_loaded ? 0xFFFFFFFFu : 0u;
                 tel.am_patch_crc = tel.am_patch_loaded ? 0xA1B2C3D4u : 0u;
+                tel.patch_bytes = tel.patch_loaded ? 16384u : 0u;
+                tel.am_patch_bytes = tel.am_patch_loaded ? 8840u : 0u;
                 tel.ssb_active = tel.patch_loaded && (tv & 2) != 0;
                 snprintf(tel.panel_name, sizeof(tel.panel_name), "%s", (tv & 1) ? "ST7789-HG-LONGX" : "");
                 ui.speaker_on = (tv & 4) != 0;

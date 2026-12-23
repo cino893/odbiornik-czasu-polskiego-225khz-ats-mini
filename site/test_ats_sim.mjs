@@ -214,8 +214,8 @@ test('PL / EN / 中文: CJK glyphs, LCD texts and labels match the C sources 1:1
   assert.equal(u.lang, sim.LANG.EN);
   assert.match(sim.formatTelemetryLine(u, createDefaultTelemetry()), / lang=en$/);
   assert.match(
-    sim.formatTelemetryLine(u, { ...createDefaultTelemetry(), patch_loaded: true, am_patch_loaded: true, patch_crc: 0xA1B2C3D4, am_patch_crc: 0x01020304 }),
-    / patch=1 am_patch=1 patch_crc=A1B2C3D4 am_patch_crc=01020304 /,
+    sim.formatTelemetryLine(u, { ...createDefaultTelemetry(), patch_loaded: true, am_patch_loaded: true, patch_crc: 0xA1B2C3D4, am_patch_crc: 0x01020304, patch_bytes: 15832, am_patch_bytes: 8840 }),
+    / patch=1 am_patch=1 patch_crc=A1B2C3D4 am_patch_crc=01020304 patch_bytes=15832 am_patch_bytes=8840 /,
   );
 });
 

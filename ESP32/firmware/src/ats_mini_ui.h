@@ -268,6 +268,8 @@ typedef struct {
     bool am_patch_loaded;    /* user AM patch stored in NVS (am_patch) */
     uint32_t patch_crc;      /* CRC-32 of the SSB slot, 0 if empty */
     uint32_t am_patch_crc;   /* CRC-32 of the AM slot, 0 if empty */
+    uint32_t patch_bytes;    /* byte length of the SSB slot, 0 if empty */
+    uint32_t am_patch_bytes; /* byte length of the AM slot, 0 if empty */
     bool ssb_active;         /* SI4732 actually running the SSB patch (224 kHz USB) */
     bool wifi_paused_adc;
     ats_wifi_state_t wifi_state;

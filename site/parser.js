@@ -593,6 +593,7 @@ function parseAudLine(line) {
  * Parsuje linię telemetrii ATS-Mini V4:
  *   ATS mode=eczas|am|lw freq=224 bfo=-11 rssi=42 snr=18 vol=42 spk=0
  *       vbat=4050 pct=85 patch=1 am_patch=0 patch_crc=00000000 am_patch_crc=00000000
+ *       patch_bytes=0 am_patch_bytes=0
  *       panel=ST7789 adc=28 wifi_pause=0 sync_win=0 sync_rem=0
  *       antcap=0 antcap_rd=2928 (ANTCAP SI4732: 0 = AUTO, 1..6143 ręcznie; READANTCAP)
  *       usb_mode=monitor usb_cust=3 lang=pl (język LCD: pl | en | zh)
@@ -603,6 +604,12 @@ function parseAudLine(line) {
 function parsePatchCrc(tok) {
   if (typeof tok !== 'string' || !/^[0-9A-Fa-f]{8}$/.test(tok)) return null;
   return tok.toUpperCase();
+}
+
+function parsePatchBytes(tok) {
+  if (typeof tok !== 'string' || !/^\d{1,5}$/.test(tok)) return null;
+  const n = Number.parseInt(tok, 10);
+  return n >= 0 && n <= 16384 ? n : null;
 }
 
 export function parseAtsLine(line) {
@@ -649,6 +656,8 @@ export function parseAtsLine(line) {
     amPatchLoaded: kv.am_patch === '1' ? true : kv.am_patch === '0' ? false : null,
     patchCrc: parsePatchCrc(kv.patch_crc),
     amPatchCrc: parsePatchCrc(kv.am_patch_crc),
+    patchBytes: parsePatchBytes(kv.patch_bytes),
+    amPatchBytes: parsePatchBytes(kv.am_patch_bytes),
     panel: kv.panel,
     adcRmsPct: adc,
     wifiPaused: wifiPause,

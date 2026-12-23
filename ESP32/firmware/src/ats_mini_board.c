@@ -822,7 +822,7 @@ void ats_mini_emit_telemetry(void)
 {
     ats_ui_state_t ui;
     ats_ui_telemetry_t tel;
-    char line[352];
+    char line[400];
     if (!s_lock) return;
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) != pdTRUE) return;
     ui = s_ui;
@@ -913,11 +913,13 @@ static void handle_patch_cmd(const char *raw_line)
             s_am_patch_crc = 0u;
             s_tel.am_patch_loaded = false;
             s_tel.am_patch_crc = 0u;
+            s_tel.am_patch_bytes = 0u;
         } else {
             s_patch_len = 0u;
             s_patch_crc = 0u;
             s_tel.patch_loaded = false;
             s_tel.patch_crc = 0u;
+            s_tel.patch_bytes = 0u;
         }
         s_patch_clear_req = true;
         s_patch_clear_slot = cli.slot;
@@ -1873,6 +1875,8 @@ static void ats_ui_task(void *arg)
             s_tel.am_patch_loaded = (s_am_patch_len > 0u);
             s_tel.patch_crc = s_patch_crc;
             s_tel.am_patch_crc = s_am_patch_crc;
+            s_tel.patch_bytes = (uint32_t)s_patch_len;
+            s_tel.am_patch_bytes = (uint32_t)s_am_patch_len;
             s_tel.antcap_read = ats_si4732_read_antcap();
             ui_snap = s_ui;
             tel_snap = s_tel;
@@ -1914,8 +1918,12 @@ static void ats_ui_task(void *arg)
             if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
                 if (clear_slot == SI4732_PATCH_SLOT_AM) {
                     s_tel.am_patch_loaded = false;
+                    s_tel.am_patch_crc = 0u;
+                    s_tel.am_patch_bytes = 0u;
                 } else {
                     s_tel.patch_loaded = false;
+                    s_tel.patch_crc = 0u;
+                    s_tel.patch_bytes = 0u;
                     if (s_ui.mode == ATS_MODE_ECZAS_SSB) {
                         s_ui.mode = ATS_MODE_JEDYNKA_AM;
                     }
@@ -1936,6 +1944,7 @@ static void ats_ui_task(void *arg)
                     s_am_patch_crc = commit_crc;
                     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
                         s_tel.am_patch_loaded = true;
+                        s_tel.am_patch_bytes = (uint32_t)commit_len;
                         s_ui.dirty_radio = true;
                         s_ui_redraw_req = true;
                         ui_snap = s_ui;
@@ -1958,6 +1967,7 @@ static void ats_ui_task(void *arg)
                     s_patch_crc = commit_crc;
                     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
                         s_tel.patch_loaded = true;
+                        s_tel.patch_bytes = (uint32_t)commit_len;
                         s_ui.mode = ATS_MODE_ECZAS_SSB;
                         s_ui.speaker_on = false;
                         s_ui.dirty_radio = true;
@@ -2112,9 +2122,11 @@ int ats_mini_board_start(void)
         s_ui.mode = ATS_MODE_ECZAS_SSB;
         s_ui.speaker_on = false;
         s_tel.patch_loaded = true;
+        s_tel.patch_bytes = (uint32_t)s_patch_len;
     }
     if (s_am_patch_len > 0u) {
         s_tel.am_patch_loaded = true;
+        s_tel.am_patch_bytes = (uint32_t)s_am_patch_len;
     }
     (void)prefs_load_from_nvs();
     (void)site_load_from_nvs();

@@ -992,7 +992,7 @@ const state = {
   lastFix: false,
   ledTimers: { frm: null, pps: null },
   ats: null,
-  patchView: { ssbLoaded: null, ssbCrc: null, amLoaded: null, amCrc: null },
+  patchView: { ssbLoaded: null, ssbCrc: null, ssbBytes: null, amLoaded: null, amCrc: null, amBytes: null },
   antTuneBusy: false,
   antTuneTimer: null,
   antTuneResult: '',
@@ -1333,8 +1333,10 @@ function handleParsedLine(parsed) {
     state.patchView = {
       ssbLoaded: parsed.patchLoaded,
       ssbCrc: parsed.patchCrc,
+      ssbBytes: parsed.patchBytes,
       amLoaded: parsed.amPatchLoaded,
       amCrc: parsed.amPatchCrc,
+      amBytes: parsed.amPatchBytes,
     };
     if (parsed.usbMode) state.usbMode = parsed.usbMode;
     updateAtsUi();
@@ -1389,7 +1391,7 @@ function handleParsedLine(parsed) {
       } else {
         setPatchStatus(got ? fmt(t('ats_patch_saved_crc'), { crc: got }) : t('ats_patch_saved'), 'ok');
       }
-      applyPatchSlot('ssb', true, got);
+      applyPatchSlot('ssb', true, got, null);
       state.pendingSsbCrc = null;
     } else if (raw.startsWith('PATCH err')) {
       setPatchStatus(fmt(t('ats_patch_err_fw'), { why: raw.slice(10).trim() || '?' }), 'err');
@@ -1401,25 +1403,25 @@ function handleParsedLine(parsed) {
       } else {
         setAmPatchStatus(got ? fmt(t('ats_am_patch_saved_crc'), { crc: got }) : t('ats_am_patch_saved'), 'ok');
       }
-      applyPatchSlot('am', true, got);
+      applyPatchSlot('am', true, got, null);
       state.pendingAmCrc = null;
     } else if (raw.startsWith('PATCH ok cleared')) {
       setPatchStatus(t('ats_patch_cleared'), 'ok');
-      applyPatchSlot('ssb', false, null);
+      applyPatchSlot('ssb', false, null, 0);
       sendSerialCommand('PATCH STATUS');
     } else if (raw.startsWith('PATCH AM ok cleared')) {
       setAmPatchStatus(t('ats_am_patch_cleared'), 'ok');
-      applyPatchSlot('am', false, null);
+      applyPatchSlot('am', false, null, 0);
       sendSerialCommand('PATCH AM STATUS');
     } else if (raw.startsWith('PATCH AM err')) {
       setAmPatchStatus(fmt(t('ats_am_patch_err'), { why: raw.slice(13).trim() || '?' }), 'err');
       state.pendingAmCrc = null;
     } else if (raw.startsWith('PATCH AM status ')) {
       setAmPatchStatus(raw, raw.includes('loaded=1') ? 'ok' : 'warn');
-      applyPatchSlot('am', raw.includes('loaded=1'), parsed.crc || null);
+      applyPatchSlot('am', raw.includes('loaded=1'), parsed.crc || null, parsed.bytes);
     } else if (raw.startsWith('PATCH status ')) {
       setPatchStatus(raw, raw.includes('loaded=1') ? 'ok' : 'warn');
-      applyPatchSlot('ssb', raw.includes('loaded=1'), parsed.crc || null);
+      applyPatchSlot('ssb', raw.includes('loaded=1'), parsed.crc || null, parsed.bytes);
     }
     return;
   }
@@ -1710,20 +1712,29 @@ function setPatchStatus(html, kind = '') {
   setStatusEl($('ats-patch-status'), html, kind);
 }
 
-function applyPatchSlot(slot, loaded, crc) {
+function patchByteText(bytes) {
+  return Number.isInteger(bytes) && bytes > 0 ? ` ${bytes} B` : '';
+}
+
+function applyPatchSlot(slot, loaded, crc, bytes) {
+  const slotBytes = loaded ? (Number.isInteger(bytes) ? bytes : null) : 0;
   if (slot === 'am') {
     state.patchView.amLoaded = loaded;
     state.patchView.amCrc = loaded ? crc : null;
+    state.patchView.amBytes = slotBytes;
     if (state.ats) {
       state.ats.amPatchLoaded = loaded;
       state.ats.amPatchCrc = loaded ? crc : null;
+      state.ats.amPatchBytes = slotBytes;
     }
   } else {
     state.patchView.ssbLoaded = loaded;
     state.patchView.ssbCrc = loaded ? crc : null;
+    state.patchView.ssbBytes = slotBytes;
     if (state.ats) {
       state.ats.patchLoaded = loaded;
       state.ats.patchCrc = loaded ? crc : null;
+      state.ats.patchBytes = slotBytes;
     }
   }
   updateAtsUi();
@@ -1733,7 +1744,7 @@ function renderPatchPills(patchPills) {
   const view = state.patchView;
   patchPills.forEach((pill) => {
     if (view.ssbLoaded === true) {
-      pill.textContent = t('ats_patch_ok') + (view.ssbCrc ? ` ${view.ssbCrc}` : '');
+      pill.textContent = t('ats_patch_ok') + (view.ssbCrc ? ` ${view.ssbCrc}` : '') + patchByteText(view.ssbBytes);
       pill.className = 'pill pill-ok';
     } else if (view.ssbLoaded === false) {
       pill.textContent = t('ats_patch_none');
@@ -1746,7 +1757,7 @@ function renderPatchPills(patchPills) {
   const amPill = $('ats-am-patch-pill');
   if (!amPill) return;
   if (view.amLoaded === true) {
-    amPill.textContent = t('ats_am_patch_ok') + (view.amCrc ? ` ${view.amCrc}` : '');
+    amPill.textContent = t('ats_am_patch_ok') + (view.amCrc ? ` ${view.amCrc}` : '') + patchByteText(view.amBytes);
     amPill.className = 'pill pill-ok';
   } else if (view.amLoaded === false) {
     amPill.textContent = t('ats_am_patch_none');
@@ -2134,7 +2145,7 @@ async function disconnectSerial() {
     state.serialClosing = false;
     state.rxConfig.audioUsb = false;
     state.ats = null;
-    state.patchView = { ssbLoaded: null, ssbCrc: null, amLoaded: null, amCrc: null };
+    state.patchView = { ssbLoaded: null, ssbCrc: null, ssbBytes: null, amLoaded: null, amCrc: null, amBytes: null };
     state.antTuneResult = '';
     setAntTuneBusy(false);
     state.usbMode = null;
@@ -2242,7 +2253,7 @@ function startDemo() {
       const rssi = Math.round(42 + Math.sin(state.demoTick * 0.25) * 3);
       const snr = Math.round(19 + Math.cos(state.demoTick * 0.3) * 2);
       handleParsedLine(parseSerialLine(
-        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 patch=1 am_patch=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 panel=ST7789 adc=34 wifi_pause=0 antcap=0 antcap_rd=2928`
+        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 patch=1 am_patch=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0 panel=ST7789 adc=34 wifi_pause=0 antcap=0 antcap_rd=2928`
       ));
     }
 
@@ -2451,6 +2462,7 @@ function syncLcdPreview() {
           vbat_mv: 4080,
           patch_loaded: true,
           patch_crc: 0xA1B2C3D4,
+          patch_bytes: 15832,
         });
         lcd.mod = m;
         lcd.loading = false;

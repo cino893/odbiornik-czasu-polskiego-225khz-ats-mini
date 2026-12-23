@@ -247,6 +247,8 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(ats.amPatchLoaded, null, 'older firmware without am_patch= stays compatible');
   assert.equal(ats.patchCrc, null, 'older firmware without patch_crc= stays compatible');
   assert.equal(ats.amPatchCrc, null, 'older firmware without am_patch_crc= stays compatible');
+  assert.equal(ats.patchBytes, null, 'older firmware without patch_bytes= stays compatible');
+  assert.equal(ats.amPatchBytes, null, 'older firmware without am_patch_bytes= stays compatible');
   assert.equal(ats.panel, 'ST7789');
   assert.equal(ats.adcRmsPct, 34);
   assert.equal(ats.wifiPaused, false);
@@ -287,12 +289,20 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(crcLine.patchCrc, 'A1B2C3D4');
   assert.equal(crcLine.amPatchCrc, '01020304');
   assert.equal(parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=1 patch_crc=xyz am_patch_crc=0102030 wifi_pause=0 panel=ST7789').patchCrc, null);
+  const bytesLine = parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=1 patch_crc=a1b2c3d4 am_patch_crc=01020304 patch_bytes=15832 am_patch_bytes=8840 wifi_pause=0 panel=ST7789');
+  assert.equal(bytesLine.patchBytes, 15832);
+  assert.equal(bytesLine.amPatchBytes, 8840);
+  assert.equal(parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=0 patch_crc=a1b2c3d4 am_patch_crc=00000000 patch_bytes=16385 am_patch_bytes=x wifi_pause=0 panel=ST7789').patchBytes, null);
   const appJs = fs.readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
-  assert.match(appJs, /patch_crc=A1B2C3D4 am_patch_crc=00000000/);
+  assert.match(appJs, /patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0/);
   assert.match(appJs, /parsed\.patchCrc/);
   assert.match(appJs, /parsed\.amPatchCrc/);
+  assert.match(appJs, /parsed\.patchBytes/);
+  assert.match(appJs, /parsed\.amPatchBytes/);
   assert.match(appJs, /view\.ssbCrc/);
   assert.match(appJs, /view\.amCrc/);
+  assert.match(appJs, /view\.ssbBytes/);
+  assert.match(appJs, /view\.amBytes/);
   const saved = parsePatchStatusLine('PATCH ok saved_and_active crc=a1b2c3d4');
   assert.deepEqual([saved.slot, saved.event, saved.crc], ['ssb', 'ok saved_and_active', 'A1B2C3D4']);
   assert.equal(parseSerialLine('PATCH ok saved_and_active').crc, null);
@@ -308,8 +318,8 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.match(appJs, /sendSerialCommand\('PATCH STATUS'\)/);
   assert.match(appJs, /sendSerialCommand\('PATCH AM STATUS'\)/);
   assert.match(appJs, /ats_patch_cleared/);
-  assert.match(appJs, /applyPatchSlot\('ssb', raw\.includes\('loaded=1'\), parsed\.crc \|\| null\)/);
-  assert.match(appJs, /applyPatchSlot\('am', false, null\)/);
+  assert.match(appJs, /applyPatchSlot\('ssb', raw\.includes\('loaded=1'\), parsed\.crc \|\| null, parsed\.bytes\)/);
+  assert.match(appJs, /applyPatchSlot\('am', false, null, 0\)/);
   assert.deepEqual([ant.antCap, ant.antCapRead, ant.rssi, ant.snr, ant.vol, ant.usbMode], [0, 2928, 50, 0, 10, 'monitor']);
   assert.equal(parseAtsLine(ant.raw.replace('antcap=0', 'antcap=2881')).antCap, 2881);
 
