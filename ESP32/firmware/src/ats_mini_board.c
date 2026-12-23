@@ -804,6 +804,23 @@ void ats_mini_get_patch_crc(uint32_t *ssb_crc, uint32_t *am_crc)
     if (am_crc) *am_crc = am;
 }
 
+void ats_mini_get_power(bool *usb_power, bool *si4732_ok, uint16_t *vbat_mv)
+{
+    bool usb = false;
+    bool si = false;
+    uint16_t mv = 0u;
+
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        usb = s_tel.usb_power;
+        si = s_tel.si4732_ok;
+        mv = s_tel.vbat_mv;
+        xSemaphoreGive(s_lock);
+    }
+    if (usb_power) *usb_power = usb;
+    if (si4732_ok) *si4732_ok = si;
+    if (vbat_mv) *vbat_mv = mv;
+}
+
 void ats_mini_get_patch_len(size_t *ssb_len, size_t *am_len)
 {
     size_t ssb = 0u;

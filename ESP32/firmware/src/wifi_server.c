@@ -394,6 +394,16 @@ void wifi_server_get_status_snapshot(net_status_snapshot_t *snap)
             snap->patch_bytes = (uint32_t)ssb_len;
             snap->am_patch_bytes = (uint32_t)am_len;
         }
+        {
+            bool usb = false;
+            bool si = false;
+            uint16_t mv = 0u;
+
+            ats_mini_get_power(&usb, &si, &mv);
+            snap->usb_power = usb ? 1 : 0;
+            snap->si4732_ok = si ? 1 : 0;
+            snap->vbat_mv = (int)mv;
+        }
     }
 #endif
 }

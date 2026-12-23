@@ -37,6 +37,7 @@ void ats_mini_get_patch_loaded(bool *ssb_loaded, bool *am_loaded);
 void ats_mini_get_patch_crc(uint32_t *ssb_crc, uint32_t *am_crc);
 /* Byte length of the loaded SSB and AM slots. Empty slots report 0. Either pointer may be NULL. */
 void ats_mini_get_patch_len(size_t *ssb_len, size_t *am_len);
+void ats_mini_get_power(bool *usb_power, bool *si4732_ok, uint16_t *vbat_mv);
 void ats_mini_update_adc_rms(uint8_t rms_pct);
 void ats_mini_set_wifi_paused(bool paused);
 /* xx:57 time-listen window state for the LCD (Wi-Fi paused, ADC2/IO11 listening). */
