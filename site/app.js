@@ -171,7 +171,9 @@ const I18N = {
     ats_patch_sent: 'Wysłano patch SSB ({len} B, CRC {crc}) — czekam na potwierdzenie zapisu w NVS…',
     ats_patch_saved: '✅ Patch SSB zapisany w NVS i aktywny (PCSK-225).',
     ats_patch_saved_crc: '✅ Patch SSB zapisany w NVS i aktywny (PCSK-225), CRC {crc}.',
+    ats_patch_saved_crc_len: '✅ Patch SSB zapisany w NVS i aktywny (PCSK-225), {len} B, CRC {crc}.',
     ats_patch_crc_mismatch: 'Radio zapisało inny CRC patcha SSB: oczekiwano {want}, radio podało {got}.',
+    ats_patch_len_mismatch: 'Radio zapisało inną długość patcha SSB: oczekiwano {want} B, radio podało {got} B.',
     ats_patch_cleared: 'Patch SSB usunięty z NVS.',
     ats_patch_auto_time: '✅ Patch SSB zapisany w NVS! ATS-Mini V4 uruchamia się ponownie w trybie Plug &amp; Play <strong>Zegar NTP</strong> (USB-NCM 303A:4002, karta sieciowa <code>192.168.7.1</code>) — Web Serial nie jest już potrzebny. Otwórz <code>http://192.168.7.1/</code>; powrót do <strong>Monitor</strong>: przycisk na tej stronie radia, menu LCD („Tryb USB”) albo pokrętło wciśnięte przy włączaniu.',
     ats_patch_err_fw: 'Radio odrzuciło patch ({why}). Użyj pliku <code>patch_full.h</code> z linku powyżej.',
@@ -191,7 +193,9 @@ const I18N = {
     ats_am_patch_sent: 'Wysłano patch AM ({len} B, CRC {crc}) — czekam na potwierdzenie zapisu w NVS…',
     ats_am_patch_saved: '✅ Patch AM zapisany w NVS.',
     ats_am_patch_saved_crc: '✅ Patch AM zapisany w NVS, CRC {crc}.',
+    ats_am_patch_saved_crc_len: '✅ Patch AM zapisany w NVS, {len} B, CRC {crc}.',
     ats_am_patch_crc_mismatch: 'Radio zapisało inny CRC patcha AM: oczekiwano {want}, radio podało {got}.',
+    ats_am_patch_len_mismatch: 'Radio zapisało inną długość patcha AM: oczekiwano {want} B, radio podało {got} B.',
     ats_am_patch_cleared: 'Patch AM usunięty z NVS.',
     ats_am_patch_err: 'Radio odrzuciło patch AM ({why}).',
     ats_am_patch_err_file: 'Ten plik nie jest nieskompresowanym patchem AM. Użyj własnego pliku .h albo .bin.',
@@ -484,7 +488,9 @@ const I18N = {
     ats_patch_sent: 'SSB patch sent ({len} B, CRC {crc}) — waiting for the NVS save confirmation…',
     ats_patch_saved: '✅ SSB patch saved to NVS and active (PCSK-225).',
     ats_patch_saved_crc: '✅ SSB patch saved to NVS and active (PCSK-225), CRC {crc}.',
+    ats_patch_saved_crc_len: '✅ SSB patch saved to NVS and active (PCSK-225), {len} B, CRC {crc}.',
     ats_patch_crc_mismatch: 'The radio saved a different SSB patch CRC: expected {want}, radio reported {got}.',
+    ats_patch_len_mismatch: 'The radio saved a different SSB patch length: expected {want} B, radio reported {got} B.',
     ats_patch_cleared: 'SSB patch cleared from NVS.',
     ats_patch_auto_time: '✅ SSB patch saved to NVS! The ATS-Mini V4 is rebooting into Plug &amp; Play <strong>NTP Clock</strong> mode (USB-NCM 303A:4002, network adapter <code>192.168.7.1</code>) — Web Serial is no longer needed. Open <code>http://192.168.7.1/</code>; back to <strong>Monitor</strong>: the button on that radio page, the LCD menu (“Tryb USB”) or hold the encoder at power-on.',
     ats_patch_err_fw: 'The radio rejected the patch ({why}). Use <code>patch_full.h</code> from the link above.',
@@ -504,7 +510,9 @@ const I18N = {
     ats_am_patch_sent: 'AM patch sent ({len} B, CRC {crc}) — waiting for the NVS save confirmation…',
     ats_am_patch_saved: '✅ AM patch saved to NVS.',
     ats_am_patch_saved_crc: '✅ AM patch saved to NVS, CRC {crc}.',
+    ats_am_patch_saved_crc_len: '✅ AM patch saved to NVS, {len} B, CRC {crc}.',
     ats_am_patch_crc_mismatch: 'The radio saved a different AM patch CRC: expected {want}, radio reported {got}.',
+    ats_am_patch_len_mismatch: 'The radio saved a different AM patch length: expected {want} B, radio reported {got} B.',
     ats_am_patch_cleared: 'AM patch cleared from NVS.',
     ats_am_patch_err: 'The radio rejected the AM patch ({why}).',
     ats_am_patch_err_file: 'This file is not an uncompressed AM patch. Use your own .h or .bin file.',
@@ -797,7 +805,9 @@ const I18N = {
     ats_patch_sent: 'SSB 补丁已发送（{len} B，CRC {crc}）——正在等待 NVS 保存确认…',
     ats_patch_saved: '✅ SSB 补丁已保存到 NVS 并已启用（PCSK-225）。',
     ats_patch_saved_crc: '✅ SSB 补丁已保存到 NVS 并已启用（PCSK-225），CRC {crc}。',
+    ats_patch_saved_crc_len: '✅ SSB 补丁已保存到 NVS 并已启用（PCSK-225），{len} B，CRC {crc}。',
     ats_patch_crc_mismatch: '收音机保存了不同的 SSB 补丁 CRC：期望 {want}，收音机报告 {got}。',
+    ats_patch_len_mismatch: '收音机保存了不同的 SSB 补丁长度：期望 {want} B，收音机报告 {got} B。',
     ats_patch_cleared: 'SSB 补丁已从 NVS 删除。',
     ats_patch_auto_time: '✅ SSB 补丁已保存到 NVS！ATS-Mini V4 正在以即插即用 <strong>Zegar NTP</strong>（NTP 时钟）模式重启（USB-NCM 303A:4002，网卡 <code>192.168.7.1</code>）——不再需要 Web Serial。请打开 <code>http://192.168.7.1/</code>；返回 <strong>Monitor</strong>（监视器）模式：使用该收音机页面上的按钮、LCD 菜单（“Tryb USB”）或上电时按住旋钮。',
     ats_patch_err_fw: '收音机拒绝了该补丁（{why}）。请使用上方链接中的 <code>patch_full.h</code>。',
@@ -817,7 +827,9 @@ const I18N = {
     ats_am_patch_sent: 'AM 补丁已发送（{len} B，CRC {crc}）——正在等待 NVS 保存确认…',
     ats_am_patch_saved: '✅ AM 补丁已保存到 NVS。',
     ats_am_patch_saved_crc: '✅ AM 补丁已保存到 NVS，CRC {crc}。',
+    ats_am_patch_saved_crc_len: '✅ AM 补丁已保存到 NVS，{len} B，CRC {crc}。',
     ats_am_patch_crc_mismatch: '收音机保存了不同的 AM 补丁 CRC：期望 {want}，收音机报告 {got}。',
+    ats_am_patch_len_mismatch: '收音机保存了不同的 AM 补丁长度：期望 {want} B，收音机报告 {got} B。',
     ats_am_patch_cleared: 'AM 补丁已从 NVS 删除。',
     ats_am_patch_err: '收音机拒绝了 AM 补丁（{why}）。',
     ats_am_patch_err_file: '该文件不是未压缩的 AM 补丁。请使用你自己的 .h 或 .bin 文件。',
@@ -999,6 +1011,8 @@ const state = {
   patchUploading: false,
   pendingSsbCrc: null,
   pendingAmCrc: null,
+  pendingSsbBytes: null,
+  pendingAmBytes: null,
   usbMode: null,
   usbRebootExpected: false,
   rxConfig: {
@@ -1386,25 +1400,40 @@ function handleParsedLine(parsed) {
     const raw = parsed.raw;
     if (raw.startsWith('PATCH ok saved_and_active')) {
       const got = parsed.crc || null;
+      const gotLen = Number.isInteger(parsed.bytes) ? parsed.bytes : null;
       if (state.pendingSsbCrc && got && got !== state.pendingSsbCrc) {
         setPatchStatus(fmt(t('ats_patch_crc_mismatch'), { want: state.pendingSsbCrc, got }), 'err');
+      } else if (state.pendingSsbBytes != null && gotLen != null && gotLen !== state.pendingSsbBytes) {
+        setPatchStatus(fmt(t('ats_patch_len_mismatch'), { want: state.pendingSsbBytes, got: gotLen }), 'err');
+      } else if (got && gotLen != null) {
+        setPatchStatus(fmt(t('ats_patch_saved_crc_len'), { crc: got, len: gotLen }), 'ok');
       } else {
         setPatchStatus(got ? fmt(t('ats_patch_saved_crc'), { crc: got }) : t('ats_patch_saved'), 'ok');
       }
-      applyPatchSlot('ssb', true, got, null);
+      applyPatchSlot('ssb', true, got, gotLen);
       state.pendingSsbCrc = null;
+      state.pendingSsbBytes = null;
+      sendSerialCommand('PATCH STATUS');
     } else if (raw.startsWith('PATCH err')) {
       setPatchStatus(fmt(t('ats_patch_err_fw'), { why: raw.slice(10).trim() || '?' }), 'err');
       state.pendingSsbCrc = null;
+      state.pendingSsbBytes = null;
     } else if (raw.startsWith('PATCH AM ok saved')) {
       const got = parsed.crc || null;
+      const gotLen = Number.isInteger(parsed.bytes) ? parsed.bytes : null;
       if (state.pendingAmCrc && got && got !== state.pendingAmCrc) {
         setAmPatchStatus(fmt(t('ats_am_patch_crc_mismatch'), { want: state.pendingAmCrc, got }), 'err');
+      } else if (state.pendingAmBytes != null && gotLen != null && gotLen !== state.pendingAmBytes) {
+        setAmPatchStatus(fmt(t('ats_am_patch_len_mismatch'), { want: state.pendingAmBytes, got: gotLen }), 'err');
+      } else if (got && gotLen != null) {
+        setAmPatchStatus(fmt(t('ats_am_patch_saved_crc_len'), { crc: got, len: gotLen }), 'ok');
       } else {
         setAmPatchStatus(got ? fmt(t('ats_am_patch_saved_crc'), { crc: got }) : t('ats_am_patch_saved'), 'ok');
       }
-      applyPatchSlot('am', true, got, null);
+      applyPatchSlot('am', true, got, gotLen);
       state.pendingAmCrc = null;
+      state.pendingAmBytes = null;
+      sendSerialCommand('PATCH AM STATUS');
     } else if (raw.startsWith('PATCH ok cleared')) {
       setPatchStatus(t('ats_patch_cleared'), 'ok');
       applyPatchSlot('ssb', false, null, 0);
@@ -1416,6 +1445,7 @@ function handleParsedLine(parsed) {
     } else if (raw.startsWith('PATCH AM err')) {
       setAmPatchStatus(fmt(t('ats_am_patch_err'), { why: raw.slice(13).trim() || '?' }), 'err');
       state.pendingAmCrc = null;
+      state.pendingAmBytes = null;
     } else if (raw.startsWith('PATCH AM status ')) {
       setAmPatchStatus(raw, raw.includes('loaded=1') ? 'ok' : 'warn');
       applyPatchSlot('am', raw.includes('loaded=1'), parsed.crc || null, parsed.bytes);
@@ -1851,6 +1881,7 @@ async function uploadSsbPatchFile(file) {
     const parsed = diag.info;
     const vars = { len: parsed.length, crc: parsed.crc32Hex };
     state.pendingSsbCrc = parsed.crc32Hex;
+    state.pendingSsbBytes = parsed.length;
     const cmds = buildSsbPatchCommands(parsed, 64);
     for (let i = 0; i < cmds.length; i += 1) {
       await sendSerialCommand(cmds[i]);
@@ -1888,6 +1919,7 @@ async function uploadAmPatchFile(file) {
     const parsed = diag.info;
     const vars = { len: parsed.length, crc: parsed.crc32Hex };
     state.pendingAmCrc = parsed.crc32Hex;
+    state.pendingAmBytes = parsed.length;
     const cmds = buildAmPatchCommands(parsed, 64);
     for (let i = 0; i < cmds.length; i += 1) {
       await sendSerialCommand(cmds[i]);

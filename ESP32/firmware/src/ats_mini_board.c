@@ -1957,9 +1957,9 @@ static void ats_ui_task(void *arg)
                         do_radio = false;
                     }
                     {
-                        char saved[48];
-                        snprintf(saved, sizeof saved, "PATCH AM ok saved crc=%08lX\n",
-                                 (unsigned long)commit_crc);
+                        char saved[72];
+                        snprintf(saved, sizeof saved, "PATCH AM ok saved bytes=%lu crc=%08lX\n",
+                                 (unsigned long)commit_len, (unsigned long)commit_crc);
                         (void)eczas_hal_diag_write_line(saved);
                     }
                 } else {
@@ -1981,9 +1981,9 @@ static void ats_ui_task(void *arg)
                                                   SI4732_PATCH_SLOT_SSB);
                     do_radio = false;
                     {
-                        char saved[56];
-                        snprintf(saved, sizeof saved, "PATCH ok saved_and_active crc=%08lX\n",
-                                 (unsigned long)commit_crc);
+                        char saved[72];
+                        snprintf(saved, sizeof saved, "PATCH ok saved_and_active bytes=%lu crc=%08lX\n",
+                                 (unsigned long)commit_len, (unsigned long)commit_crc);
                         (void)eczas_hal_diag_write_line(saved);
                     }
                     /* Web Serial is no longer needed after a verified patch: Monitor
