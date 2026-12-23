@@ -556,6 +556,7 @@ test('Web Flasher & Monitor expose the USB mode selector, BOOT button and simpli
   assert.ok(app.includes('PATCH AM CLEAR'), 'AM clear uses the AM slot');
   assert.ok(app.includes('lcd.ui.view = m.VIEW.ANTENNA'), 'flash LCD preview shows the antenna screen');
   assert.ok(app.includes('patch_bytes: 15832'), 'flash LCD preview carries the sample patch length');
+  assert.ok(app.includes('applyLcdPreviewPatch'), 'flash LCD preview follows the live patch slot');
   const flashIdx = html.indexOf('id="view-flash"');
   const patchIdx = html.indexOf('id="ats-patch-flow"');
   const monitorIdx = html.indexOf('id="view-monitor"');

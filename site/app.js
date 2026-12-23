@@ -2501,11 +2501,39 @@ function lcdPreviewWanted() {
   return state.board !== 'xiao' && state.view === 'flash' && Boolean($('lcd-preview'));
 }
 
+function previewPatchCrc(hex) {
+  return typeof hex === 'string' && /^[0-9A-Fa-f]{8}$/.test(hex) ? Number.parseInt(hex, 16) : 0;
+}
+
+function applyLcdPreviewPatch() {
+  const view = state.patchView;
+  if (view.ssbLoaded === null && view.amLoaded === null) {
+    lcd.tel.patch_loaded = true;
+    lcd.tel.patch_crc = 0xA1B2C3D4;
+    lcd.tel.patch_bytes = 15832;
+    lcd.tel.am_patch_loaded = false;
+    lcd.tel.am_patch_crc = 0;
+    lcd.tel.am_patch_bytes = 0;
+    return;
+  }
+  if (view.ssbLoaded !== null) {
+    lcd.tel.patch_loaded = view.ssbLoaded === true;
+    lcd.tel.patch_crc = view.ssbLoaded ? previewPatchCrc(view.ssbCrc) : 0;
+    lcd.tel.patch_bytes = view.ssbLoaded && Number.isInteger(view.ssbBytes) ? view.ssbBytes : 0;
+  }
+  if (view.amLoaded !== null) {
+    lcd.tel.am_patch_loaded = view.amLoaded === true;
+    lcd.tel.am_patch_crc = view.amLoaded ? previewPatchCrc(view.amCrc) : 0;
+    lcd.tel.am_patch_bytes = view.amLoaded && Number.isInteger(view.amBytes) ? view.amBytes : 0;
+  }
+}
+
 function drawLcdPreview(force = false) {
   if (document.hidden && !force) return;
   const m = lcd.mod;
   const tm = m.polishLocalTime(Date.now() / 1000);
   Object.assign(lcd.tel, tm);
+  applyLcdPreviewPatch();
   lcd.ui.lang = LCD_LANG[state.lang] ?? 0;
   m.renderFrameRgb565(lcd.ui, lcd.tel, lcd.frame);
   m.rgb565ToImageData(lcd.frame, lcd.image.data, false, 100);
