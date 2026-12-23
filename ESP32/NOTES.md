@@ -205,9 +205,11 @@ T06:
 - Public WAV ablation, without editing `demod.c`: on `224k_2102.wav` the
   coherent mode and the combined mode both decoded 65 OK* frames, and the
   differential mode decoded 64. On `224k_1836.wav` all three modes decoded
-  3. The differential fallback stays, because `S2-diff` still requires 95%
+  3. Combined mode used chase on 2 frames of `224k_2102.wav` and on none
+  of `224k_1836.wav`. The differential fallback and chase stay, because
+  `S2-diff` still requires 95%, chase repaired frames on the public WAV,
   and the IO11 day and night recordings are not available. Ramp bank,
-  `refine_t0`, the second phase pass and chase were not ablated. See
+  `refine_t0` and the second phase pass were not ablated. See
   `doc/DEMOD_ABLATION.md`. Not a hardware measurement.
 - A user SI4732 patch is accepted only when the 8-byte rows carry a payload
   length and the file ends with a final LEN=0 header. `PATCH STATUS` and the
