@@ -172,6 +172,7 @@ const I18N = {
     ats_patch_saved: '✅ Patch SSB zapisany w NVS i aktywny (PCSK-225).',
     ats_patch_saved_crc: '✅ Patch SSB zapisany w NVS i aktywny (PCSK-225), CRC {crc}.',
     ats_patch_crc_mismatch: 'Radio zapisało inny CRC patcha SSB: oczekiwano {want}, radio podało {got}.',
+    ats_patch_cleared: 'Patch SSB usunięty z NVS.',
     ats_patch_auto_time: '✅ Patch SSB zapisany w NVS! ATS-Mini V4 uruchamia się ponownie w trybie Plug &amp; Play <strong>Zegar NTP</strong> (USB-NCM 303A:4002, karta sieciowa <code>192.168.7.1</code>) — Web Serial nie jest już potrzebny. Otwórz <code>http://192.168.7.1/</code>; powrót do <strong>Monitor</strong>: przycisk na tej stronie radia, menu LCD („Tryb USB”) albo pokrętło wciśnięte przy włączaniu.',
     ats_patch_err_fw: 'Radio odrzuciło patch ({why}). Użyj pliku <code>patch_full.h</code> z linku powyżej.',
     ats_patch_moved_note: 'Patch SSB SI4732 (wymagany do działania zegara PCSK-225) wgrywasz bezpośrednio w zakładce <strong>⚡ Wgrywanie</strong>.',
@@ -484,6 +485,7 @@ const I18N = {
     ats_patch_saved: '✅ SSB patch saved to NVS and active (PCSK-225).',
     ats_patch_saved_crc: '✅ SSB patch saved to NVS and active (PCSK-225), CRC {crc}.',
     ats_patch_crc_mismatch: 'The radio saved a different SSB patch CRC: expected {want}, radio reported {got}.',
+    ats_patch_cleared: 'SSB patch cleared from NVS.',
     ats_patch_auto_time: '✅ SSB patch saved to NVS! The ATS-Mini V4 is rebooting into Plug &amp; Play <strong>NTP Clock</strong> mode (USB-NCM 303A:4002, network adapter <code>192.168.7.1</code>) — Web Serial is no longer needed. Open <code>http://192.168.7.1/</code>; back to <strong>Monitor</strong>: the button on that radio page, the LCD menu (“Tryb USB”) or hold the encoder at power-on.',
     ats_patch_err_fw: 'The radio rejected the patch ({why}). Use <code>patch_full.h</code> from the link above.',
     ats_patch_moved_note: 'Upload the SI4732 SSB patch (required for the PCSK-225 clock) directly in the <strong>⚡ Flash</strong> tab.',
@@ -796,6 +798,7 @@ const I18N = {
     ats_patch_saved: '✅ SSB 补丁已保存到 NVS 并已启用（PCSK-225）。',
     ats_patch_saved_crc: '✅ SSB 补丁已保存到 NVS 并已启用（PCSK-225），CRC {crc}。',
     ats_patch_crc_mismatch: '收音机保存了不同的 SSB 补丁 CRC：期望 {want}，收音机报告 {got}。',
+    ats_patch_cleared: 'SSB 补丁已从 NVS 删除。',
     ats_patch_auto_time: '✅ SSB 补丁已保存到 NVS！ATS-Mini V4 正在以即插即用 <strong>Zegar NTP</strong>（NTP 时钟）模式重启（USB-NCM 303A:4002，网卡 <code>192.168.7.1</code>）——不再需要 Web Serial。请打开 <code>http://192.168.7.1/</code>；返回 <strong>Monitor</strong>（监视器）模式：使用该收音机页面上的按钮、LCD 菜单（“Tryb USB”）或上电时按住旋钮。',
     ats_patch_err_fw: '收音机拒绝了该补丁（{why}）。请使用上方链接中的 <code>patch_full.h</code>。',
     ats_patch_moved_note: 'SI4732 SSB 补丁（PCSK-225 时钟必需）请直接在 <strong>⚡ 烧录</strong> 页面上传。',
@@ -989,6 +992,7 @@ const state = {
   lastFix: false,
   ledTimers: { frm: null, pps: null },
   ats: null,
+  patchView: { ssbLoaded: null, ssbCrc: null, amLoaded: null, amCrc: null },
   antTuneBusy: false,
   antTuneTimer: null,
   antTuneResult: '',
@@ -1326,6 +1330,12 @@ function handleParsedLine(parsed) {
 
   if (parsed.type === 'ATS') {
     state.ats = parsed;
+    state.patchView = {
+      ssbLoaded: parsed.patchLoaded,
+      ssbCrc: parsed.patchCrc,
+      amLoaded: parsed.amPatchLoaded,
+      amCrc: parsed.amPatchCrc,
+    };
     if (parsed.usbMode) state.usbMode = parsed.usbMode;
     updateAtsUi();
     updateRadioControlsUi();
@@ -1379,6 +1389,7 @@ function handleParsedLine(parsed) {
       } else {
         setPatchStatus(got ? fmt(t('ats_patch_saved_crc'), { crc: got }) : t('ats_patch_saved'), 'ok');
       }
+      applyPatchSlot('ssb', true, got);
       state.pendingSsbCrc = null;
     } else if (raw.startsWith('PATCH err')) {
       setPatchStatus(fmt(t('ats_patch_err_fw'), { why: raw.slice(10).trim() || '?' }), 'err');
@@ -1390,16 +1401,25 @@ function handleParsedLine(parsed) {
       } else {
         setAmPatchStatus(got ? fmt(t('ats_am_patch_saved_crc'), { crc: got }) : t('ats_am_patch_saved'), 'ok');
       }
+      applyPatchSlot('am', true, got);
       state.pendingAmCrc = null;
+    } else if (raw.startsWith('PATCH ok cleared')) {
+      setPatchStatus(t('ats_patch_cleared'), 'ok');
+      applyPatchSlot('ssb', false, null);
+      sendSerialCommand('PATCH STATUS');
     } else if (raw.startsWith('PATCH AM ok cleared')) {
       setAmPatchStatus(t('ats_am_patch_cleared'), 'ok');
+      applyPatchSlot('am', false, null);
+      sendSerialCommand('PATCH AM STATUS');
     } else if (raw.startsWith('PATCH AM err')) {
       setAmPatchStatus(fmt(t('ats_am_patch_err'), { why: raw.slice(13).trim() || '?' }), 'err');
       state.pendingAmCrc = null;
     } else if (raw.startsWith('PATCH AM status ')) {
       setAmPatchStatus(raw, raw.includes('loaded=1') ? 'ok' : 'warn');
+      applyPatchSlot('am', raw.includes('loaded=1'), parsed.crc || null);
     } else if (raw.startsWith('PATCH status ')) {
       setPatchStatus(raw, raw.includes('loaded=1') ? 'ok' : 'warn');
+      applyPatchSlot('ssb', raw.includes('loaded=1'), parsed.crc || null);
     }
     return;
   }
@@ -1600,15 +1620,7 @@ function updateAtsUi() {
   if (!a) {
     if (panelPill) panelPill.textContent = 'LCD: —';
     if (battPill) battPill.textContent = 'BAT: —';
-    patchPills.forEach((pill) => {
-      pill.textContent = t('ats_patch_none');
-      pill.className = 'pill pill-muted';
-    });
-    const amPill0 = $('ats-am-patch-pill');
-    if (amPill0) {
-      amPill0.textContent = t('ats_am_patch_unknown');
-      amPill0.className = 'pill pill-muted';
-    }
+    renderPatchPills(patchPills);
     return;
   }
 
@@ -1621,24 +1633,7 @@ function updateAtsUi() {
     battPill.textContent = a.vbatMv >= 4300 ? `USB (${vStr} V)` : `BAT: ${a.battPct}% (${vStr} V)`;
     battPill.className = a.battPct > 25 || a.vbatMv >= 4300 ? 'pill pill-ok' : 'pill pill-warn';
   }
-  patchPills.forEach((pill) => {
-    const crc = a.patchLoaded && a.patchCrc ? ` ${a.patchCrc}` : '';
-    pill.textContent = (a.patchLoaded ? t('ats_patch_ok') : t('ats_patch_none')) + crc;
-    pill.className = a.patchLoaded ? 'pill pill-ok' : 'pill pill-warn';
-  });
-  const amPill = $('ats-am-patch-pill');
-  if (amPill) {
-    if (a.amPatchLoaded === true) {
-      amPill.textContent = t('ats_am_patch_ok') + (a.amPatchCrc ? ` ${a.amPatchCrc}` : '');
-      amPill.className = 'pill pill-ok';
-    } else if (a.amPatchLoaded === false) {
-      amPill.textContent = t('ats_am_patch_none');
-      amPill.className = 'pill pill-muted';
-    } else {
-      amPill.textContent = t('ats_am_patch_unknown');
-      amPill.className = 'pill pill-muted';
-    }
-  }
+  renderPatchPills(patchPills);
 
   const modeLabel = a.mode === 'eczas' ? 'PCSK-225 USB' : a.mode === 'am' ? 'Jedynka AM' : 'LW';
   if ($('ats-met-mode')) $('ats-met-mode').textContent = `${modeLabel} • ${a.freqKhz} kHz`;
@@ -1713,6 +1708,53 @@ function setStatusEl(el, html, kind) {
 
 function setPatchStatus(html, kind = '') {
   setStatusEl($('ats-patch-status'), html, kind);
+}
+
+function applyPatchSlot(slot, loaded, crc) {
+  if (slot === 'am') {
+    state.patchView.amLoaded = loaded;
+    state.patchView.amCrc = loaded ? crc : null;
+    if (state.ats) {
+      state.ats.amPatchLoaded = loaded;
+      state.ats.amPatchCrc = loaded ? crc : null;
+    }
+  } else {
+    state.patchView.ssbLoaded = loaded;
+    state.patchView.ssbCrc = loaded ? crc : null;
+    if (state.ats) {
+      state.ats.patchLoaded = loaded;
+      state.ats.patchCrc = loaded ? crc : null;
+    }
+  }
+  updateAtsUi();
+}
+
+function renderPatchPills(patchPills) {
+  const view = state.patchView;
+  patchPills.forEach((pill) => {
+    if (view.ssbLoaded === true) {
+      pill.textContent = t('ats_patch_ok') + (view.ssbCrc ? ` ${view.ssbCrc}` : '');
+      pill.className = 'pill pill-ok';
+    } else if (view.ssbLoaded === false) {
+      pill.textContent = t('ats_patch_none');
+      pill.className = 'pill pill-warn';
+    } else {
+      pill.textContent = t('ats_patch_none');
+      pill.className = 'pill pill-muted';
+    }
+  });
+  const amPill = $('ats-am-patch-pill');
+  if (!amPill) return;
+  if (view.amLoaded === true) {
+    amPill.textContent = t('ats_am_patch_ok') + (view.amCrc ? ` ${view.amCrc}` : '');
+    amPill.className = 'pill pill-ok';
+  } else if (view.amLoaded === false) {
+    amPill.textContent = t('ats_am_patch_none');
+    amPill.className = 'pill pill-muted';
+  } else {
+    amPill.textContent = t('ats_am_patch_unknown');
+    amPill.className = 'pill pill-muted';
+  }
 }
 
 function setAmPatchStatus(html, kind = '') {
@@ -2092,6 +2134,7 @@ async function disconnectSerial() {
     state.serialClosing = false;
     state.rxConfig.audioUsb = false;
     state.ats = null;
+    state.patchView = { ssbLoaded: null, ssbCrc: null, amLoaded: null, amCrc: null };
     state.antTuneResult = '';
     setAntTuneBusy(false);
     state.usbMode = null;

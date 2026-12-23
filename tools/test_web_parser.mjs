@@ -289,8 +289,10 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(parseAtsLine('ATS mode=am freq=225 bfo=0 rssi=40 snr=12 vol=20 spk=0 bl=80 rot=0 vbat=4000 pct=80 usb=0 adc=10 si4732=1 patch=1 am_patch=1 patch_crc=xyz am_patch_crc=0102030 wifi_pause=0 panel=ST7789').patchCrc, null);
   const appJs = fs.readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
   assert.match(appJs, /patch_crc=A1B2C3D4 am_patch_crc=00000000/);
-  assert.match(appJs, /a\.patchCrc/);
-  assert.match(appJs, /a\.amPatchCrc/);
+  assert.match(appJs, /parsed\.patchCrc/);
+  assert.match(appJs, /parsed\.amPatchCrc/);
+  assert.match(appJs, /view\.ssbCrc/);
+  assert.match(appJs, /view\.amCrc/);
   const saved = parsePatchStatusLine('PATCH ok saved_and_active crc=a1b2c3d4');
   assert.deepEqual([saved.slot, saved.event, saved.crc], ['ssb', 'ok saved_and_active', 'A1B2C3D4']);
   assert.equal(parseSerialLine('PATCH ok saved_and_active').crc, null);
@@ -298,9 +300,16 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.deepEqual([amSaved.slot, amSaved.crc], ['am', '01020304']);
   const st = parsePatchStatusLine('PATCH status loaded=1 bytes=15832 crc=A1B2C3D4');
   assert.deepEqual([st.loaded, st.bytes, st.crc], [true, 15832, 'A1B2C3D4']);
+  const cleared = parsePatchStatusLine('PATCH ok cleared');
+  assert.deepEqual([cleared.slot, cleared.event, cleared.crc], ['ssb', 'ok cleared', null]);
+  const amCleared = parseSerialLine('PATCH AM ok cleared');
+  assert.deepEqual([amCleared.type, amCleared.slot, amCleared.event], ['PATCH', 'am', 'ok cleared']);
   assert.equal(parsePatchStatusLine('PATCH err crc'), null);
   assert.match(appJs, /sendSerialCommand\('PATCH STATUS'\)/);
   assert.match(appJs, /sendSerialCommand\('PATCH AM STATUS'\)/);
+  assert.match(appJs, /ats_patch_cleared/);
+  assert.match(appJs, /applyPatchSlot\('ssb', raw\.includes\('loaded=1'\), parsed\.crc \|\| null\)/);
+  assert.match(appJs, /applyPatchSlot\('am', false, null\)/);
   assert.deepEqual([ant.antCap, ant.antCapRead, ant.rssi, ant.snr, ant.vol, ant.usbMode], [0, 2928, 50, 0, 10, 'monitor']);
   assert.equal(parseAtsLine(ant.raw.replace('antcap=0', 'antcap=2881')).antCap, 2881);
 

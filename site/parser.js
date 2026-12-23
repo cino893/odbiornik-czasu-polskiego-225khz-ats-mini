@@ -842,7 +842,7 @@ function parseEspLog(line) {
  * Parsuje pojedynczą linię z portu USB-Serial/JTAG lub NMEA UART.
  */
 export function parsePatchStatusLine(line) {
-  const m = /^(PATCH(?: AM)?) (ok saved_and_active|ok saved|status)(?: loaded=([01]))?(?: bytes=(\d+))?(?: crc=([0-9A-Fa-f]{8}))?$/.exec(line);
+  const m = /^(PATCH(?: AM)?) (ok saved_and_active|ok saved|ok cleared|status)(?: loaded=([01]))?(?: bytes=(\d+))?(?: crc=([0-9A-Fa-f]{8}))?$/.exec(line);
   if (!m) return null;
   return {
     type: 'PATCH',
