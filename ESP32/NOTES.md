@@ -202,6 +202,13 @@ T06:
   `EVT,LO ledc_get_freq <got> expected 225988 div 0x........ frac <f> hw <hz> tick <0|1>`
   and keeps the programmed divider. `assert()` is not used: a default
   IDF build leaves assertions enabled and would reboot.
+- Public WAV ablation, without editing `demod.c`: on `224k_2102.wav` the
+  coherent mode and the combined mode both decoded 65 OK* frames, and the
+  differential mode decoded 64. On `224k_1836.wav` all three modes decoded
+  3. The differential fallback stays, because `S2-diff` still requires 95%
+  and the IO11 day and night recordings are not available. Ramp bank,
+  `refine_t0`, the second phase pass and chase were not ablated. See
+  `doc/DEMOD_ABLATION.md`. Not a hardware measurement.
 - A user SI4732 patch is accepted only when the 8-byte rows carry a payload
   length and the file ends with a final LEN=0 header. `PATCH STATUS` and the
   CSV line report the CRC-32 of the loaded slot. Stock SSB mode sets
