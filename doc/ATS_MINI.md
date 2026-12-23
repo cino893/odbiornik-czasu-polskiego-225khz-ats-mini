@@ -198,7 +198,7 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
 2. **Ekran 2 — `PR JEDYNKA 225 kHz` (Polskie Radio Jedynka AM i streaming):**
    - Duży odczyt stacji (`PR JEDYNKA  225 kHz AM` lub bieżąca częstotliwość LW), szeroki graficzny S-meter (`RSSI dBµV` + `SNR dB`) oraz 4 kafelki stanu (`Głośnik` + `Głośność`, `Odszumianie DNR`, `Tryb USB` — np. `Radio (Audio)`, `Serwer WWW/Radio` z adresem `http://<ip>/radio.wav`).
 3. **Ekran 3 — `STROJENIE ANTENY` (ustawianie pręta ferrytowego i test lutu `IO11`):**
-   - Szerokie kolorowe paski `Jakość PCSK-225 (CNR)`, `Wejście ADC (IO11)` z natychmiastowym statusem (`SYGNAŁ OK` / `SŁABY` / `BRAK IO11` / `WSTRZ. (Wi-Fi)` / `NASŁUCH CZASU` w oknie `xx:57`), `SI4732 RSSI / SNR`, `BFO` oraz sloty patcha: CRC-32 wgranego slotu SSB albo AM, albo `BRAK` gdy slot jest pusty. Tego odczytu CRC na LCD nie sprawdzono ponownie na radiu.
+   - Szerokie kolorowe paski `Jakość PCSK-225 (CNR)`, `Wejście ADC (IO11)` z natychmiastowym statusem (`SYGNAŁ OK` / `SŁABY` / `BRAK IO11` / `WSTRZ. (Wi-Fi)` / `NASŁUCH CZASU` w oknie `xx:57`), `SI4732 RSSI / SNR`, `BFO` oraz sloty patcha: CRC-32 i liczba bajtów wgranego slotu SSB albo AM, albo `BRAK` gdy slot jest pusty. Tego odczytu na LCD nie sprawdzono ponownie na radiu.
 4. **Ekran 4 — `MENU PROJEKTU` + dedykowana `ZAKŁADKA PCSK-225` (przełączniki checkbox `[✓]` / `[ ]`):**
    - Pozycja nr 1 w menu to **`Zakładka PCSK-225 →`** — otwiera dedykowany panel projektu łączący:
      - **Kompaktowy podgląd na żywo PCSK-225** (czas/synchronizacja, `CNR dB`, poziom `IO11 ADC %` oraz adres `HTTP / AP`),

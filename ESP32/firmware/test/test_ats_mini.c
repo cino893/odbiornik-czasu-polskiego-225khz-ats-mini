@@ -827,8 +827,14 @@ static void test_strip_renderer_all_views_and_telemetry(void)
 
     /* Screen 3: Strojenie Anteny */
     ui.view = ATS_VIEW_ANTENNA;
-    (void)render_full_frame_checksum(&ui, &tel, true, &non_bg);
+    tel.patch_crc = 0xA1B2C3D4u;
+    tel.patch_bytes = 15832u;
+    uint32_t h_ant_bytes = render_full_frame_checksum(&ui, &tel, true, &non_bg);
     CHECK(non_bg > 5000);
+    tel.patch_bytes = 0u;
+    uint32_t h_ant_crc = render_full_frame_checksum(&ui, &tel, true, &non_bg);
+    CHECK(h_ant_bytes != h_ant_crc);
+    tel.patch_crc = 0u;
 
     /* Screen 4: Menu Projektu (scrolled + Wi-Fi ON with IP + rotation 0° vs 180°) */
     ui.view = ATS_VIEW_MENU;

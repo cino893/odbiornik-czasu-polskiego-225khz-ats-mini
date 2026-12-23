@@ -904,7 +904,7 @@ const PL_SCENARIOS = [
   sc('antenna_strong', { ui: { view: VIEW.ANTENNA, mode: MODE.ECZAS_SSB } }),
   sc('antenna_patch_crc', {
     ui: { view: VIEW.ANTENNA, mode: MODE.ECZAS_SSB },
-    tel: { patch_loaded: true, am_patch_loaded: true, patch_crc: 0xA1B2C3D4, am_patch_crc: 0x01020304, ssb_active: true },
+    tel: { patch_loaded: true, am_patch_loaded: true, patch_crc: 0xA1B2C3D4, am_patch_crc: 0x01020304, patch_bytes: 15832, am_patch_bytes: 8840, ssb_active: true },
   }),
   sc('antenna_weak_signal', {
     ui: { view: VIEW.ANTENNA, mode: MODE.ECZAS_SSB, bfo_hz: -35 },

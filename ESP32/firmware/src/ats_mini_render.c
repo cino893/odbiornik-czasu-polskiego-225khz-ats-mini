@@ -832,14 +832,20 @@ static void render_antenna_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, co
     }
     draw_text(ctx, 12, 113, line, 1, COL_TEXT);
     {
-        char ssb_slot[12];
-        char am_slot[12];
+        char ssb_slot[20];
+        char am_slot[20];
 
-        if (tel->patch_loaded)
+        if (tel->patch_loaded && tel->patch_bytes > 0u)
+            snprintf(ssb_slot, sizeof ssb_slot, "%08lX %lu",
+                     (unsigned long)tel->patch_crc, (unsigned long)tel->patch_bytes);
+        else if (tel->patch_loaded)
             snprintf(ssb_slot, sizeof ssb_slot, "%08lX", (unsigned long)tel->patch_crc);
         else
             snprintf(ssb_slot, sizeof ssb_slot, "%s", TR(ctx, T_PATCH_NO));
-        if (tel->am_patch_loaded)
+        if (tel->am_patch_loaded && tel->am_patch_bytes > 0u)
+            snprintf(am_slot, sizeof am_slot, "%08lX %lu",
+                     (unsigned long)tel->am_patch_crc, (unsigned long)tel->am_patch_bytes);
+        else if (tel->am_patch_loaded)
             snprintf(am_slot, sizeof am_slot, "%08lX", (unsigned long)tel->am_patch_crc);
         else
             snprintf(am_slot, sizeof am_slot, "%s", TR(ctx, T_PATCH_NO));

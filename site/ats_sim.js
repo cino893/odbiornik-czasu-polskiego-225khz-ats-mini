@@ -2625,12 +2625,14 @@ function renderAntennaScreen(ctx, ui, tel) {
     line = snprintf(64, 'BFO: %+d Hz  |  SI4732: %s', ui.bfo_hz, tel.si4732_ok ? 'OK' : TXT.ERROR[ctx.lang]);
   }
   drawText(ctx, 12, 113, line, 1, COL.TEXT);
-  const patchSlot = (loaded, crc) => loaded
-    ? ((crc >>> 0).toString(16).toUpperCase().padStart(8, '0'))
-    : TXT.PATCH_NO[ctx.lang];
+  const patchSlot = (loaded, crc, bytes) => {
+    if (!loaded) return TXT.PATCH_NO[ctx.lang];
+    const hex = (crc >>> 0).toString(16).toUpperCase().padStart(8, '0');
+    return bytes > 0 ? `${hex} ${bytes >>> 0}` : hex;
+  };
   line = snprintf(64, TXT.PATCH_BOTH_FMT[ctx.lang],
-    patchSlot(tel.patch_loaded, tel.patch_crc),
-    patchSlot(tel.am_patch_loaded, tel.am_patch_crc));
+    patchSlot(tel.patch_loaded, tel.patch_crc, tel.patch_bytes),
+    patchSlot(tel.am_patch_loaded, tel.am_patch_crc, tel.am_patch_bytes));
   drawText(ctx, 12, 126, line, 1, (tel.patch_loaded || tel.am_patch_loaded) ? COL.GREEN : COL.AMBER);
 
   renderFooterBar(ctx);
