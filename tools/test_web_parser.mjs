@@ -623,6 +623,8 @@ test('every data-i18n / data-i18n-attr key in index.html exists in PL, EN and ZH
 });
 
 test('simulator.html i18n keys exist in PL, EN and ZH and both pages carry the PL | EN | 中文 switch', async () => {
+  const simHtml = fs.readFileSync(new URL('../site/simulator.html', import.meta.url), 'utf8');
+  assert.ok(simHtml.includes('id="tg-si"'), 'simulator exposes the SI4732 response toggle');
   const html = fs.readFileSync(new URL('../site/simulator.html', import.meta.url), 'utf8');
   const { SIM_I18N } = await import('../site/simulator_i18n.js');
   const keys = [

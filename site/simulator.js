@@ -120,7 +120,7 @@ enc.half_step = ui.enc_half_step;
 
 const params = {
   cnr: 14, adc: 55, rssi: 48, snr: 22, bat: 76,
-  patch: true, live: true, noise: true, usb: false, click: true,
+  patch: true, live: true, noise: true, usb: false, click: true, si: true,
 };
 
 const sim = {
@@ -507,7 +507,7 @@ function updateTelemetry(dtS) {
   nz.adc = walk(nz.adc, 2.5);
   nz.fif = walk(nz.fif, 0.25);
 
-  tel.si4732_ok = true;
+  tel.si4732_ok = params.si === true;
   refreshDerivedRadio();
   tel.panel_name = 'ST7789';
   tel.wifi_ssid = ATS_DEFAULT_HOSTNAME;
@@ -638,6 +638,7 @@ function updateInspector() {
     row(L('Głośnik AMP_EN', 'Speaker AMP_EN', '扬声器 AMP_EN'), `${onOff(ui.speaker_on)} (IO10 = ${ui.speaker_on ? 1 : 0})`, ui.speaker_on ? 'ok' : ''),
     row('RSQ', `RSSI ${tel.rssi_dbuv} dBµV • SNR ${tel.snr_db} dB`, tel.rssi_dbuv >= 35 ? 'ok' : tel.rssi_dbuv >= 20 ? 'warn' : 'bad'),
     row(L('Patch SSB', 'SSB patch', 'SSB 补丁'), tel.patch_loaded ? `${L('WGRANY (NVS)', 'LOADED (NVS)', '已加载（NVS）')} ${tel.patch_crc.toString(16).toUpperCase().padStart(8, '0')} ${tel.patch_bytes} B` : L('BRAK → fallback 225 kHz AM', 'NONE → 225 kHz AM fallback', '无 → 回退到 225 kHz AM'), tel.patch_loaded ? 'ok' : 'warn'),
+    row('SI4732', tel.si4732_ok ? 'OK' : L('BŁĄD', 'ERROR', '故障'), tel.si4732_ok ? 'ok' : 'bad'),
   ].join(''));
 
   const pct = batteryMvToPct(tel.vbat_mv);
@@ -782,6 +783,7 @@ function applyPreset(key) {
   ui.eczas_editing = false;
   ui.prev_view = ui.view;
   Object.assign(params, p.params);
+  if (p.params.si === undefined) params.si = true;
   sim.acq = p.acq;
   sim.timeSet = p.timeSet;
   sim.clockOffsetS = 0;
@@ -814,7 +816,7 @@ const SLIDERS = [
   ['bat', 'sl-bat', 'out-bat', (v) => `${v}% (${(batteryPctToMv(v) / 1000).toFixed(2)} V)`],
 ];
 const TOGGLES = [
-  ['patch', 'tg-patch'], ['live', 'tg-live'], ['noise', 'tg-noise'], ['usb', 'tg-usb'], ['click', 'tg-click'],
+  ['patch', 'tg-patch'], ['live', 'tg-live'], ['noise', 'tg-noise'], ['usb', 'tg-usb'], ['si', 'tg-si'], ['click', 'tg-click'],
 ];
 
 function syncControls() {
@@ -846,6 +848,12 @@ function bindControls() {
         processActions();
       } else if (k === 'click' && params.click) {
         ensureAudio();
+      } else if (k === 'si') {
+        tel.si4732_ok = params.si === true;
+        refreshDerivedRadio();
+        log('hw', params.si
+          ? L('SI4732 odpowiada → odbiór wraca', 'SI4732 responds → reception returns', 'SI4732 有响应 → 接收恢复')
+          : L('SI4732 nie odpowiada → brak SSB i dekodowania PCSK-225', 'SI4732 does not respond → no SSB and no PCSK-225 decode', 'SI4732 无响应 → 无 SSB，也无法解码 PCSK-225'));
       }
       sim.dirty = true;
     });
