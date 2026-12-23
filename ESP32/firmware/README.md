@@ -65,6 +65,7 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 
 | Komenda | Działanie |
 | --- | --- |
+| `PATCH AM STATUS` | `PATCH AM status loaded=0\|1 bytes=<n> crc=<CRC-32> active=0\|1`. `active=1`, gdy SI4732 właśnie używa wgranego patcha AM. Tego odczytu nie sprawdzono na radiu |
 | `ATS` | Wypisuje pełną linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... antcap=... antcap_rd=... vol=... spk=... vbat=... pct=... patch=... am_patch=... patch_crc=... am_patch_crc=... patch_bytes=... am_patch_bytes=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s> usb_mode=monitor\|ntp\|custom usb_cust=<1..6>`. Pusty slot ma CRC `00000000` i `0` bajtów. Web Monitor pokazuje CRC i liczbę bajtów wgranego slotu. Tego odczytu nie sprawdzono na radiu |
 | `RADIO AM` | Przełączenie na **Polskie Radio Jedynka 225 kHz AM** (działa od razu bez patcha SSB) |
 | `RADIO ECZAS` | Przełączenie na tryb **PCSK-225 (224 kHz USB)** + BFO (wymaga własnego lokalnego patcha SSB w NVS) |

@@ -918,8 +918,9 @@ static void handle_patch_cmd(const char *raw_line)
 
     if (cli.cmd == SI4732_PATCH_CLI_STATUS) {
         if (cli.slot == SI4732_PATCH_SLOT_AM) {
-            snprintf(msg, sizeof(msg), "PATCH AM status loaded=%d bytes=%u crc=%08lX\n",
-                     slot_len > 0u ? 1 : 0, (unsigned)slot_len, (unsigned long)slot_crc);
+            snprintf(msg, sizeof(msg), "PATCH AM status loaded=%d bytes=%u crc=%08lX active=%d\n",
+                     slot_len > 0u ? 1 : 0, (unsigned)slot_len, (unsigned long)slot_crc,
+                     s_tel.am_patch_active ? 1 : 0);
         } else {
             snprintf(msg, sizeof(msg), "PATCH status loaded=%d bytes=%u crc=%08lX\n",
                      slot_len > 0u ? 1 : 0, (unsigned)slot_len, (unsigned long)slot_crc);

@@ -1487,6 +1487,11 @@ function handleParsedLine(parsed) {
       state.confirmAm = null;
     } else if (raw.startsWith('PATCH AM status ')) {
       applyPatchSlot('am', raw.includes('loaded=1'), parsed.crc || null, parsed.bytes);
+      if (parsed.active === true || parsed.active === false) {
+        state.patchView.amActive = parsed.active;
+        if (state.ats) state.ats.amPatchActive = parsed.active;
+        renderPatchPills([$('ats-patch-pill'), $('flash-patch-pill')].filter(Boolean));
+      }
       applyPatchStatusReply('am', raw, parsed);
     } else if (raw.startsWith('PATCH status ')) {
       applyPatchSlot('ssb', raw.includes('loaded=1'), parsed.crc || null, parsed.bytes);

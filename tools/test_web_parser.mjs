@@ -324,7 +324,12 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   const amSavedLen = parsePatchStatusLine('PATCH AM ok saved bytes=8840 crc=01020304');
   assert.deepEqual([amSavedLen.slot, amSavedLen.bytes, amSavedLen.crc], ['am', 8840, '01020304']);
   const st = parsePatchStatusLine('PATCH status loaded=1 bytes=15832 crc=A1B2C3D4');
-  assert.deepEqual([st.loaded, st.bytes, st.crc], [true, 15832, 'A1B2C3D4']);
+  assert.deepEqual([st.loaded, st.bytes, st.crc, st.active], [true, 15832, 'A1B2C3D4', null]);
+  const amSt = parsePatchStatusLine('PATCH AM status loaded=1 bytes=8840 crc=01020304 active=1');
+  assert.deepEqual([amSt.slot, amSt.loaded, amSt.bytes, amSt.crc, amSt.active], ['am', true, 8840, '01020304', true]);
+  const amStOff = parsePatchStatusLine('PATCH AM status loaded=1 bytes=8840 crc=01020304 active=0');
+  assert.equal(amStOff.active, false);
+  assert.equal(parsePatchStatusLine('PATCH AM status loaded=1 bytes=8840 crc=01020304').active, null);
   const cleared = parsePatchStatusLine('PATCH ok cleared');
   assert.deepEqual([cleared.slot, cleared.event, cleared.crc], ['ssb', 'ok cleared', null]);
   const amCleared = parseSerialLine('PATCH AM ok cleared');
