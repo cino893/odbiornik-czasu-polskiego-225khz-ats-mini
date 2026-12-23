@@ -1844,6 +1844,8 @@ static void ats_ui_task(void *arg)
             s_tel.ssb_active = ats_si4732_is_ssb_active();
             s_tel.patch_loaded = (s_patch_len > 0u);
             s_tel.am_patch_loaded = (s_am_patch_len > 0u);
+            s_tel.patch_crc = s_patch_crc;
+            s_tel.am_patch_crc = s_am_patch_crc;
             s_tel.antcap_read = ats_si4732_read_antcap();
             ui_snap = s_ui;
             tel_snap = s_tel;

@@ -898,6 +898,10 @@ const PL_SCENARIOS = [
   sc('radio_wifi_starting_weak', { ui: { view: VIEW.RADIO, wifi_on: true }, tel: { rssi_dbuv: 27, snr_db: 9 } }),
   sc('radio_ap_mode_rssi_max', { ui: { view: VIEW.RADIO }, tel: { wifi_state: WIFI.AP, wifi_ip: '', rssi_dbuv: 127, snr_db: 99 } }),
   sc('antenna_strong', { ui: { view: VIEW.ANTENNA, mode: MODE.ECZAS_SSB } }),
+  sc('antenna_patch_crc', {
+    ui: { view: VIEW.ANTENNA, mode: MODE.ECZAS_SSB },
+    tel: { patch_loaded: true, am_patch_loaded: true, patch_crc: 0xA1B2C3D4, am_patch_crc: 0x01020304, ssb_active: true },
+  }),
   sc('antenna_weak_signal', {
     ui: { view: VIEW.ANTENNA, mode: MODE.ECZAS_SSB, bfo_hz: -35 },
     tel: { cnr_db: 4.5, adc_rms_pct: 12, rssi_dbuv: 22, snr_db: 8, f_if_hz: 0, fix_ok: false },

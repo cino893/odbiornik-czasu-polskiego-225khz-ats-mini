@@ -1862,7 +1862,7 @@ export function polishLocalTime(posixSec) {
 export const TEL_FIELDS = Object.freeze([
   'has_time', 'year', 'month', 'day', 'hour', 'minute', 'second', 'is_cest', 'fix_ok', 'frame_sync',
   'cnr_db', 'f_if_hz', 'rssi_dbuv', 'snr_db', 'adc_rms_pct', 'vbat_mv', 'usb_power', 'si4732_ok',
-  'patch_loaded', 'am_patch_loaded', 'ssb_active', 'wifi_paused_adc', 'wifi_state', 'wifi_ip', 'wifi_ssid', 'ntp_active',
+  'patch_loaded', 'am_patch_loaded', 'patch_crc', 'am_patch_crc', 'ssb_active', 'wifi_paused_adc', 'wifi_state', 'wifi_ip', 'wifi_ssid', 'ntp_active',
   'ntp_requests', 'panel_name', 'wifi_sync_window', 'wifi_sync_rem_s', 'wifi_sync_auto', 'usb_reboot',
   'antcap_read', 'ant_tune_pct', 'ant_res', 'ant_res_cap', 'ant_res_rssi', 'ant_res_snr', 'ant_auto_rssi',
   'ant_auto_snr', 'ppm', 'si_ppm',
@@ -1894,6 +1894,8 @@ export function createDefaultTelemetry() {
     si4732_ok: true,
     patch_loaded: false,
     am_patch_loaded: false,
+    patch_crc: 0,
+    am_patch_crc: 0,
     ssb_active: false,
     wifi_paused_adc: false,
     wifi_state: WIFI.OFF,
@@ -2618,9 +2620,12 @@ function renderAntennaScreen(ctx, ui, tel) {
     line = snprintf(64, 'BFO: %+d Hz  |  SI4732: %s', ui.bfo_hz, tel.si4732_ok ? 'OK' : TXT.ERROR[ctx.lang]);
   }
   drawText(ctx, 12, 113, line, 1, COL.TEXT);
+  const patchSlot = (loaded, crc) => loaded
+    ? ((crc >>> 0).toString(16).toUpperCase().padStart(8, '0'))
+    : TXT.PATCH_NO[ctx.lang];
   line = snprintf(64, TXT.PATCH_BOTH_FMT[ctx.lang],
-    tel.patch_loaded ? TXT.PATCH_YES[ctx.lang] : TXT.PATCH_NO[ctx.lang],
-    tel.am_patch_loaded ? TXT.PATCH_YES[ctx.lang] : TXT.PATCH_NO[ctx.lang]);
+    patchSlot(tel.patch_loaded, tel.patch_crc),
+    patchSlot(tel.am_patch_loaded, tel.am_patch_crc));
   drawText(ctx, 12, 126, line, 1, (tel.patch_loaded || tel.am_patch_loaded) ? COL.GREEN : COL.AMBER);
 
   renderFooterBar(ctx);

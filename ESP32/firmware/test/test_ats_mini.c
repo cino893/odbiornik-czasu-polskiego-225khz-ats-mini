@@ -1970,6 +1970,9 @@ static void test_i18n_screens_fit(void)
                 tel.usb_power = tv == 7;
                 tel.si4732_ok = tv != 5;
                 tel.patch_loaded = (tv % 3) != 1;
+                tel.am_patch_loaded = (tv % 3) == 2;
+                tel.patch_crc = tel.patch_loaded ? 0xFFFFFFFFu : 0u;
+                tel.am_patch_crc = tel.am_patch_loaded ? 0xA1B2C3D4u : 0u;
                 tel.ssb_active = tel.patch_loaded && (tv & 2) != 0;
                 snprintf(tel.panel_name, sizeof(tel.panel_name), "%s", (tv & 1) ? "ST7789-HG-LONGX" : "");
                 ui.speaker_on = (tv & 4) != 0;

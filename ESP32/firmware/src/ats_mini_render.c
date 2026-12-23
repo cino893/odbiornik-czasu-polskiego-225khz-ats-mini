@@ -831,9 +831,20 @@ static void render_antenna_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, co
                  (int)ui->bfo_hz, tel->si4732_ok ? "OK" : TR(ctx, T_ERROR));
     }
     draw_text(ctx, 12, 113, line, 1, COL_TEXT);
-    fmt_line(line, sizeof(line), TR(ctx, T_PATCH_BOTH_FMT),
-             tel->patch_loaded ? TR(ctx, T_PATCH_YES) : TR(ctx, T_PATCH_NO),
-             tel->am_patch_loaded ? TR(ctx, T_PATCH_YES) : TR(ctx, T_PATCH_NO));
+    {
+        char ssb_slot[12];
+        char am_slot[12];
+
+        if (tel->patch_loaded)
+            snprintf(ssb_slot, sizeof ssb_slot, "%08lX", (unsigned long)tel->patch_crc);
+        else
+            snprintf(ssb_slot, sizeof ssb_slot, "%s", TR(ctx, T_PATCH_NO));
+        if (tel->am_patch_loaded)
+            snprintf(am_slot, sizeof am_slot, "%08lX", (unsigned long)tel->am_patch_crc);
+        else
+            snprintf(am_slot, sizeof am_slot, "%s", TR(ctx, T_PATCH_NO));
+        fmt_line(line, sizeof(line), TR(ctx, T_PATCH_BOTH_FMT), ssb_slot, am_slot);
+    }
     draw_text(ctx, 12, 126, line, 1,
               (tel->patch_loaded || tel->am_patch_loaded) ? COL_GREEN : COL_AMBER);
 
