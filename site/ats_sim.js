@@ -2841,7 +2841,7 @@ function renderMenuScreen(ctx, ui, tel) {
       } else if (item === MENU.MODE) {
         const m = editing ? ui.edit_val : ui.mode;
         const mlbl = m === MODE.ECZAS_SSB && !tel.patch_loaded ? TXT.NO_PATCH_MODE[ctx.lang] : modeLabel(m, ctx.lang);
-        const mcol = m === MODE.ECZAS_SSB && tel.patch_loaded ? COL.CYAN : COL.AMBER;
+        const mcol = m === MODE.ECZAS_SSB && tel.patch_loaded && tel.ssb_active ? COL.CYAN : COL.AMBER;
         drawMenuValue(ctx, ry, mlbl, editing, mcol);
       } else if (item === MENU.ROTATION) {
         const r180 = editing ? ui.edit_val !== 0 : ui.rotate_180;
