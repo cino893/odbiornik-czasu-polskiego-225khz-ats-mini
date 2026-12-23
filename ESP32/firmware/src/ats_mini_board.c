@@ -892,6 +892,19 @@ static void handle_patch_cmd(const char *raw_line)
             s_patch_commit_buf = NULL;
             s_patch_commit_len = 0u;
         }
+        /* Empty the RAM slot before the reply so PATCH STATUS cannot report the old CRC.
+         * NVS erase stays deferred to the UI task. */
+        if (cli.slot == SI4732_PATCH_SLOT_AM) {
+            s_am_patch_len = 0u;
+            s_am_patch_crc = 0u;
+            s_tel.am_patch_loaded = false;
+            s_tel.am_patch_crc = 0u;
+        } else {
+            s_patch_len = 0u;
+            s_patch_crc = 0u;
+            s_tel.patch_loaded = false;
+            s_tel.patch_crc = 0u;
+        }
         s_patch_clear_req = true;
         s_patch_clear_slot = cli.slot;
         s_ui_redraw_req = true;
