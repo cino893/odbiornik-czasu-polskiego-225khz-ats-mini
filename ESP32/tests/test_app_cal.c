@@ -4,7 +4,10 @@
 #include "eczas_app/cal.h"
 #include "hal_host.h"
 
+#include "eczas/frame.h"
+
 #include <math.h>
+#include <stdint.h>
 #include <string.h>
 
 int main(void)
@@ -164,6 +167,53 @@ int main(void)
         CHECK(eczas_app_set_site(&app, 91.0, 21.0, 0, 0) != 0);
         CHECK(eczas_app_set_site(&app, 52.0, 21.0, -1, 0) != 0);
         CHECK(eczas_app_set_site(NULL, 52.0, 21.0, 0, 0) != 0);
+        eczas_hal_host_free(&host);
+    }
+
+    /* A site change must move the stored points by the delay difference.
+     * Otherwise the last two hours keep the old propagation delay. */
+    {
+        eczas_hal_host_t host;
+        eczas_hal_t hal;
+        eczas_app_config_t cfg;
+        eczas_app_t app;
+        const int64_t start = 1796034600LL;
+        int64_t before;
+        int64_t old_d;
+        int k;
+
+        eczas_hal_host_init(&host, 8000.0);
+        eczas_hal_host_bind(&host, &hal);
+        eczas_app_config_init(&cfg);
+        CHECK(eczas_app_init(&app, &cfg, &hal) == 0);
+        eczas_hal_host_attach(&host, &app);
+        for (k = 0; k < 8; k++) {
+            eczas_demod_frame_t fr;
+            eczas_time_fields_t f;
+            double sample = (double)k * 3.0 * 8000.0;
+            int64_t unix_sec = start + (int64_t)k * 3;
+
+            memset(&f, 0, sizeof f);
+            f.n3 = (uint32_t)((unix_sec - ECZAS_UNIX_EPOCH) / 3);
+            f.tz = 1;
+            memset(&fr, 0, sizeof fr);
+            eczas_frame_encode(&f, fr.bytes);
+            fr.t0_q16 = (int64_t)llround(sample * 65536.0);
+            fr.D_deg = 36.0f;
+            fr.cnr_db = 30.0f;
+            fr.detector = ECZAS_DET_COHERENT;
+            eczas_hal_host_advance(&host, (int64_t)llround(sample));
+            eczas_app_on_frame(&app, &fr);
+        }
+        CHECK(eczas_app_fix(&app) == 1);
+        CHECK(app.tk.n >= 2);
+        before = app.tk.pt[0].local_ns;
+        old_d = app.d_total_ns;
+        CHECK(eczas_app_set_site(&app, 52.2418, 21.0456, 0, 700) == 0);
+        CHECK(app.d_total_ns == old_d + 700000LL);
+        CHECK(app.tk.pt[0].local_ns == before - 700000LL);
+        CHECK(eczas_app_set_prop_ns(&app, 700400) == 0);
+        CHECK(app.tk.pt[0].local_ns == before - 700400LL);
         eczas_hal_host_free(&host);
     }
 

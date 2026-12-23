@@ -101,5 +101,6 @@ int64_t eczas_tk_window_oldest_posix_us(const eczas_tk_t *tk);
  * local_for_posix returns delta_us more.
  */
 void eczas_tk_shift_local(eczas_tk_t *tk, int64_t delta_us);
+void eczas_tk_shift_local_ns(eczas_tk_t *tk, int64_t delta_ns);
 
 #endif

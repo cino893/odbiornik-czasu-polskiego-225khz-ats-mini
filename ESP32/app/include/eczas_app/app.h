@@ -145,7 +145,8 @@ int64_t eczas_app_sync_age_s(const eczas_app_t *app);
 const char *eczas_app_time_source(const eczas_app_t *app);
 
 /* Replace the propagation delay with an exact nanosecond value.
- * Also updates the rounded microsecond field used by the display.
+ * Also updates the rounded microsecond field used by the display and
+ * shifts stored fit points by the delay change.
  */
 int eczas_app_set_prop_ns(eczas_app_t *app, int64_t prop_delay_ns);
 
@@ -155,7 +156,9 @@ int64_t eczas_app_unc_ns(const eczas_app_t *app);
 int eczas_app_precise(const eczas_app_t *app);
 
 /* Update NMEA position and analog/prop delays after init. Recomputes
- * d_total_us. Returns 0 on success, -1 if the position or a delay is invalid.
+ * d_total and shifts stored fit points by the delay change, so the last
+ * two hours stay on the new corrected axis. Returns 0 on success, -1 if
+ * the position or a delay is invalid.
  */
 int eczas_app_set_site(eczas_app_t *app, double lat_deg, double lon_deg,
                        int64_t analog_delay_us, int64_t prop_delay_us);

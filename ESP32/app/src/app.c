@@ -183,15 +183,28 @@ const char *eczas_app_time_source(const eczas_app_t *app)
     return "holdover";
 }
 
+/* Points are stored on the corrected local axis, raw t0 minus D_total.
+ * A delay change moves that axis, so the stored points, the model and the
+ * output line move with it. Otherwise the last two hours keep the old delay.
+ */
+static void shift_points_for_delay(eczas_app_t *app, int64_t old_d_ns)
+{
+    eczas_tk_shift_local_ns(&app->tk, old_d_ns - app->d_total_ns);
+}
+
 int eczas_app_set_prop_ns(eczas_app_t *app, int64_t prop_delay_ns)
 {
+    int64_t old_d_ns;
+
     if (!app)
         return -1;
     if (prop_delay_ns < 0 || prop_delay_ns > ECZAS_CAL_DELAY_MAX_US * 1000LL)
         return -1;
+    old_d_ns = app->d_total_ns;
     app->cfg.prop_delay_ns = prop_delay_ns;
     app->cfg.prop_delay_us = (prop_delay_ns + 500LL) / 1000LL;
     recompute_d(app);
+    shift_points_for_delay(app, old_d_ns);
     return 0;
 }
 
@@ -202,6 +215,7 @@ int eczas_app_set_site(eczas_app_t *app, double lat_deg, double lon_deg,
     char lon[16];
     char lat_hem = 'N';
     char lon_hem = 'E';
+    int64_t old_d_ns;
 
     if (!app)
         return -1;
@@ -213,6 +227,7 @@ int eczas_app_set_site(eczas_app_t *app, double lat_deg, double lon_deg,
         return -1;
     if (eczas_cal_nmea_lon(lon_deg, lon, sizeof lon, &lon_hem) != 0)
         return -1;
+    old_d_ns = app->d_total_ns;
     snprintf(app->lat, sizeof app->lat, "%s", lat);
     snprintf(app->lon, sizeof app->lon, "%s", lon);
     app->lat_hem = lat_hem;
@@ -225,6 +240,7 @@ int eczas_app_set_site(eczas_app_t *app, double lat_deg, double lon_deg,
     app->cfg.prop_delay_us = prop_delay_us;
     app->cfg.prop_delay_ns = prop_delay_us * 1000LL;
     recompute_d(app);
+    shift_points_for_delay(app, old_d_ns);
     return 0;
 }
 

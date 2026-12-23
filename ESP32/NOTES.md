@@ -78,7 +78,11 @@ T03:
 
 T04:
 - D_total = digital_delay_us + analog_delay_us + prop_delay_us - t0_offset_us,
-  and the timekeeper sees corrected t0 = raw HAL time − D_total. All four
+  and the timekeeper sees corrected t0 = raw HAL time − D_total. A later
+  change of the site delay shifts the stored points by the delay
+  difference, so the two-hour fit does not mix the old delay with the new
+  one. A six-character locator is approximate: about 5.6 × 4.6 km, up to
+  about 12 µs at a corner. The clock correction needs LAT and LON. All four
   default to 0 (t0_offset_us defaults to ECZAS_T0_OFFSET_US). The demodulator
   already removes CIC and FIR group delay from the reported t0, so a second
   digital subtraction would pull 1PPS early by about 31 ms. Set

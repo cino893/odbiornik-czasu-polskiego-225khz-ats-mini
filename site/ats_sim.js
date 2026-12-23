@@ -2129,7 +2129,7 @@ export const TXT = Object.freeze({
   CAL_PPM_FMT: ['PPM %+.2f', 'PPM %+.2f', 'PPM %+.2f'],
   CAL_AUTO_ON: ['AUTO', 'AUTO', 'AUTO'],
   CAL_AUTO_OFF: ['RĘCZNIE', 'MANUAL', 'MANUAL'],
-  CAL_FOOT: ['Klik: edytuj | Długi: Menu', 'Click: edit | Hold: Menu', '单击: 编辑 | 长按: 菜单'],
+  CAL_FOOT: ['LOC: przybliżenie, podaj LAT/LON', 'LOC is approx. Enter LAT/LON', 'LOC LAT/LON'],
   CAL_EDIT_HINT: ['Obrót: znak | Klik: dalej | Długi: Anuluj', 'Turn: digit | Click: next | Hold: cancel', '旋转: 更改 | 单击: 确认 | 长按: 取消'],
 });
 

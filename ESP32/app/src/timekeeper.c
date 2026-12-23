@@ -447,17 +447,23 @@ int64_t eczas_tk_window_oldest_posix_us(const eczas_tk_t *tk)
     return us_from_ns(best);
 }
 
-void eczas_tk_shift_local(eczas_tk_t *tk, int64_t delta_us)
+void eczas_tk_shift_local_ns(eczas_tk_t *tk, int64_t delta_ns)
 {
     int i;
-    int64_t delta_ns = ns_from_us(delta_us);
 
+    if (!tk || delta_ns == 0)
+        return;
     for (i = 0; i < tk->n; i++)
         tk->pt[i].local_ns += delta_ns;
     tk->model_ref_local += delta_ns;
     tk->out_ref_local += delta_ns;
     tk->slew_from += delta_ns;
     tk->slew_end += delta_ns;
+}
+
+void eczas_tk_shift_local(eczas_tk_t *tk, int64_t delta_us)
+{
+    eczas_tk_shift_local_ns(tk, ns_from_us(delta_us));
 }
 
 int64_t eczas_tk_model_posix_ns(const eczas_tk_t *tk, int64_t local_ns)
