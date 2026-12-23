@@ -933,8 +933,9 @@ static void handle_patch_cmd(const char *raw_line)
                      slot_len > 0u ? 1 : 0, (unsigned)slot_len, (unsigned long)slot_crc,
                      s_tel.am_patch_active ? 1 : 0);
         } else {
-            snprintf(msg, sizeof(msg), "PATCH status loaded=%d bytes=%u crc=%08lX\n",
-                     slot_len > 0u ? 1 : 0, (unsigned)slot_len, (unsigned long)slot_crc);
+            snprintf(msg, sizeof(msg), "PATCH status loaded=%d bytes=%u crc=%08lX active=%d\n",
+                     slot_len > 0u ? 1 : 0, (unsigned)slot_len, (unsigned long)slot_crc,
+                     s_tel.ssb_active ? 1 : 0);
         }
         (void)eczas_hal_diag_write_line(msg);
         return;

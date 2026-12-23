@@ -1496,6 +1496,11 @@ function handleParsedLine(parsed) {
       applyPatchStatusReply('am', raw, parsed);
     } else if (raw.startsWith('PATCH status ')) {
       applyPatchSlot('ssb', raw.includes('loaded=1'), parsed.crc || null, parsed.bytes);
+      if (parsed.active === true || parsed.active === false) {
+        state.patchView.ssbActive = parsed.active;
+        if (state.ats) state.ats.ssbPatchActive = parsed.active;
+        renderPatchPills([$('ats-patch-pill'), $('flash-patch-pill')].filter(Boolean));
+      }
       applyPatchStatusReply('ssb', raw, parsed);
     }
     return;
@@ -1855,10 +1860,12 @@ function applyPatchSlot(slot, loaded, crc, bytes) {
     state.patchView.ssbLoaded = loaded;
     state.patchView.ssbCrc = loaded ? crc : null;
     state.patchView.ssbBytes = slotBytes;
+    if (!loaded) state.patchView.ssbActive = false;
     if (state.ats) {
       state.ats.patchLoaded = loaded;
       state.ats.patchCrc = loaded ? crc : null;
       state.ats.patchBytes = slotBytes;
+      if (!loaded) state.ats.ssbPatchActive = false;
     }
   }
   updateAtsUi();

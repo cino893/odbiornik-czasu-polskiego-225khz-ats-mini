@@ -313,6 +313,7 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.match(appJs, /ssb_on=1 am_patch=0/);
   assert.match(appJs, /view\.amActive/);
   assert.match(appJs, /view\.ssbActive/);
+  assert.match(appJs, /state\.patchView\.ssbActive = parsed\.active/);
   assert.match(appJs, /lcd\.tel\.am_patch_active/);
   assert.match(appJs, /lcd\.tel\.ssb_active/);
   assert.match(appJs, /ssb_on=1/);
@@ -335,6 +336,10 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.deepEqual([amSavedLen.slot, amSavedLen.bytes, amSavedLen.crc], ['am', 8840, '01020304']);
   const st = parsePatchStatusLine('PATCH status loaded=1 bytes=15832 crc=A1B2C3D4');
   assert.deepEqual([st.loaded, st.bytes, st.crc, st.active], [true, 15832, 'A1B2C3D4', null]);
+  const stOn = parsePatchStatusLine('PATCH status loaded=1 bytes=15832 crc=A1B2C3D4 active=1');
+  assert.equal(stOn.active, true);
+  const stOff = parsePatchStatusLine('PATCH status loaded=1 bytes=15832 crc=A1B2C3D4 active=0');
+  assert.equal(stOff.active, false);
   const amSt = parsePatchStatusLine('PATCH AM status loaded=1 bytes=8840 crc=01020304 active=1');
   assert.deepEqual([amSt.slot, amSt.loaded, amSt.bytes, amSt.crc, amSt.active], ['am', true, 8840, '01020304', true]);
   const amStOff = parsePatchStatusLine('PATCH AM status loaded=1 bytes=8840 crc=01020304 active=0');
