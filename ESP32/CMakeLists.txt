@@ -64,12 +64,16 @@ eczas_demod_test(demod_ramp test_demod_ramp.c)
 eczas_demod_test(demod_snr test_demod_snr.c)
 eczas_demod_test(demod_offsets test_demod_offsets.c)
 eczas_demod_test(demod_real_wav test_demod_real_wav.c)
+eczas_demod_test(demod_mode_ablation test_demod_mode_ablation.c)
 eczas_demod_test(demod_speed test_demod_speed.c)
 eczas_demod_test(si_clock test_si_clock.c)
 target_link_libraries(si_clock PRIVATE eczas_app)
 target_include_directories(si_clock PRIVATE ${CMAKE_SOURCE_DIR}/app/include)
 set_tests_properties(demod_real_wav PROPERTIES SKIP_RETURN_CODE 77)
 target_compile_definitions(demod_real_wav PRIVATE
+    ECZAS_SAMPLES_DIR="${CMAKE_SOURCE_DIR}/.samples")
+set_tests_properties(demod_mode_ablation PROPERTIES SKIP_RETURN_CODE 77)
+target_compile_definitions(demod_mode_ablation PRIVATE
     ECZAS_SAMPLES_DIR="${CMAKE_SOURCE_DIR}/.samples")
 
 # T05 host tool. host/CMakeLists.txt stays the T02 simulator library.
