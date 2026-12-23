@@ -327,6 +327,10 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.match(appJs, /pendingSsbBytes/);
   assert.match(appJs, /pendingAmBytes/);
   assert.match(appJs, /ats_patch_saved_crc_len/);
+  assert.match(appJs, /applyPatchStatusReply/);
+  assert.match(appJs, /confirmSsb/);
+  assert.match(appJs, /ats_patch_clear_mismatch/);
+  assert.match(appJs, /ats_am_patch_clear_mismatch/);
   assert.match(appJs, /applyPatchSlot\('ssb', raw\.includes\('loaded=1'\), parsed\.crc \|\| null, parsed\.bytes\)/);
   assert.match(appJs, /applyPatchSlot\('am', false, null, 0\)/);
   assert.deepEqual([ant.antCap, ant.antCapRead, ant.rssi, ant.snr, ant.vol, ant.usbMode], [0, 2928, 50, 0, 10, 'monitor']);
