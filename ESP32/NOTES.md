@@ -212,8 +212,15 @@ T06:
   every OK* frame used the 19 ms bank pick. The bank stays because
   S10-ramp1 and S10-ramp10 still require 99%. On `224k_2102.wav` the
   fitted edge length moved between 14 ms and 19 ms while the held length
-  stayed 19 ms. `refine_t0` was not disabled, and the second phase pass
-  was not ablated. See `doc/DEMOD_ABLATION.md`. Not a hardware measurement.
+  stayed 19 ms. A scratch disable, not committed, kept every mechanism:
+  without the second phase pass the quick selftest fell to 21/25, including
+  S4 189/200; without `refine_t0` S11-20dB PPS max was 2.12 ms and S12
+  lost the 24 h FIX; with the bank forced to 19 ms, `demod_ramp` failed
+  the 0.2 ms bar on 5, 8 and 10 ms; without chase, `224k_2102.wav` fell
+  from 65 to 64 OK* and the quick selftest fell to 21/25, including S4
+  193/200; without differential slips,
+  S2-diff fell from 59/60 to 58/60 and still passed 95%. See
+  `doc/DEMOD_ABLATION.md`. Not a hardware measurement.
 - A user SI4732 patch is accepted only when the 8-byte rows carry a payload
   length and the file ends with a final LEN=0 header. `PATCH STATUS` and the
   CSV line report the CRC-32 of the loaded slot. Stock SSB mode sets
