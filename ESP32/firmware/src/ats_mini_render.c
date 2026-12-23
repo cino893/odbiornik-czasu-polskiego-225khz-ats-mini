@@ -54,6 +54,7 @@ typedef enum {
     T_WIFI_PAUSES_ADC,
     T_AM_NEEDS_PATCH,
     T_NO_PATCH,
+    T_SSB_IDLE,
     T_FOOT_FIXED_ADC,
     T_FOOT_HOLD_MENU,
     T_FOOT_VOL_BFO_FMT,
@@ -154,6 +155,8 @@ static const char *const TXT[T_COUNT][ATS_LANG_COUNT] = {
                                "AM 模式 — PCSK-225 授时需要 SSB 补丁" },
     [T_NO_PATCH]           = { "Brak patcha SSB — wgraj w Web Monitorze", "No SSB patch — upload it in Web Monitor",
                                "无 SSB 补丁 — 请在 Web Monitor 上传" },
+    [T_SSB_IDLE]           = { "Patch SSB wgrany, ale nieaktywny", "SSB patch loaded, but not active",
+                               "SSB 补丁已加载 — 关" },
     [T_FOOT_FIXED_ADC]     = { "Poziom ADC stały (58) | Głośnik: WYŁ", "Fixed ADC level (58) | Speaker: OFF",
                                "ADC 固定电平 (58) | 扬声器: 关" },
     [T_FOOT_HOLD_MENU]     = { "Długi:Menu", "Hold:Menu", "长按:菜单" },
@@ -648,6 +651,9 @@ static void render_clock_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
             msg_col = COL_AMBER;
         } else if (!tel->patch_loaded) {
             msg = TR(ctx, T_NO_PATCH);
+            msg_col = COL_AMBER;
+        } else if (!tel->ssb_active) {
+            msg = TR(ctx, T_SSB_IDLE);
             msg_col = COL_AMBER;
         }
         draw_text_centered(ctx, ATS_LCD_W / 2, 69, msg, 1, msg_col);

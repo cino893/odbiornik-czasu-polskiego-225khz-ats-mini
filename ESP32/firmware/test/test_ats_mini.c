@@ -920,6 +920,11 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     uint32_t h_clk_nopatch = render_full_frame_checksum(&ui_h4, &tel_h4, false, &non_bg);
     CHECK(non_bg > 3000);
     CHECK(h_clk_am != h_clk_nopatch);
+    tel_h4.patch_loaded = true;
+    tel_h4.ssb_active = false;
+    uint32_t h_clk_ssb_idle = render_full_frame_checksum(&ui_h4, &tel_h4, false, &non_bg);
+    CHECK(h_clk_nopatch != h_clk_ssb_idle);
+    tel_h4.patch_loaded = false;
 
     /* M7: Honest DNR labels clarify USB/PCM scope */
     CHECK(strstr(ats_menu_item_label_pl(ATS_MENU_DNR), "USB") != NULL);

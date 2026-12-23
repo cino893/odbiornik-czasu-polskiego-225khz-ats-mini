@@ -884,6 +884,10 @@ const PL_SCENARIOS = [
     ui: { mode: MODE.ECZAS_SSB },
     tel: { has_time: false, fix_ok: false, frame_sync: false, patch_loaded: false, ssb_active: false, cnr_db: 0, rssi_dbuv: 44 },
   }),
+  sc('clock_ssb_patch_idle', {
+    ui: { mode: MODE.ECZAS_SSB },
+    tel: { has_time: false, fix_ok: false, frame_sync: false, patch_loaded: true, ssb_active: false, cnr_db: 0, rssi_dbuv: 44 },
+  }),
   sc('clock_am_mode_no_time', { tel: { has_time: false, fix_ok: false, frame_sync: false, cnr_db: -0.04 } }),
   sc('clock_eczas_waiting_frame', { ui: { mode: MODE.ECZAS_SSB }, tel: { has_time: false, fix_ok: false, frame_sync: false, cnr_db: 0.25 } }),
   sc('clock_wifi_paused_no_time', {

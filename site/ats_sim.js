@@ -2067,6 +2067,7 @@ export const TXT = Object.freeze({
   WIFI_PAUSES_ADC: ['Wi-Fi WŁ — odbiór ADC2 (IO11) wstrzymany', 'Wi-Fi ON — ADC2 (IO11) reception paused', 'Wi-Fi 开 — ADC2 (IO11) 接收已暂停'],
   AM_NEEDS_PATCH: ['Tryb AM — czas PCSK-225 wymaga patcha SSB', 'AM mode — PCSK-225 time needs the SSB patch', 'AM 模式 — PCSK-225 授时需要 SSB 补丁'],
   NO_PATCH: ['Brak patcha SSB — wgraj w Web Monitorze', 'No SSB patch — upload it in Web Monitor', '无 SSB 补丁 — 请在 Web Monitor 上传'],
+  SSB_IDLE: ['Patch SSB wgrany, ale nieaktywny', 'SSB patch loaded, but not active', 'SSB 补丁已加载 — 关'],
   FOOT_FIXED_ADC: ['Poziom ADC stały (58) | Głośnik: WYŁ', 'Fixed ADC level (58) | Speaker: OFF', 'ADC 固定电平 (58) | 扬声器: 关'],
   FOOT_HOLD_MENU: ['Długi:Menu', 'Hold:Menu', '长按:菜单'],
   FOOT_VOL_BFO_FMT: ['Głośn: %2u | BFO: %+d Hz', 'Vol: %2u | BFO: %+d Hz', '音量: %2u | BFO: %+d Hz'],
@@ -2454,6 +2455,9 @@ function renderClockScreen(ctx, ui, tel) {
       msgCol = COL.AMBER;
     } else if (!tel.patch_loaded) {
       msg = TXT.NO_PATCH[ctx.lang];
+      msgCol = COL.AMBER;
+    } else if (!tel.ssb_active) {
+      msg = TXT.SSB_IDLE[ctx.lang];
       msgCol = COL.AMBER;
     }
     drawTextCentered(ctx, ATS_LCD_W / 2, 69, msg, 1, msgCol);
