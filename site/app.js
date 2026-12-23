@@ -1008,6 +1008,7 @@ const state = {
   lastTzHours: null,
   lastFlags: { tzc: 0, ls: 0, lss: 0 },
   lastFix: false,
+  lastSts: null,
   ledTimers: { frm: null, pps: null },
   ats: null,
   patchView: { ssbLoaded: null, ssbCrc: null, ssbBytes: null, amLoaded: null, amCrc: null, amBytes: null },
@@ -1514,6 +1515,7 @@ function handleParsedLine(parsed) {
   }
 
   if (parsed.type === 'STS') {
+    state.lastSts = parsed;
     state.lastFix = parsed.fix;
     setLed('led-fix', parsed.fix);
     // DCD na 1 Hz statystykach: obecność czystej nośnej w pasmie IF
@@ -2227,6 +2229,7 @@ async function disconnectSerial() {
     state.serialClosing = false;
     state.rxConfig.audioUsb = false;
     state.ats = null;
+    state.lastSts = null;
     state.patchView = { ssbLoaded: null, ssbCrc: null, ssbBytes: null, amLoaded: null, amCrc: null, amBytes: null };
     state.antTuneResult = '';
     setAntTuneBusy(false);
@@ -2505,6 +2508,40 @@ function previewPatchCrc(hex) {
   return typeof hex === 'string' && /^[0-9A-Fa-f]{8}$/.test(hex) ? Number.parseInt(hex, 16) : 0;
 }
 
+function applyLcdPreviewRadio() {
+  const a = state.ats;
+  const sts = state.lastSts;
+  if (!a && !sts) {
+    lcd.ui.mode = lcd.mod.MODE.ECZAS_SSB;
+    lcd.ui.bfo_hz = -11;
+    lcd.tel.cnr_db = Math.fround(24.6);
+    lcd.tel.f_if_hz = Math.fround(988.7);
+    lcd.tel.rssi_dbuv = 44;
+    lcd.tel.snr_db = 21;
+    lcd.tel.adc_rms_pct = 34;
+    lcd.tel.vbat_mv = 4080;
+    lcd.tel.ssb_active = true;
+    lcd.tel.wifi_paused_adc = false;
+    return;
+  }
+  if (a) {
+    if (a.mode === 'am') lcd.ui.mode = lcd.mod.MODE.JEDYNKA_AM;
+    else if (a.mode === 'lw') lcd.ui.mode = lcd.mod.MODE.LW_TUNE;
+    else lcd.ui.mode = lcd.mod.MODE.ECZAS_SSB;
+    if (Number.isFinite(a.bfoHz)) lcd.ui.bfo_hz = a.bfoHz;
+    if (Number.isFinite(a.rssi)) lcd.tel.rssi_dbuv = a.rssi;
+    if (Number.isFinite(a.snr)) lcd.tel.snr_db = a.snr;
+    if (Number.isFinite(a.adcRmsPct)) lcd.tel.adc_rms_pct = a.adcRmsPct;
+    if (Number.isFinite(a.vbatMv)) lcd.tel.vbat_mv = a.vbatMv;
+    lcd.tel.ssb_active = a.mode === 'eczas';
+    lcd.tel.wifi_paused_adc = a.wifiPaused === true;
+  }
+  if (sts) {
+    if (Number.isFinite(sts.cnrDb)) lcd.tel.cnr_db = Math.fround(sts.cnrDb);
+    if (Number.isFinite(sts.fIfHz)) lcd.tel.f_if_hz = Math.fround(sts.fIfHz);
+  }
+}
+
 function applyLcdPreviewPatch() {
   const view = state.patchView;
   if (view.ssbLoaded === null && view.amLoaded === null) {
@@ -2533,6 +2570,7 @@ function drawLcdPreview(force = false) {
   const m = lcd.mod;
   const tm = m.polishLocalTime(Date.now() / 1000);
   Object.assign(lcd.tel, tm);
+  applyLcdPreviewRadio();
   applyLcdPreviewPatch();
   lcd.ui.lang = LCD_LANG[state.lang] ?? 0;
   m.renderFrameRgb565(lcd.ui, lcd.tel, lcd.frame);
