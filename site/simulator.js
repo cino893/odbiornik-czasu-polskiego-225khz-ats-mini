@@ -120,7 +120,7 @@ enc.half_step = ui.enc_half_step;
 
 const params = {
   cnr: 14, adc: 55, rssi: 48, snr: 22, bat: 76,
-  patch: true, live: true, noise: true, usb: false, click: true, si: true,
+  patch: true, amPatch: false, live: true, noise: true, usb: false, click: true, si: true,
 };
 
 const sim = {
@@ -234,6 +234,9 @@ function refreshDerivedRadio() {
   tel.patch_loaded = params.patch;
   tel.patch_crc = params.patch ? 0xA1B2C3D4 : 0;
   tel.patch_bytes = params.patch ? 15832 : 0;
+  tel.am_patch_loaded = params.amPatch === true;
+  tel.am_patch_crc = params.amPatch ? 0x01020304 : 0;
+  tel.am_patch_bytes = params.amPatch ? 8840 : 0;
   tel.ssb_active = params.patch && tel.si4732_ok && ui.mode === MODE.ECZAS_SSB;
 }
 
@@ -638,6 +641,7 @@ function updateInspector() {
     row(L('Głośnik AMP_EN', 'Speaker AMP_EN', '扬声器 AMP_EN'), `${onOff(ui.speaker_on)} (IO10 = ${ui.speaker_on ? 1 : 0})`, ui.speaker_on ? 'ok' : ''),
     row('RSQ', `RSSI ${tel.rssi_dbuv} dBµV • SNR ${tel.snr_db} dB`, tel.rssi_dbuv >= 35 ? 'ok' : tel.rssi_dbuv >= 20 ? 'warn' : 'bad'),
     row(L('Patch SSB', 'SSB patch', 'SSB 补丁'), tel.patch_loaded ? `${L('WGRANY (NVS)', 'LOADED (NVS)', '已加载（NVS）')} ${tel.patch_crc.toString(16).toUpperCase().padStart(8, '0')} ${tel.patch_bytes} B` : L('BRAK → fallback 225 kHz AM', 'NONE → 225 kHz AM fallback', '无 → 回退到 225 kHz AM'), tel.patch_loaded ? 'ok' : 'warn'),
+    row(L('Patch AM', 'AM patch', 'AM 补丁'), tel.am_patch_loaded ? `${L('WGRANY (NVS)', 'LOADED (NVS)', '已加载（NVS）')} ${tel.am_patch_crc.toString(16).toUpperCase().padStart(8, '0')} ${tel.am_patch_bytes} B` : L('BRAK', 'NONE', '无'), tel.am_patch_loaded ? 'ok' : ''),
     row('SI4732', tel.si4732_ok ? 'OK' : L('BŁĄD', 'ERROR', '故障'), tel.si4732_ok ? 'ok' : 'bad'),
   ].join(''));
 
@@ -784,6 +788,7 @@ function applyPreset(key) {
   ui.prev_view = ui.view;
   Object.assign(params, p.params);
   if (p.params.si === undefined) params.si = true;
+  if (p.params.amPatch === undefined) params.amPatch = false;
   sim.acq = p.acq;
   sim.timeSet = p.timeSet;
   sim.clockOffsetS = 0;
@@ -816,7 +821,7 @@ const SLIDERS = [
   ['bat', 'sl-bat', 'out-bat', (v) => `${v}% (${(batteryPctToMv(v) / 1000).toFixed(2)} V)`],
 ];
 const TOGGLES = [
-  ['patch', 'tg-patch'], ['live', 'tg-live'], ['noise', 'tg-noise'], ['usb', 'tg-usb'], ['si', 'tg-si'], ['click', 'tg-click'],
+  ['patch', 'tg-patch'], ['amPatch', 'tg-am-patch'], ['live', 'tg-live'], ['noise', 'tg-noise'], ['usb', 'tg-usb'], ['si', 'tg-si'], ['click', 'tg-click'],
 ];
 
 function syncControls() {
@@ -846,6 +851,11 @@ function bindControls() {
           : L('Patch SSB usunięty z NVS → PCSK-225 działa jako 225 kHz AM (fallback)', 'SSB patch removed from NVS → PCSK-225 runs as 225 kHz AM (fallback)', 'SSB 补丁已从 NVS 删除 → PCSK-225 以 225 kHz AM 运行（回退）'));
         ui.pending_actions |= ACT.RADIO_APPLY;
         processActions();
+      } else if (k === 'amPatch') {
+        refreshDerivedRadio();
+        log('hw', params.amPatch
+          ? L('Patch AM zapisany w NVS (slot AM, 8840 B). Zegar PCSK-225 nadal używa patcha SSB.', 'AM patch saved to NVS (AM slot, 8840 B). The PCSK-225 clock still uses the SSB patch.', 'AM 补丁已保存到 NVS（AM 槽，8840 B）。PCSK-225 时钟仍使用 SSB 补丁。')
+          : L('Patch AM usunięty z NVS. Zegar PCSK-225 nadal używa patcha SSB.', 'AM patch removed from NVS. The PCSK-225 clock still uses the SSB patch.', 'AM 补丁已从 NVS 删除。PCSK-225 时钟仍使用 SSB 补丁。'));
       } else if (k === 'click' && params.click) {
         ensureAudio();
       } else if (k === 'si') {
