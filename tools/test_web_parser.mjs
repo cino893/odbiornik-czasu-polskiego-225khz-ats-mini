@@ -626,6 +626,9 @@ test('simulator.html i18n keys exist in PL, EN and ZH and both pages carry the P
   const simHtml = fs.readFileSync(new URL('../site/simulator.html', import.meta.url), 'utf8');
   assert.ok(simHtml.includes('id="tg-si"'), 'simulator exposes the SI4732 response toggle');
   assert.ok(simHtml.includes('id="tg-am-patch"'), 'simulator exposes the AM patch slot toggle');
+  const simJs = fs.readFileSync(new URL('../site/simulator.js', import.meta.url), 'utf8');
+  assert.ok(simJs.includes('tel.am_patch_active'), 'simulator marks the AM patch active only outside PCSK-225');
+  assert.ok(simJs.includes('ui.mode !== MODE.ECZAS_SSB'), 'PCSK-225 mode does not activate the AM patch');
   const html = fs.readFileSync(new URL('../site/simulator.html', import.meta.url), 'utf8');
   const { SIM_I18N } = await import('../site/simulator_i18n.js');
   const keys = [
