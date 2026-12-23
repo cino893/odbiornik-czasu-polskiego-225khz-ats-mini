@@ -841,6 +841,20 @@ function parseEspLog(line) {
 /**
  * Parsuje pojedynczą linię z portu USB-Serial/JTAG lub NMEA UART.
  */
+export function parsePatchStatusLine(line) {
+  const m = /^(PATCH(?: AM)?) (ok saved_and_active|ok saved|status)(?: loaded=([01]))?(?: bytes=(\d+))?(?: crc=([0-9A-Fa-f]{8}))?$/.exec(line);
+  if (!m) return null;
+  return {
+    type: 'PATCH',
+    slot: m[1] === 'PATCH AM' ? 'am' : 'ssb',
+    event: m[2],
+    loaded: m[3] === undefined ? null : m[3] === '1',
+    bytes: m[4] === undefined ? null : Number.parseInt(m[4], 10),
+    crc: m[5] ? m[5].toUpperCase() : null,
+    raw: line,
+  };
+}
+
 export function parseSerialLine(rawLine) {
   if (typeof rawLine !== 'string') return null;
   const line = rawLine.replace(/\r/g, '').trim();
@@ -851,6 +865,9 @@ export function parseSerialLine(rawLine) {
   }
   if (line.startsWith('ATS ')) {
     return parseAtsLine(line) || { type: 'RAW', raw: line };
+  }
+  if (line.startsWith('PATCH ')) {
+    return parsePatchStatusLine(line) || { type: 'RAW', raw: line };
   }
   if (line.startsWith('CFG ')) {
     return parseCfgLine(line) || { type: 'RAW', raw: line };

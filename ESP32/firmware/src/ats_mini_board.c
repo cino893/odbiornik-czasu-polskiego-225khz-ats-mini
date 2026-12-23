@@ -1920,7 +1920,12 @@ static void ats_ui_task(void *arg)
                                                       SI4732_PATCH_SLOT_AM);
                         do_radio = false;
                     }
-                    (void)eczas_hal_diag_write_line("PATCH AM ok saved\n");
+                    {
+                        char saved[48];
+                        snprintf(saved, sizeof saved, "PATCH AM ok saved crc=%08lX\n",
+                                 (unsigned long)commit_crc);
+                        (void)eczas_hal_diag_write_line(saved);
+                    }
                 } else {
                     s_patch_len = commit_len;
                     s_patch_crc = commit_crc;
@@ -1938,7 +1943,12 @@ static void ats_ui_task(void *arg)
                     (void)apply_si4732_with_patch(&ui_snap, commit_buf, commit_len,
                                                   SI4732_PATCH_SLOT_SSB);
                     do_radio = false;
-                    (void)eczas_hal_diag_write_line("PATCH ok saved_and_active\n");
+                    {
+                        char saved[56];
+                        snprintf(saved, sizeof saved, "PATCH ok saved_and_active crc=%08lX\n",
+                                 (unsigned long)commit_crc);
+                        (void)eczas_hal_diag_write_line(saved);
+                    }
                     /* Web Serial is no longer needed after a verified patch: Monitor
                      * switches itself to Plug & Play Zegar NTP (USB-NCM 192.168.7.1);
                      * Zegar NTP stays. Prefs (PCSK-225) are saved before reboot. */

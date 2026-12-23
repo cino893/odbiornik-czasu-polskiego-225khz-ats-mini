@@ -11,6 +11,7 @@ import {
   decodeBase64Bytes,
   decodeUlawBase64ToFloat32,
   parseAtsLine,
+  parsePatchStatusLine,
   crc32Bytes,
   parseSsbPatchFile,
   buildSsbPatchCommands,
@@ -290,6 +291,14 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.match(appJs, /patch_crc=A1B2C3D4 am_patch_crc=00000000/);
   assert.match(appJs, /a\.patchCrc/);
   assert.match(appJs, /a\.amPatchCrc/);
+  const saved = parsePatchStatusLine('PATCH ok saved_and_active crc=a1b2c3d4');
+  assert.deepEqual([saved.slot, saved.event, saved.crc], ['ssb', 'ok saved_and_active', 'A1B2C3D4']);
+  assert.equal(parseSerialLine('PATCH ok saved_and_active').crc, null);
+  const amSaved = parsePatchStatusLine('PATCH AM ok saved crc=01020304');
+  assert.deepEqual([amSaved.slot, amSaved.crc], ['am', '01020304']);
+  const st = parsePatchStatusLine('PATCH status loaded=1 bytes=15832 crc=A1B2C3D4');
+  assert.deepEqual([st.loaded, st.bytes, st.crc], [true, 15832, 'A1B2C3D4']);
+  assert.equal(parsePatchStatusLine('PATCH err crc'), null);
   assert.deepEqual([ant.antCap, ant.antCapRead, ant.rssi, ant.snr, ant.vol, ant.usbMode], [0, 2928, 50, 0, 10, 'monitor']);
   assert.equal(parseAtsLine(ant.raw.replace('antcap=0', 'antcap=2881')).antCap, 2881);
 
