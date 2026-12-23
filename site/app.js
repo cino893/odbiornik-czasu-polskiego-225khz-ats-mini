@@ -2532,6 +2532,9 @@ function syncLcdPreview() {
         lcd.image = lcd.ctx.createImageData(m.ATS_LCD_W, m.ATS_LCD_H);
         lcd.frame = new Uint16Array(m.ATS_LCD_W * m.ATS_LCD_H);
         lcd.ui = m.createSimState();
+        lcd.ui.view = m.VIEW.ANTENNA;
+        lcd.ui.mode = m.MODE.ECZAS_SSB;
+        lcd.ui.bfo_hz = -11;
         lcd.tel = Object.assign(m.createDefaultTelemetry(), {
           has_time: true,
           fix_ok: true,
@@ -2542,9 +2545,12 @@ function syncLcdPreview() {
           snr_db: 21,
           adc_rms_pct: 34,
           vbat_mv: 4080,
+          ssb_active: true,
           patch_loaded: true,
           patch_crc: 0xA1B2C3D4,
           patch_bytes: 15832,
+          am_patch_loaded: false,
+          am_patch_bytes: 0,
         });
         lcd.mod = m;
         lcd.loading = false;
