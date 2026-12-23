@@ -363,7 +363,7 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         "\"hostname\":\"%s\",\"auto_sync\":%s,"
         "\"sync_window_min\":%s,\"sync_window_dur_s\":%d,"
         "\"patch\":%s,\"am_patch\":%s,\"patch_crc\":\"%08lX\",\"am_patch_crc\":\"%08lX\","
-        "\"patch_bytes\":%lu,\"am_patch_bytes\":%lu,"
+        "\"patch_bytes\":%lu,\"am_patch_bytes\":%lu,\"am_on\":%s,"
         "\"usb_power\":%s,\"si4732_ok\":%s,\"vbat_mv\":%d}",
         esc_time,
         st->fix ? "true" : "false",
@@ -408,6 +408,7 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         (unsigned long)st->am_patch_crc,
         (unsigned long)st->patch_bytes,
         (unsigned long)st->am_patch_bytes,
+        st->am_patch_active ? "true" : "false",
         st->usb_power ? "true" : "false",
         st->si4732_ok ? "true" : "false",
         st->vbat_mv);

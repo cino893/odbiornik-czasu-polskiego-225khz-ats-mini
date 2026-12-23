@@ -98,6 +98,7 @@ typedef struct net_status_snapshot {
     uint32_t am_patch_crc;/* CRC-32 of the AM slot, 0 if empty */
     uint32_t patch_bytes; /* byte length of the SSB slot, 0 if empty */
     uint32_t am_patch_bytes; /* byte length of the AM slot, 0 if empty */
+    int am_patch_active;  /* 1 = SI4732 is running the user AM patch */
     int usb_power;        /* 1 = USB power reported by the ATS-Mini V4 */
     int si4732_ok;        /* 1 = SI4732 responded (ATS-Mini V4) */
     int vbat_mv;          /* battery or USB rail, millivolts (ATS-Mini V4) */
