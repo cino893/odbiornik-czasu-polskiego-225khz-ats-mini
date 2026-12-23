@@ -378,6 +378,14 @@ void wifi_server_get_status_snapshot(net_status_snapshot_t *snap)
     snap->auto_sync = 1;
     snap->sync_window_min = (int)ATS_SYNC_WIN_START_MIN;
     snap->sync_window_dur_s = (int)ATS_SYNC_WIN_DUR_S;
+    {
+        bool ssb = false;
+        bool am = false;
+
+        ats_mini_get_patch_loaded(&ssb, &am);
+        snap->patch_loaded = ssb ? 1 : 0;
+        snap->am_patch_loaded = am ? 1 : 0;
+    }
 #endif
 }
 

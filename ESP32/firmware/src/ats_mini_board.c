@@ -776,6 +776,20 @@ void ats_mini_get_signal(uint8_t *rssi_dbuv, uint8_t *snr_db)
     if (snr_db) *snr_db = s;
 }
 
+void ats_mini_get_patch_loaded(bool *ssb_loaded, bool *am_loaded)
+{
+    bool ssb = false;
+    bool am = false;
+
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        ssb = s_tel.patch_loaded;
+        am = s_tel.am_patch_loaded;
+        xSemaphoreGive(s_lock);
+    }
+    if (ssb_loaded) *ssb_loaded = ssb;
+    if (am_loaded) *am_loaded = am;
+}
+
 void ats_mini_emit_telemetry(void)
 {
     ats_ui_state_t ui;

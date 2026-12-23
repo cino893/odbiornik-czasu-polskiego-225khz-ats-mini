@@ -62,6 +62,7 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "<div class=\"tile\"><span class=\"lbl\">Wi-Fi (11 dBm)</span><strong id=\"m-wifi\">--</strong></div>"
 #ifdef BOARD_ATS_MINI_V4
     "<div class=\"tile\"><span class=\"lbl\">RSSI / SNR (SI4732)</span><strong id=\"m-rssi\">--</strong></div>"
+    "<div class=\"tile\"><span class=\"lbl\" data-t=\"pch\">Patch SSB / AM</span><strong id=\"m-patch\">--</strong></div>"
 #endif
     "<div class=\"tile\"><span class=\"lbl\">USB</span><strong id=\"m-usb\">--</strong></div>"
     "<div class=\"tile\"><span class=\"lbl\">ADC ovf / miss</span><strong id=\"m-adc\">--</strong></div>"
@@ -140,7 +141,7 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "au_h:'Polish Radio Jedynka AM (225 kHz) — live stream',"
     "au_p:'PCM stream 8 kHz 16-bit mono (<code>/radio.wav</code>). Switch the receiver to <code>MODE RADIO</code> to listen on your phone or computer.',"
 #endif
-    "utc:'UTC time',pif:'Phase noise / IF',heap:'Heap (min)',ntp_h:'NTP Stratum 1 time server (UDP:123)',"
+    "utc:'UTC time',pif:'Phase noise / IF',heap:'Heap (min)',pch:'SSB / AM patch',ntp_h:'NTP Stratum 1 time server (UDP:123)',"
     "ntp_p:'Synchronize computers directly from 225 kHz — over the USB cable (<b>NTP Clock</b> mode, <code>192.168.7.1</code>) or via Wi-Fi:',"
     "win:'Windows (built-in w32time, CMD as administrator):',tst:'test:',"
     "nocmd:'Without commands: Control Panel → Date and Time (<code>timedate.cpl</code>) → Internet Time → Change settings → "
@@ -173,7 +174,7 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "au_h:'波兰广播一台 AM（225 kHz）— 实时音频流',"
     "au_p:'8 kHz 16 位单声道 PCM 音频流（<code>/radio.wav</code>）。将接收机切换到 <code>MODE RADIO</code> 即可在手机或电脑上收听。',"
 #endif
-    "utc:'UTC 时间',pif:'相位噪声 / 中频',heap:'堆内存（最小）',ntp_h:'NTP Stratum 1 时间服务器（UDP:123）',"
+    "utc:'UTC 时间',pif:'相位噪声 / 中频',heap:'堆内存（最小）',pch:'SSB / AM 补丁',ntp_h:'NTP Stratum 1 时间服务器（UDP:123）',"
     "ntp_p:'让电脑直接与 225 kHz 同步——通过 USB 线（<b>NTP 时钟</b>模式，<code>192.168.7.1</code>）或通过 Wi-Fi：',"
     "win:'Windows（内置 w32time，以管理员身份运行 CMD）：',tst:'测试：',"
     "nocmd:'无需命令：控制面板 → 日期和时间（<code>timedate.cpl</code>）→ Internet 时间 → 更改设置 → "
@@ -211,6 +212,7 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "$('m-if').textContent=d.phase_rms_deg.toFixed(1)+'° / '+d.f_if_hz.toFixed(1)+' Hz';"
     "$('m-wifi').textContent=d.wifi_state==='off'?T('off'):(d.ip||'-')+' ('+d.wifi_rssi+' dBm)';"
     "if($('m-rssi'))$('m-rssi').textContent=d.rssi_dbuv+' dBµV / '+d.snr_db+' dB';"
+    "if($('m-patch'))$('m-patch').textContent=T(d.patch?'yes':'no')+' / '+T(d.am_patch?'yes':'no');"
     "const um=d.usb_mode==='ntp'?T('un')+(d.usb_ip||'-'):d.usb_mode==='custom'?T('uc')+(d.usb_funcs||'-'):T('um');"
     "$('m-usb').textContent=um;"
     "$('m-adc').textContent=d.adc_ovf+' / '+d.adc_miss;"

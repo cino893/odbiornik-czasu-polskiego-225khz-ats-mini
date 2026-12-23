@@ -92,6 +92,8 @@ typedef struct net_status_snapshot {
     int auto_sync;        /* 1 = hourly xx:57 time-listen window (ATS-Mini V4) */
     int sync_window_min;  /* minute the listen window opens (57) */
     int sync_window_dur_s;/* max listen window length in seconds (180) */
+    int patch_loaded;     /* 1 = user SSB patch in NVS (ATS-Mini V4) */
+    int am_patch_loaded;  /* 1 = user AM patch in NVS (ATS-Mini V4) */
 } net_status_snapshot_t;
 
 typedef enum net_wifi_cmd_kind {

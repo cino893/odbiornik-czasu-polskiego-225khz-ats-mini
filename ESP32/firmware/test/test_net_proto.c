@@ -395,7 +395,8 @@ static int test_status_json_and_wifi_cli(void)
         !strstr(json, "\"ip\":\"192.168.1.42\"") ||
         !strstr(json, "\"ssid\":\"Dom\\\"WiFi\\\\1\"") ||
         !strstr(json, "\"hostname\":\"\"") ||
-        !strstr(json, "\"auto_sync\":false,\"sync_window_min\":null,\"sync_window_dur_s\":0}")) {
+        !strstr(json, "\"auto_sync\":false,\"sync_window_min\":null,\"sync_window_dur_s\":0,") ||
+        !strstr(json, "\"patch\":false,\"am_patch\":false}")) {
         fprintf(stderr, "JSON was: %s\n", json);
         return fail("JSON output missing expected fields or escaping");
     }
@@ -422,6 +423,8 @@ static int test_status_json_and_wifi_cli(void)
     st.heap_free = 4294967295u;
     st.heap_min = 4294967295u;
     st.uptime_s = 4294967295u;
+    st.patch_loaded = 1;
+    st.am_patch_loaded = 0;
     snprintf(st.ip, sizeof st.ip, "%s", "192.168.100.200");
     snprintf(st.time_utc, sizeof st.time_utc, "%s", "2026-12-31T23:59:60Z");
     n = net_proto_format_status_json(&st, json, sizeof json);
@@ -433,7 +436,8 @@ static int test_status_json_and_wifi_cli(void)
         !strstr(json, "\"rssi_dbuv\":38,\"snr_db\":21,") ||
         !strstr(json, "\"adc_ovf\":0,\"adc_miss\":0,\"heap_free\":4294967295,") ||
         !strstr(json, "\"hostname\":\"eczas-ats-mini-serwer\"") ||
-        !strstr(json, "\"auto_sync\":true,\"sync_window_min\":57,\"sync_window_dur_s\":180}")) {
+        !strstr(json, "\"auto_sync\":true,\"sync_window_min\":57,\"sync_window_dur_s\":180,") ||
+        !strstr(json, "\"patch\":true,\"am_patch\":false}")) {
         fprintf(stderr, "JSON was: %s\n", json);
         return fail("JSON must expose hostname and sync window");
     }
