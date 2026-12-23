@@ -2125,14 +2125,16 @@ async function connectSerial() {
 
     state.usbRebootExpected = false;
     updateConnectionUi();
-    await sendSerialCommand('STATUS');
-    await sendSerialCommand('USB STATUS');
-    await sendSerialCommand('ATS');
 
     const decoder = new TextDecoderStream();
     const pipeDone = port.readable.pipeTo(decoder.writable).catch(() => {});
     const reader = decoder.readable.getReader();
     state.serialReader = reader;
+    await sendSerialCommand('STATUS');
+    await sendSerialCommand('USB STATUS');
+    await sendSerialCommand('ATS');
+    await sendSerialCommand('PATCH STATUS');
+    await sendSerialCommand('PATCH AM STATUS');
 
     let buffer = '';
     while (true) {

@@ -299,6 +299,8 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   const st = parsePatchStatusLine('PATCH status loaded=1 bytes=15832 crc=A1B2C3D4');
   assert.deepEqual([st.loaded, st.bytes, st.crc], [true, 15832, 'A1B2C3D4']);
   assert.equal(parsePatchStatusLine('PATCH err crc'), null);
+  assert.match(appJs, /sendSerialCommand\('PATCH STATUS'\)/);
+  assert.match(appJs, /sendSerialCommand\('PATCH AM STATUS'\)/);
   assert.deepEqual([ant.antCap, ant.antCapRead, ant.rssi, ant.snr, ant.vol, ant.usbMode], [0, 2928, 50, 0, 10, 'monitor']);
   assert.equal(parseAtsLine(ant.raw.replace('antcap=0', 'antcap=2881')).antCap, 2881);
 
