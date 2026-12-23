@@ -208,11 +208,12 @@ T06:
   3. Combined mode used chase on 2 frames of `224k_2102.wav` and on none
   of `224k_1836.wav`. The differential fallback and chase stay, because
   `S2-diff` still requires 95%, chase repaired frames on the public WAV,
-  and the IO11 day and night recordings are not available. Ramp bank,
-  On those files every OK* frame used the 19 ms bank pick. The bank stays
-  because S10-ramp1 and S10-ramp10 still require 99%.
-  `refine_t0` and the second phase pass were not ablated. See
-  `doc/DEMOD_ABLATION.md`. Not a hardware measurement.
+  and the IO11 day and night recordings are not available. On those files
+  every OK* frame used the 19 ms bank pick. The bank stays because
+  S10-ramp1 and S10-ramp10 still require 99%. On `224k_2102.wav` the
+  fitted edge length moved between 14 ms and 19 ms while the held length
+  stayed 19 ms. `refine_t0` was not disabled, and the second phase pass
+  was not ablated. See `doc/DEMOD_ABLATION.md`. Not a hardware measurement.
 - A user SI4732 patch is accepted only when the 8-byte rows carry a payload
   length and the file ends with a final LEN=0 header. `PATCH STATUS` and the
   CSV line report the CRC-32 of the loaded slot. Stock SSB mode sets
