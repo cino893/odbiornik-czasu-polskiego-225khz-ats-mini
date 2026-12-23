@@ -17,7 +17,7 @@ W trybie łączonym na `224k_2102.wav` 2 ramki OK* miały poprawkę chase, a ża
 
 Na tych dwóch plikach tryb koherentny daje tyle samo ramek OK* co tryb łączony. Tryb różnicowy traci jedną ramkę na `224k_2102.wav`. To nie wystarcza, żeby usunąć zapasowy detektor różnicowy: scenariusz `S2-diff` nadal wymaga 95%, a nagrań IO11 z dnia i z nocy nie ma. Chase też zostaje, bo na `224k_2102.wav` uratował 2 ramki.
 
-Nie zmierzono osobno: bank ramp 1/10/19 ms, `refine_t0` i drugi przebieg fazy. Żaden z tych mechanizmów nie został usunięty. Test `demod_mode_ablation` powtarza te liczby, gdy publiczne WAV są w `ESP32/.samples`.
+Bank ramp odczytany przy każdej ramce OK* na tych plikach: `224k_2102.wav` 65 razy 19 ms, `224k_1836.wav` 3 razy 19 ms. Ani razu nie wybrano 1 ms ani 10 ms. Bank zostaje, bo scenariusze `S10-ramp1` i `S10-ramp10` nadal wymagają 99% na syntetycznych rampach 1 ms i 10 ms. Nie zmierzono osobno `refine_t0` i drugiego przebiegu fazy. Żaden z tych mechanizmów nie został usunięty. Test `demod_mode_ablation` powtarza liczby trybów, gdy publiczne WAV są w `ESP32/.samples`.
 
 Ponowny przegląd LPF na tych samych plikach, tryb łączony, IF 1000 Hz, bez zmiany kodu: 40 Hz daje 65 i 3 ramki OK*. 30 Hz daje 66 i 2, więc spada poniżej progu 3 na `224k_1836.wav`. 50, 60 i 80 Hz zostają na 65 albo 66 oraz 3. Domyślne 40 Hz zostaje, bo wcześniejszy test syntetyczny CNR 15 dB przy 50 Hz schodził z 60/60 do 59/60. To nie jest pomiar na radiu.
 

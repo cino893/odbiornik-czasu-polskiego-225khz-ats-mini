@@ -209,6 +209,8 @@ T06:
   of `224k_1836.wav`. The differential fallback and chase stay, because
   `S2-diff` still requires 95%, chase repaired frames on the public WAV,
   and the IO11 day and night recordings are not available. Ramp bank,
+  On those files every OK* frame used the 19 ms bank pick. The bank stays
+  because S10-ramp1 and S10-ramp10 still require 99%.
   `refine_t0` and the second phase pass were not ablated. See
   `doc/DEMOD_ABLATION.md`. Not a hardware measurement.
 - A user SI4732 patch is accepted only when the 8-byte rows carry a payload
