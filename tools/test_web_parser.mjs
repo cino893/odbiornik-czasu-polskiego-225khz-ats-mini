@@ -563,6 +563,7 @@ test('Web Flasher & Monitor expose the USB mode selector, BOOT button and simpli
   assert.ok(app.includes('applyLcdPreviewPatch'), 'flash LCD preview follows the live patch slot');
   assert.ok(app.includes('applyLcdPreviewRadio'), 'flash LCD preview follows live ATS and STS readings');
   assert.ok(app.includes('lcd.tel.panel_name'), 'flash LCD preview follows the live panel name');
+  assert.ok(app.includes('lcd.tel.fix_ok'), 'flash LCD preview follows the live STS lock state');
   const flashIdx = html.indexOf('id="view-flash"');
   const patchIdx = html.indexOf('id="ats-patch-flow"');
   const monitorIdx = html.indexOf('id="view-monitor"');

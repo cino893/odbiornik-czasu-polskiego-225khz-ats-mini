@@ -2529,6 +2529,9 @@ function applyLcdPreviewRadio() {
     lcd.tel.si4732_ok = true;
     lcd.ui.rotate_180 = false;
     lcd.ui.backlight_pct = 100; // sample preview stays full brightness
+    lcd.ui.wifi_on = false;
+    lcd.tel.fix_ok = true;
+    lcd.tel.frame_sync = true;
     return;
   }
   if (a) {
@@ -2551,10 +2554,13 @@ function applyLcdPreviewRadio() {
     if (a.rotDeg === 180 || a.rotDeg === 0) lcd.ui.rotate_180 = a.rotDeg === 180;
     if (Number.isFinite(a.backlightPct)) lcd.ui.backlight_pct = a.backlightPct;
     if (a.lcdLang && LCD_LANG[a.lcdLang] !== undefined) lcd.ui.lang = LCD_LANG[a.lcdLang];
+    lcd.ui.wifi_on = a.wifiOn === true;
   }
   if (sts) {
     if (Number.isFinite(sts.cnrDb)) lcd.tel.cnr_db = Math.fround(sts.cnrDb);
     if (Number.isFinite(sts.fIfHz)) lcd.tel.f_if_hz = Math.fround(sts.fIfHz);
+    lcd.tel.fix_ok = sts.fix === true;
+    lcd.tel.frame_sync = sts.fix === true;
   }
 }
 
@@ -3004,3 +3010,4 @@ if (!('serial' in navigator)) {
 applyTranslations();
 renderFrameCounters();
 loadManifestVersion();
+
