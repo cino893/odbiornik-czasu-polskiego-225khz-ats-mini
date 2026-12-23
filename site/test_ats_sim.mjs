@@ -938,6 +938,7 @@ const PL_SCENARIOS = [
   sc('menu_from_clock', { ops: [LONG] }),
   sc('menu_mode_no_patch', { ui: { mode: MODE.ECZAS_SSB }, tel: { patch_loaded: false, ssb_active: false }, ops: [LONG, rot(1)] }),
   sc('menu_mode_eczas_patch', { ui: { mode: MODE.ECZAS_SSB }, ops: [LONG, rot(1)] }),
+  sc('menu_mode_eczas_patch_idle', { ui: { mode: MODE.ECZAS_SSB }, tel: { patch_loaded: true, ssb_active: false }, ops: [LONG, rot(1)] }),
   sc('menu_checkbox_toggles', { ops: [LONG, rot(1), rot(1), SHORT, rot(1), SHORT, rot(1), SHORT, rot(1), SHORT] }),
   sc('menu_editing_volume_max', { ops: [LONG, ...rots(6), SHORT, ...rots(40)] }),
   sc('menu_editing_bfo_negative', { ops: [LONG, ...rots(7), SHORT, ...rots(30, -1)] }),

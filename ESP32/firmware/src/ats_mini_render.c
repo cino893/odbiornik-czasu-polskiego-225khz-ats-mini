@@ -1085,7 +1085,7 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
                 const char *mlbl = (m == ATS_MODE_ECZAS_SSB && !tel->patch_loaded)
                                        ? TR(ctx, T_NO_PATCH_MODE)
                                        : ats_mode_label(m, ctx->lang);
-                uint16_t mcol = (m == ATS_MODE_ECZAS_SSB && tel->patch_loaded)
+                uint16_t mcol = (m == ATS_MODE_ECZAS_SSB && tel->patch_loaded && tel->ssb_active)
                                     ? COL_CYAN : COL_AMBER;
                 draw_menu_value(ctx, ry, mlbl, editing, mcol);
             } else if (item == ATS_MENU_ROTATION) {
