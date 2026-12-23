@@ -241,9 +241,7 @@ Usunięcie patcha: przycisk **„Usuń patch z NVS”** lub komenda `PATCH CLEAR
 
 Opcjonalny patch AM (tylko plik użytkownika, CLI `PATCH AM BEGIN/DATA/END/CLEAR/STATUS`, NVS `am_patch`) może być pobrany przy starcie AM/LW. Bez niego radio zostaje przy stock `POWER_UP 0x11`. PCSK-225 nadal wymaga patcha SSB; sloty się nie mieszają. Zakładka **Wgrywanie** i skrót w monitorze przyjmują ten sam plik użytkownika i wysyłają `PATCH AM BEGIN/DATA/END`. Repozytorium nie zawiera patcha AM.
 
-Stock `AUDIOBW=4` to filtr pasmowy 250–750 Hz i nie przepuściłby tonu około 989 Hz. Firmware zostawia `AUDIOBW=1` (2,2 kHz). `AUDIOBW=0` (1,2 kHz) i `AUDIOBW=5` (500–1500 Hz) też obejmują 989 Hz według tabeli AN332; na radiu tego nie sprawdzono.
-
-Stock tor SSB ustawia `AUDIOBW=1` (2,2 kHz). Ton pośredni zegara jest około 989 Hz, więc mieści się w tym ustawieniu stock. Patch V2 ma własny demodulator i własne filtry; tych filtrów nie ma w repozytorium i nie sprawdzono na radiu, czy V2 przepuszcza 989 Hz. Zalecenie domyślnego patcha zostaje bez zmian. Porównanie stock / V1 / V2 opisuje [`doc/SI4732_PATCH_COMPARE.md`](SI4732_PATCH_COMPARE.md).
+Stock tor SSB ustawia `AUDIOBW=1` (2,2 kHz). Ton pośredni zegara jest około 989 Hz, więc mieści się w tym ustawieniu stock. `AUDIOBW=4` to filtr pasmowy 250–750 Hz i nie przepuściłby tego tonu; firmware go nie wybiera. `AUDIOBW=0` (1,2 kHz) i `AUDIOBW=5` (500–1500 Hz) też obejmują 989 Hz według tabeli AN332; na radiu tego nie sprawdzono. Patch V2 ma własny demodulator i własne filtry; tych filtrów nie ma w repozytorium i nie sprawdzono na radiu, czy V2 przepuszcza 989 Hz. Zalecenie domyślnego patcha zostaje bez zmian. Porównanie stock / V1 / V2 opisuje [`doc/SI4732_PATCH_COMPARE.md`](SI4732_PATCH_COMPARE.md).
 
 ---
 
