@@ -835,6 +835,18 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     uint32_t h_ant_crc = render_full_frame_checksum(&ui, &tel, true, &non_bg);
     CHECK(h_ant_bytes != h_ant_crc);
     tel.patch_crc = 0u;
+    tel.am_patch_loaded = true;
+    tel.am_patch_crc = 0x01020304u;
+    tel.am_patch_bytes = 8840u;
+    tel.am_patch_active = false;
+    uint32_t h_ant_am_idle = render_full_frame_checksum(&ui, &tel, true, &non_bg);
+    tel.am_patch_active = true;
+    uint32_t h_ant_am_on = render_full_frame_checksum(&ui, &tel, true, &non_bg);
+    CHECK(h_ant_am_idle != h_ant_am_on);
+    tel.am_patch_loaded = false;
+    tel.am_patch_active = false;
+    tel.am_patch_crc = 0u;
+    tel.am_patch_bytes = 0u;
 
     /* Screen 4: Menu Projektu (scrolled + Wi-Fi ON with IP + rotation 0° vs 180°) */
     ui.view = ATS_VIEW_MENU;

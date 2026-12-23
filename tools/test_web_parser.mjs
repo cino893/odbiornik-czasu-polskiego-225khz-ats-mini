@@ -306,6 +306,7 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   const appJs = fs.readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
   assert.match(appJs, /am_patch=0 am_on=0 patch_crc=A1B2C3D4 am_patch_crc=00000000 patch_bytes=15832 am_patch_bytes=0/);
   assert.match(appJs, /view\.amActive/);
+  assert.match(appJs, /lcd\.tel\.am_patch_active/);
   assert.match(appJs, /parsed\.patchCrc/);
   assert.match(appJs, /parsed\.amPatchCrc/);
   assert.match(appJs, /parsed\.patchBytes/);

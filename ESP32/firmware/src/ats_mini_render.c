@@ -833,7 +833,7 @@ static void render_antenna_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, co
     draw_text(ctx, 12, 113, line, 1, COL_TEXT);
     {
         char ssb_slot[20];
-        char am_slot[20];
+        char am_slot[24];
 
         if (tel->patch_loaded && tel->patch_bytes > 0u)
             snprintf(ssb_slot, sizeof ssb_slot, "%08lX %lu",
@@ -843,10 +843,11 @@ static void render_antenna_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, co
         else
             snprintf(ssb_slot, sizeof ssb_slot, "%s", TR(ctx, T_PATCH_NO));
         if (tel->am_patch_loaded && tel->am_patch_bytes > 0u)
-            snprintf(am_slot, sizeof am_slot, "%08lX %lu",
+            snprintf(am_slot, sizeof am_slot, tel->am_patch_active ? "%08lX %lu ON" : "%08lX %lu",
                      (unsigned long)tel->am_patch_crc, (unsigned long)tel->am_patch_bytes);
         else if (tel->am_patch_loaded)
-            snprintf(am_slot, sizeof am_slot, "%08lX", (unsigned long)tel->am_patch_crc);
+            snprintf(am_slot, sizeof am_slot, tel->am_patch_active ? "%08lX ON" : "%08lX",
+                     (unsigned long)tel->am_patch_crc);
         else
             snprintf(am_slot, sizeof am_slot, "%s", TR(ctx, T_PATCH_NO));
         fmt_line(line, sizeof(line), TR(ctx, T_PATCH_BOTH_FMT), ssb_slot, am_slot);

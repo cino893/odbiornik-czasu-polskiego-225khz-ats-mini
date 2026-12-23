@@ -910,6 +910,10 @@ const PL_SCENARIOS = [
     ui: { view: VIEW.ANTENNA, mode: MODE.ECZAS_SSB },
     tel: { patch_loaded: true, am_patch_loaded: true, patch_crc: 0xA1B2C3D4, am_patch_crc: 0x01020304, patch_bytes: 15832, am_patch_bytes: 8840, ssb_active: true },
   }),
+  sc('antenna_am_patch_active', {
+    ui: { view: VIEW.ANTENNA, mode: MODE.JEDYNKA_AM },
+    tel: { am_patch_loaded: true, am_patch_crc: 0x01020304, am_patch_bytes: 8840, am_patch_active: true },
+  }),
   sc('antenna_weak_signal', {
     ui: { view: VIEW.ANTENNA, mode: MODE.ECZAS_SSB, bfo_hz: -35 },
     tel: { cnr_db: 4.5, adc_rms_pct: 12, rssi_dbuv: 22, snr_db: 8, f_if_hz: 0, fix_ok: false },

@@ -2613,6 +2613,7 @@ function applyLcdPreviewPatch() {
     lcd.tel.patch_crc = 0xA1B2C3D4;
     lcd.tel.patch_bytes = 15832;
     lcd.tel.am_patch_loaded = false;
+    lcd.tel.am_patch_active = false;
     lcd.tel.am_patch_crc = 0;
     lcd.tel.am_patch_bytes = 0;
     return;
@@ -2626,6 +2627,7 @@ function applyLcdPreviewPatch() {
     lcd.tel.am_patch_loaded = view.amLoaded === true;
     lcd.tel.am_patch_crc = view.amLoaded ? previewPatchCrc(view.amCrc) : 0;
     lcd.tel.am_patch_bytes = view.amLoaded && Number.isInteger(view.amBytes) ? view.amBytes : 0;
+    lcd.tel.am_patch_active = view.amLoaded === true && view.amActive === true;
   }
 }
 
